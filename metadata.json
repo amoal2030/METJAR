@@ -1,0 +1,6 @@
+{
+  "name": "مِتجار | METJAR",
+  "description": "منصة تجارة إلكترونية متعددة المؤسسات والفروع لإدارة المتاجر المستقلة والمنتجات والطلبات والفروع.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

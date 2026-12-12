@@ -1,0 +1,421 @@
+{
+  "entities": {
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Trusted platform administrator record; writable only via Firebase Console or Admin SDK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "isActive"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration managed exclusively by verified platform_admin accounts.",
+      "type": "object",
+      "properties": {
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "supportEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "allowPublicStoreDirectory": { "type": "boolean" },
+        "defaultCurrency": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["platformName", "supportEmail", "allowPublicStoreDirectory", "defaultCurrency", "maintenanceMode", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user identity and server-trusted role/tenant binding.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["customer", "employee", "organization_manager"] },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "branchIds": { "type": "array" },
+        "permissions": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "claimedInviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "name", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "RoleInvitation": {
+      "title": "RoleInvitation",
+      "description": "Verified, expiring role invitation created by platform_admin or organization_manager.",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "invitedEmail": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "invitedName": { "type": "string", "maxLength": 120 },
+        "targetRole": { "type": "string", "enum": ["organization_manager", "employee"] },
+        "branchIds": { "type": "array" },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked", "expired"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "acceptedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "organizationName", "invitedEmail", "invitedName", "targetRole", "branchIds", "permissions", "status", "createdByUid", "createdByName", "createdAt", "expiresAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Isolated tenant organization and storefront root.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "businessType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "managerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "currency": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "defaultDeliveryFee": { "type": "number" },
+        "taxPercent": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "slug", "status", "businessType", "managerId", "currency", "defaultDeliveryFee", "taxPercent", "createdAt"]
+    },
+    "StoreProfile": {
+      "title": "StoreProfile",
+      "description": "Storefront branding, palette, and payment readiness profile scoped to an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "logoDataUrl": { "type": "string", "maxLength": 500000 },
+        "palette": { "type": "object" },
+        "suggestedPalettes": { "type": "array" },
+        "activeSuggestionIndex": { "type": "number" },
+        "moyasarStatus": { "type": "string", "enum": ["not_configured", "deferred", "ready"] },
+        "moyasarAccountLabel": { "type": "string", "maxLength": 140 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "name", "slug", "description", "palette", "suggestedPalettes", "activeSuggestionIndex", "moyasarStatus", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Tenant branch with fulfillment support, working status, and delivery fee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "workingHours": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["open", "closed", "inactive"] },
+        "supportsPickup": { "type": "boolean" },
+        "supportsDelivery": { "type": "boolean" },
+        "deliveryFee": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "name", "address", "phone", "workingHours", "status", "supportsPickup", "supportsDelivery", "deliveryFee", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product menu category inside an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "sortOrder": { "type": "number" },
+        "isVisible": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "name", "description", "sortOrder", "isVisible", "createdAt"]
+    },
+    "ProductOptionGroup": {
+      "title": "ProductOptionGroup",
+      "description": "Reusable option group for products (sizes, variants).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "required": { "type": "boolean" },
+        "choices": { "type": "array" }
+      },
+      "required": ["id", "orgId", "name", "required", "choices"]
+    },
+    "ProductAddonGroup": {
+      "title": "ProductAddonGroup",
+      "description": "Reusable paid/free add-on group for products.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "maxSelect": { "type": "number" },
+        "items": { "type": "array" }
+      },
+      "required": ["id", "orgId", "name", "maxSelect", "items"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Tenant catalog item with base price and option/addon references.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "imageDataUrl": { "type": "string", "maxLength": 500000 },
+        "basePrice": { "type": "number" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isAvailable": { "type": "boolean" },
+        "isVisibleInStore": { "type": "boolean" },
+        "optionGroupIds": { "type": "array" },
+        "addonGroupIds": { "type": "array" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "name", "description", "basePrice", "categoryId", "isAvailable", "isVisibleInStore", "optionGroupIds", "addonGroupIds", "createdAt"]
+    },
+    "BranchProductOverride": {
+      "title": "BranchProductOverride",
+      "description": "Branch-level availability and custom price override for a catalog product.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isAvailable": { "type": "boolean" },
+        "customPrice": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "branchId", "productId", "isAvailable", "updatedAt"]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional discount or special price scoped to an organization and optional branches/products.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed", "special_price"] },
+        "discountValue": { "type": "number" },
+        "scopeType": { "type": "string", "enum": ["product", "products_group", "all_products"] },
+        "productIds": { "type": "array" },
+        "branchIds": { "type": "array" },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "endDate": { "type": "string", "maxLength": 64 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "title", "description", "discountType", "discountValue", "scopeType", "productIds", "branchIds", "startDate", "endDate", "isActive", "createdAt"]
+    },
+    "OfferHistoryEntry": {
+      "title": "OfferHistoryEntry",
+      "description": "Immutable history record of offer lifecycle changes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "offerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "offerTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "action": { "type": "string", "enum": ["created", "updated", "activated", "deactivated", "deleted"] },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timestamp": { "type": "string" },
+        "details": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "orgId", "offerId", "offerTitle", "action", "actorName", "timestamp", "details"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Storefront promotional banner scoped to an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageDataUrl": { "type": "string", "maxLength": 500000 },
+        "targetType": { "type": "string", "enum": ["product", "category", "offer", "branch", "none"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "endDate": { "type": "string", "maxLength": 64 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "title", "description", "targetType", "targetId", "startDate", "endDate", "isActive", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Tenant-scoped customer order with locked paymentStatus and arithmetic consistency checks (full line-item re-pricing requires a trusted production server).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "storeSlug": { "type": "string", "maxLength": 100 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 140 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerPhone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "customerAddress": { "type": "string", "maxLength": 300 },
+        "fulfillmentType": { "type": "string", "enum": ["pickup", "delivery"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "status": { "type": "string", "enum": ["new", "confirming", "preparing", "ready_for_pickup", "out_for_delivery", "completed", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid_cod", "pending_gateway", "paid_verified", "failed"] },
+        "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "moyasar_deferred"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 64 },
+        "timeline": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["orgId", "branchId", "customerUid", "customerName", "customerPhone", "fulfillmentType", "items", "subtotal", "discountTotal", "deliveryFee", "grandTotal", "status", "paymentStatus", "paymentMethod", "createdAt", "updatedAt", "timeline"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Tenant-isolated customer CRM profile; financial counters (ordersCount, totalSpent) are strictly immutable by clients.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "lastAddress": { "type": "string", "maxLength": 300 },
+        "ordersCount": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "lastOrderAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "uid", "name", "phone", "lastAddress", "ordersCount", "totalSpent", "lastOrderAt"]
+    },
+    "CustomDomainRecord": {
+      "title": "CustomDomainRecord",
+      "description": "Custom storefront domain binding with DNS/SSL verification fields.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "domain": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "verificationToken": { "type": "string", "minLength": 8, "maxLength": 140 },
+        "dnsStatus": { "type": "string", "enum": ["pending_verification", "verified", "active_https"] },
+        "sslStatus": { "type": "string", "enum": ["pending", "issued"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "domain", "verificationToken", "dnsStatus", "sslStatus", "createdAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only organization audit log bound to authenticated staff/admin UID and role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["platform_admin", "organization_manager", "employee"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "target": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orgId", "actorId", "actorName", "actorRole", "action", "target", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/platform_admins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Locked collection of verified platform_admin UIDs."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration readable at 'global' and writable only by platform_admin."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User identities, roles, organization bindings, and branch permissions."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvitation" },
+      "description": "Pending and claimed expiring role invitations for managers and employees."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Tenant organizations and their isolated subcollections."
+    },
+    "/organizations/{orgId}/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreProfile" },
+      "description": "Tenant storefront branding, palette, and payment configuration metadata."
+    },
+    "/organizations/{orgId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Tenant physical/delivery branches."
+    },
+    "/organizations/{orgId}/categories/{catId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Storefront menu categories."
+    },
+    "/organizations/{orgId}/optionGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ProductOptionGroup" },
+      "description": "Reusable product option groups."
+    },
+    "/organizations/{orgId}/addonGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ProductAddonGroup" },
+      "description": "Reusable product add-on groups."
+    },
+    "/organizations/{orgId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront products."
+    },
+    "/organizations/{orgId}/branchOverrides/{overrideId}": {
+      "schema": { "$ref": "#/entities/BranchProductOverride" },
+      "description": "Branch-scoped availability and custom price overrides."
+    },
+    "/organizations/{orgId}/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/Offer" },
+      "description": "Storefront promotional offers."
+    },
+    "/organizations/{orgId}/offerHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/OfferHistoryEntry" },
+      "description": "Immutable offer lifecycle history."
+    },
+    "/organizations/{orgId}/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Storefront promotional banners."
+    },
+    "/organizations/{orgId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders isolated per organization and branch."
+    },
+    "/organizations/{orgId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Customer CRM profiles isolated per organization."
+    },
+    "/organizations/{orgId}/domains/{domainId}": {
+      "schema": { "$ref": "#/entities/CustomDomainRecord" },
+      "description": "Custom storefront domains scoped to an organization."
+    },
+    "/organizations/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only organization audit logs."
+    }
+  }
+}

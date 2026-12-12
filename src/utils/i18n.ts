@@ -1,0 +1,94 @@
+import { Language, OrderStatus, PaymentStatus, StaffPermissionKey } from '../types/metjar';
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, { ar: string; en: string }> = {
+  new: { ar: 'جديد', en: 'New' },
+  confirming: { ar: 'قيد التأكيد', en: 'Confirming' },
+  preparing: { ar: 'قيد التحضير', en: 'Preparing' },
+  ready_for_pickup: { ar: 'جاهز للاستلام', en: 'Ready for Pickup' },
+  out_for_delivery: { ar: 'خرج للتوصيل', en: 'Out for Delivery' },
+  completed: { ar: 'مكتمل', en: 'Completed' },
+  cancelled: { ar: 'ملغي', en: 'Cancelled' },
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, { ar: string; en: string }> = {
+  unpaid_cod: { ar: 'الدفع عند الاستلام (غير مدفوع)', en: 'Cash on Delivery (Unpaid)' },
+  pending_gateway: { ar: 'بانتظار التحقق من البوابة', en: 'Pending Gateway Verification' },
+  paid_verified: { ar: 'مدفوع ومؤكد', en: 'Paid & Verified' },
+  failed: { ar: 'فشل الدفع', en: 'Payment Failed' },
+};
+
+export const PERMISSION_LABELS: Record<
+  StaffPermissionKey,
+  { ar: string; en: string; descAr: string; descEn: string }
+> = {
+  'orders.view': {
+    ar: 'استقبال وعرض الطلبات',
+    en: 'Receive & View Orders',
+    descAr: 'الاطلاع على طلبات الفروع المرتبطة بالموظف وتفاصيلها.',
+    descEn: 'View incoming orders for assigned branches.',
+  },
+  'orders.update_status': {
+    ar: 'تغيير حالة الطلب',
+    en: 'Update Order Status',
+    descAr: 'تحويل الطلب بين مراحل التأكيد والتحضير والتوصيل.',
+    descEn: 'Advance order workflow stages.',
+  },
+  'products.view': {
+    ar: 'عرض المنتجات والتصنيفات',
+    en: 'View Products & Categories',
+    descAr: 'استعراض قائمة المنتجات وأسعارها.',
+    descEn: 'Browse product catalog and prices.',
+  },
+  'products.manage': {
+    ar: 'إدارة المنتجات',
+    en: 'Manage Products',
+    descAr: 'إضافة وتعديل المنتجات والظهور في المتجر.',
+    descEn: 'Create and edit catalog items.',
+  },
+  'inventory.manage': {
+    ar: 'إدارة التوفر والمخزون بالفروع',
+    en: 'Manage Branch Stock & Availability',
+    descAr: 'إيقاف وتفعيل المنتجات وتعديل أسعار الفروع.',
+    descEn: 'Toggle branch product availability and branch pricing.',
+  },
+  'reports.view': {
+    ar: 'عرض التقارير',
+    en: 'View Reports',
+    descAr: 'الاطلاع على إحصائيات المبيعات والطلبات وفق الصلاحية.',
+    descEn: 'Access sales and operational analytics.',
+  },
+};
+
+export function formatCurrency(amount: number, currency = 'SAR', lang: Language = 'ar'): string {
+  const formatted = Number.isFinite(amount) ? amount.toFixed(2) : '0.00';
+  if (lang === 'ar') {
+    return `${formatted} ${currency === 'SAR' ? 'ر.س' : currency}`;
+  }
+  return `${currency} ${formatted}`;
+}
+
+export function formatDateTime(iso: string, lang: Language = 'ar'): string {
+  try {
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export function slugify(text: string): string {
+  const cleaned = text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  return cleaned || `store-${Date.now().toString(36)}`;
+}
+
+export function t(lang: Language, ar: string, en: string): string {
+  return lang === 'ar' ? ar : en;
+}

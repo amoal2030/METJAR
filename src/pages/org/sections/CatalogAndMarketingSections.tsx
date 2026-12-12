@@ -1,0 +1,1181 @@
+import React, { useState } from 'react';
+import {
+  FolderTree,
+  History,
+  Image as ImageIcon,
+  Layers,
+  Package,
+  Plus,
+  Tag,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useTheme } from '../../../contexts/ThemeContext';
+import { usePlatform } from '../../../contexts/PlatformContext';
+import { useToast } from '../../../contexts/ToastContext';
+import { EmptyState } from '../../../components/common/EmptyState';
+import { Modal } from '../../../components/common/Modal';
+import {
+  Banner,
+  BannerTargetType,
+  Category,
+  Offer,
+  OfferDiscountType,
+  OfferScopeType,
+  Organization,
+  Product,
+  ProductAddonItem,
+  ProductOptionChoice,
+} from '../../../types/metjar';
+import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
+import { generateId } from '../../../services/storageService';
+
+export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, saveCategory, deleteCategory } = usePlatform();
+  const { showToast } = useToast();
+
+  const categories = db.categories.filter((c) => c.orgId === org.id);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Category | null>(null);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [sortOrder, setSortOrder] = useState('1');
+  const [isVisible, setIsVisible] = useState(true);
+
+  const openModal = (cat?: Category) => {
+    setEditing(cat ?? null);
+    setName(cat?.name ?? '');
+    setDescription(cat?.description ?? '');
+    setSortOrder(String(cat?.sortOrder ?? categories.length + 1));
+    setIsVisible(cat?.isVisible ?? true);
+    setModalOpen(true);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      saveCategory(org.id, {
+        id: editing?.id,
+        name,
+        description,
+        sortOrder: Number(sortOrder) || 1,
+        isVisible,
+      });
+      showToast(t(language, 'تم حفظ التصنيف.', 'Category saved.'), 'success');
+      setModalOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'التصنيفات', 'Categories')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(language, 'ابدأ بإضافة تصنيفات متجرك الخاصة لتنظيم المنتجات.', 'Create custom store categories to organize your catalog.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openModal()}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t(language, 'إضافة تصنيف', 'Add Category')}</span>
+        </button>
+      </div>
+
+      {categories.length === 0 ? (
+        <EmptyState
+          icon={FolderTree}
+          title={t(language, 'لا توجد تصنيفات بعد', 'No categories yet')}
+          description={t(language, 'كل متجر يبدأ بدون تصنيفات افتراضية. أضف أول تصنيف الآن.', 'Stores start with zero default categories. Add your first category now.')}
+          actionLabel={t(language, 'إضافة تصنيف', 'Add Category')}
+          onAction={() => openModal()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {categories.map((cat) => (
+            <div key={cat.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-bold">{cat.name}</h3>
+                <span className={`text-xs font-semibold ${cat.isVisible ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  {cat.isVisible ? t(language, 'ظاهر', 'Visible') : t(language, 'مخفي', 'Hidden')}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">{cat.description || '-'}</p>
+              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 text-xs">
+                <span className="text-slate-400 tabular-nums">#{cat.sortOrder}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openModal(cat)}
+                    className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    {t(language, 'تعديل', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteCategory(org.id, cat.id)}
+                    className="p-1 text-rose-500"
+                    aria-label="Delete category"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? t(language, 'تعديل التصنيف', 'Edit Category') : t(language, 'إضافة تصنيف', 'Add Category')}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'اسم التصنيف *', 'Category Name *')}</label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'الوصف', 'Description')}</label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'الترتيب', 'Sort Order')}</label>
+              <input
+                type="number"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm pt-5 cursor-pointer">
+              <input type="checkbox" checked={isVisible} onChange={(e) => setIsVisible(e.target.checked)} />
+              <span>{t(language, 'ظاهر في المتجر', 'Visible in Store')}</span>
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+              {t(language, 'حفظ', 'Save')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, saveOptionGroup, deleteOptionGroup, saveAddonGroup, deleteAddonGroup } = usePlatform();
+  const { showToast } = useToast();
+
+  const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
+  const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
+
+  // Option group builder state
+  const [optName, setOptName] = useState('');
+  const [optRequired, setOptRequired] = useState(true);
+  const [optChoices, setOptChoices] = useState<ProductOptionChoice[]>([
+    { id: generateId('ch'), label: '', priceDelta: 0 },
+  ]);
+
+  // Addon group builder state
+  const [addName, setAddName] = useState('');
+  const [addMaxSelect, setAddMaxSelect] = useState('3');
+  const [addItems, setAddItems] = useState<ProductAddonItem[]>([
+    { id: generateId('ad'), label: '', price: 0 },
+  ]);
+
+  const handleSaveOptionGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const validChoices = optChoices.filter((c) => c.label.trim());
+    if (!optName.trim() || validChoices.length === 0) {
+      showToast(t(language, 'أدخل اسم المجموعة وخياراً واحداً على الأقل.', 'Enter group name and at least one choice.'), 'error');
+      return;
+    }
+    saveOptionGroup(org.id, { name: optName, required: optRequired, choices: validChoices });
+    setOptName('');
+    setOptChoices([{ id: generateId('ch'), label: '', priceDelta: 0 }]);
+    showToast(t(language, 'تم حفظ مجموعة الخيارات.', 'Option group saved.'), 'success');
+  };
+
+  const handleSaveAddonGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const validItems = addItems.filter((i) => i.label.trim());
+    if (!addName.trim() || validItems.length === 0) {
+      showToast(t(language, 'أدخل اسم مجموعة الإضافات وإضافة واحدة على الأقل.', 'Enter addon group name and at least one item.'), 'error');
+      return;
+    }
+    saveAddonGroup(org.id, { name: addName, maxSelect: Number(addMaxSelect) || 1, items: validItems });
+    setAddName('');
+    setAddItems([{ id: generateId('ad'), label: '', price: 0 }]);
+    showToast(t(language, 'تم حفظ مجموعة الإضافات.', 'Addon group saved.'), 'success');
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Option Groups (Sizes / Variants) */}
+      <div className="space-y-4">
+        <form onSubmit={handleSaveOptionGroup} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <h2 className="text-base font-bold">{t(language, 'مجموعات الخيارات (مثل: الحجم / النوع)', 'Option Groups (Sizes / Variants)')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder={t(language, 'اسم المجموعة (مثلاً: الحجم)', 'Group Name (e.g. Size)')}
+              value={optName}
+              onChange={(e) => setOptName(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input type="checkbox" checked={optRequired} onChange={(e) => setOptRequired(e.target.checked)} />
+              <span>{t(language, 'اختيار إجباري للعميل', 'Required choice')}</span>
+            </label>
+          </div>
+          <div className="space-y-2">
+            {optChoices.map((ch, idx) => (
+              <div key={ch.id} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder={t(language, 'الاختيار (مثل: كبير)', 'Choice label')}
+                  value={ch.label}
+                  onChange={(e) => {
+                    const next = [...optChoices];
+                    next[idx] = { ...ch, label: e.target.value };
+                    setOptChoices(next);
+                  }}
+                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                />
+                <input
+                  type="number"
+                  step="0.5"
+                  placeholder={t(language, 'فرق السعر', 'Price +/-')}
+                  value={ch.priceDelta}
+                  onChange={(e) => {
+                    const next = [...optChoices];
+                    next[idx] = { ...ch, priceDelta: Number(e.target.value) || 0 };
+                    setOptChoices(next);
+                  }}
+                  className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono-num"
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setOptChoices([...optChoices, { id: generateId('ch'), label: '', priceDelta: 0 }])}
+              className="text-xs font-semibold text-[#1764FF] hover:underline"
+            >
+              {t(language, '+ إضافة خيار فرعي', '+ Add choice')}
+            </button>
+          </div>
+          <button type="submit" className="px-4 py-2 rounded-lg bg-[#1764FF] text-white text-xs font-semibold">
+            {t(language, 'حفظ مجموعة الخيارات', 'Save Option Group')}
+          </button>
+        </form>
+
+        <div className="space-y-2">
+          {optionGroups.map((g) => (
+            <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3">
+              <div>
+                <div className="font-bold text-sm">
+                  {g.name} · <span className="text-xs font-normal text-slate-500">{g.required ? t(language, 'إجباري', 'Required') : t(language, 'اختياري', 'Optional')}</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {g.choices.map((c) => `${c.label} (+${c.priceDelta})`).join(' · ')}
+                </div>
+              </div>
+              <button type="button" onClick={() => deleteOptionGroup(org.id, g.id)} className="text-rose-500 p-1">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Addon Groups */}
+      <div className="space-y-4">
+        <form onSubmit={handleSaveAddonGroup} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <h2 className="text-base font-bold">{t(language, 'مجموعات الإضافات المدفوعة والاختيارية', 'Product Addon Groups')}</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder={t(language, 'اسم المجموعة (مثلاً: إضافات)', 'Group Name')}
+              value={addName}
+              onChange={(e) => setAddName(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+            <input
+              type="number"
+              min="1"
+              placeholder={t(language, 'أقصى عدد للاختيار', 'Max Select')}
+              value={addMaxSelect}
+              onChange={(e) => setAddMaxSelect(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+            />
+          </div>
+          <div className="space-y-2">
+            {addItems.map((it, idx) => (
+              <div key={it.id} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder={t(language, 'اسم الإضافة', 'Addon label')}
+                  value={it.label}
+                  onChange={(e) => {
+                    const next = [...addItems];
+                    next[idx] = { ...it, label: e.target.value };
+                    setAddItems(next);
+                  }}
+                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder={t(language, 'السعر الإضافي', 'Extra price')}
+                  value={it.price}
+                  onChange={(e) => {
+                    const next = [...addItems];
+                    next[idx] = { ...it, price: Number(e.target.value) || 0 };
+                    setAddItems(next);
+                  }}
+                  className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono-num"
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setAddItems([...addItems, { id: generateId('ad'), label: '', price: 0 }])}
+              className="text-xs font-semibold text-[#1764FF] hover:underline"
+            >
+              {t(language, '+ إضافة عنصر جديد', '+ Add item')}
+            </button>
+          </div>
+          <button type="submit" className="px-4 py-2 rounded-lg bg-[#08C99B] text-[#10243A] text-xs font-bold">
+            {t(language, 'حفظ مجموعة الإضافات', 'Save Addon Group')}
+          </button>
+        </form>
+
+        <div className="space-y-2">
+          {addonGroups.map((g) => (
+            <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3">
+              <div>
+                <div className="font-bold text-sm">
+                  {g.name} · <span className="text-xs font-normal text-slate-500">{t(language, `حد أقصى ${g.maxSelect}`, `Max ${g.maxSelect}`)}</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-1">
+                  {g.items.map((i) => `${i.label} (+${i.price})`).join(' · ')}
+                </div>
+              </div>
+              <button type="button" onClick={() => deleteAddonGroup(org.id, g.id)} className="text-rose-500 p-1">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, saveProduct, deleteProduct } = usePlatform();
+  const { showToast } = useToast();
+
+  const products = db.products.filter((p) => p.orgId === org.id);
+  const categories = db.categories.filter((c) => c.orgId === org.id);
+  const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
+  const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [basePrice, setBasePrice] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [isAvailable, setIsAvailable] = useState(true);
+  const [isVisibleInStore, setIsVisibleInStore] = useState(true);
+  const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+
+  const openModal = (prod?: Product) => {
+    setEditing(prod ?? null);
+    setName(prod?.name ?? '');
+    setDescription(prod?.description ?? '');
+    setBasePrice(prod ? String(prod.basePrice) : '');
+    setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
+    setImageDataUrl(prod?.imageDataUrl ?? null);
+    setIsAvailable(prod?.isAvailable ?? true);
+    setIsVisibleInStore(prod?.isVisibleInStore ?? true);
+    setSelectedOptions(prod?.optionGroupIds ?? []);
+    setSelectedAddons(prod?.addonGroupIds ?? []);
+    setModalOpen(true);
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setImageDataUrl(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      saveProduct(org.id, {
+        id: editing?.id,
+        name,
+        description,
+        imageDataUrl,
+        basePrice: Number(basePrice) || 0,
+        categoryId,
+        isAvailable,
+        isVisibleInStore,
+        optionGroupIds: selectedOptions,
+        addonGroupIds: selectedAddons,
+      });
+      showToast(t(language, 'تم حفظ المنتج بنجاح.', 'Product saved.'), 'success');
+      setModalOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'إدارة المنتجات', 'Products Catalog')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(language, 'أضف منتجات مؤسستك واربطها بالتصنيفات والخيارات والإضافات.', 'Add organization products with categories, options, and addons.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openModal()}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
+        </button>
+      </div>
+
+      {products.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title={t(language, 'لا توجد منتجات في هذا المتجر بعد', 'No products in this store yet')}
+          description={t(language, 'يبدأ كل متجر فارغاً تماماً. أضف منتجك الأول ليظهر في واجهة العملاء.', 'Every store starts completely empty. Add your first product now.')}
+          actionLabel={t(language, 'إضافة منتج', 'Add Product')}
+          onAction={() => openModal()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {products.map((prod) => {
+            const cat = categories.find((c) => c.id === prod.categoryId);
+            return (
+              <div key={prod.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col">
+                {prod.imageDataUrl ? (
+                  <img
+                    src={prod.imageDataUrl}
+                    alt={prod.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-44 object-cover bg-slate-100"
+                  />
+                ) : (
+                  <div className="w-full h-44 bg-[#F4F7FC] dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                    <Package className="w-10 h-10" />
+                  </div>
+                )}
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-slate-500">
+                      {cat?.name ?? t(language, 'بدون تصنيف', 'Uncategorized')} ·{' '}
+                      {prod.isAvailable ? t(language, 'متوفر', 'Available') : t(language, 'غير متوفر', 'Unavailable')}
+                    </div>
+                    <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
+                    <p className="mt-1 text-xs text-slate-500 line-clamp-2">{prod.description}</p>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <span className="font-mono-num font-bold text-[#1764FF]">
+                      {formatCurrency(prod.basePrice, org.currency, language)}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openModal(prod)}
+                        className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                      >
+                        {t(language, 'تعديل', 'Edit')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteProduct(org.id, prod.id)}
+                        className="p-1 text-rose-500"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? t(language, 'تعديل المنتج', 'Edit Product') : t(language, 'إضافة منتج جديد', 'Add New Product')}
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'اسم المنتج *', 'Product Name *')}</label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'السعر الأساسي *', 'Base Price *')}</label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="0.5"
+                value={basePrice}
+                onChange={(e) => setBasePrice(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'التصنيف', 'Category')}</label>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="">{t(language, 'بدون تصنيف', 'None')}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'وصف المنتج', 'Description')}</label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex items-center gap-4">
+            {imageDataUrl && (
+              <img
+                src={imageDataUrl}
+                alt="preview"
+                referrerPolicy="no-referrer"
+                className="w-16 h-16 rounded-lg object-cover border border-slate-200"
+              />
+            )}
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+              <Upload className="w-4 h-4" />
+              <span>{t(language, 'رفع صورة المنتج', 'Upload Product Image')}</span>
+              <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+            </label>
+          </div>
+
+          {optionGroups.length > 0 && (
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">{t(language, 'خيارات المنتج المرتبطة', 'Linked Option Groups')}</label>
+              <div className="flex flex-wrap gap-2">
+                {optionGroups.map((g) => (
+                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedOptions.includes(g.id)}
+                      onChange={(e) =>
+                        setSelectedOptions(
+                          e.target.checked ? [...selectedOptions, g.id] : selectedOptions.filter((id) => id !== g.id)
+                        )
+                      }
+                    />
+                    <span>{g.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {addonGroups.length > 0 && (
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">{t(language, 'إضافات المنتج المرتبطة', 'Linked Addon Groups')}</label>
+              <div className="flex flex-wrap gap-2">
+                {addonGroups.map((g) => (
+                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedAddons.includes(g.id)}
+                      onChange={(e) =>
+                        setSelectedAddons(
+                          e.target.checked ? [...selectedAddons, g.id] : selectedAddons.filter((id) => id !== g.id)
+                        )
+                      }
+                    />
+                    <span>{g.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-5 pt-1">
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" checked={isAvailable} onChange={(e) => setIsAvailable(e.target.checked)} />
+              <span>{t(language, 'متوفر للطلب', 'Available')}</span>
+            </label>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" checked={isVisibleInStore} onChange={(e) => setIsVisibleInStore(e.target.checked)} />
+              <span>{t(language, 'ظاهر في واجهة المتجر', 'Visible in Storefront')}</span>
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+              {t(language, 'حفظ المنتج', 'Save Product')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, saveOffer, toggleOfferActive, deleteOffer } = usePlatform();
+  const { showToast } = useToast();
+
+  const offers = db.offers.filter((o) => o.orgId === org.id);
+  const products = db.products.filter((p) => p.orgId === org.id);
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [discountType, setDiscountType] = useState<OfferDiscountType>('percentage');
+  const [discountValue, setDiscountValue] = useState('15');
+  const [scopeType, setScopeType] = useState<OfferScopeType>('all_products');
+  const [productIds, setProductIds] = useState<string[]>([]);
+  const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveOffer(org.id, {
+      title,
+      description,
+      discountType,
+      discountValue: Number(discountValue) || 0,
+      scopeType,
+      productIds,
+      branchIds,
+      startDate,
+      endDate,
+      isActive: true,
+    });
+    showToast(t(language, 'تم إنشاء العرض وتسجيله في السجل.', 'Offer saved and logged.'), 'success');
+    setModalOpen(false);
+    setTitle('');
+    setDescription('');
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'العروض والخصومات', 'Offers & Discounts')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(language, 'خصم بنسبة أو مبلغ ثابت أو سعر خاص، مع حساب الخصم والتحقق منه موثوقاً في التسعير.', 'Percentage, fixed, or special price offers enforced canonically at checkout.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t(language, 'إضافة عرض', 'Create Offer')}</span>
+        </button>
+      </div>
+
+      {offers.length === 0 ? (
+        <EmptyState
+          icon={Tag}
+          title={t(language, 'لا توجد عروض حالياً', 'No offers created yet')}
+          description={t(language, 'أنشئ عروضاً على منتجات محددة أو على فروع معينة لزيادة المبيعات.', 'Create targeted product or branch discounts.')}
+          actionLabel={t(language, 'إضافة عرض', 'Create Offer')}
+          onAction={() => setModalOpen(true)}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {offers.map((offer: Offer) => (
+            <div key={offer.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-bold">{offer.title}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{offer.description || '-'}</p>
+                </div>
+                <span className={`text-xs font-semibold ${offer.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  {offer.isActive ? t(language, 'مفعل', 'Active') : t(language, 'معطل', 'Inactive')}
+                </span>
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
+                <div>
+                  {offer.discountType === 'percentage'
+                    ? `${offer.discountValue}%`
+                    : offer.discountType === 'fixed'
+                      ? `-${formatCurrency(offer.discountValue, org.currency, language)}`
+                      : `${t(language, 'سعر خاص:', 'Special Price:')} ${formatCurrency(offer.discountValue, org.currency, language)}`}
+                  {' · '}
+                  {offer.branchIds.length === 0 ? t(language, 'كل الفروع', 'All Branches') : `${offer.branchIds.length} ${t(language, 'فروع', 'branches')}`}
+                </div>
+                <div className="font-mono-num text-[11px]">
+                  {offer.startDate || t(language, 'فوري', 'Immediate')} → {offer.endDate || t(language, 'مفتوح', 'No end')}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleOfferActive(org.id, offer.id)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                >
+                  {offer.isActive ? t(language, 'تعطيل', 'Disable') : t(language, 'تفعيل', 'Enable')}
+                </button>
+                <button type="button" onClick={() => deleteOffer(org.id, offer.id)} className="p-1.5 text-rose-500">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={t(language, 'إنشاء عرض جديد', 'Create Offer')}>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'عنوان العرض *', 'Offer Title *')}</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'الوصف', 'Description')}</label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'نوع الخصم', 'Discount Type')}</label>
+              <select
+                value={discountType}
+                onChange={(e) => setDiscountType(e.target.value as OfferDiscountType)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="percentage">{t(language, 'نسبة مئوية %', 'Percentage %')}</option>
+                <option value="fixed">{t(language, 'مبلغ ثابت', 'Fixed Amount')}</option>
+                <option value="special_price">{t(language, 'سعر خاص للمنتج', 'Special Price')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'القيمة', 'Value')}</label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="0.5"
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق المنتجات', 'Product Scope')}</label>
+            <select
+              value={scopeType}
+              onChange={(e) => setScopeType(e.target.value as OfferScopeType)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="all_products">{t(language, 'جميع المنتجات', 'All Products')}</option>
+              <option value="products_group">{t(language, 'مجموعة منتجات محددة', 'Selected Products')}</option>
+            </select>
+          </div>
+          {scopeType !== 'all_products' && products.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {products.map((p) => (
+                <label key={p.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={productIds.includes(p.id)}
+                    onChange={(e) =>
+                      setProductIds(e.target.checked ? [...productIds, p.id] : productIds.filter((id) => id !== p.id))
+                    }
+                  />
+                  <span>{p.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          {branches.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'الفروع (اتركه فارغاً لكل الفروع)', 'Branches (empty = all)')}</label>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((b) => (
+                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={branchIds.includes(b.id)}
+                      onChange={(e) =>
+                        setBranchIds(e.target.checked ? [...branchIds, b.id] : branchIds.filter((id) => id !== b.id))
+                      }
+                    />
+                    <span>{b.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ البداية', 'Start Date')}</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ النهاية', 'End Date')}</label>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+              {t(language, 'حفظ العرض', 'Save Offer')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const history = db.offerHistory.filter((h) => h.orgId === org.id);
+
+  if (history.length === 0) {
+    return (
+      <EmptyState
+        icon={History}
+        title={t(language, 'سجل العروض فارغ', 'Offers history is empty')}
+        description={t(language, 'سيتم توثيق كل إضافة أو تعديل أو تفعيل/تعطيل للعروض هنا تلقائياً.', 'All offer creations, updates, and toggles are automatically logged here.')}
+      />
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+            <th className="py-3 px-4 text-start">{t(language, 'العرض', 'Offer')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'الإجراء', 'Action')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'التفاصيل', 'Details')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'بواسطة', 'Actor')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'التاريخ', 'Timestamp')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {history.map((h) => (
+            <tr key={h.id}>
+              <td className="py-3 px-4 font-semibold">{h.offerTitle}</td>
+              <td className="py-3 px-4 text-xs font-semibold text-[#1764FF]">{h.action}</td>
+              <td className="py-3 px-4 text-xs text-slate-500">{h.details}</td>
+              <td className="py-3 px-4 text-xs">{h.actorName}</td>
+              <td className="py-3 px-4 text-xs tabular-nums text-slate-500">{formatDateTime(h.timestamp, language)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, saveBanner, toggleBannerActive, deleteBanner } = usePlatform();
+  const { showToast } = useToast();
+
+  const banners = db.banners.filter((b) => b.orgId === org.id);
+  const products = db.products.filter((p) => p.orgId === org.id);
+  const categories = db.categories.filter((c) => c.orgId === org.id);
+  const offers = db.offers.filter((o) => o.orgId === org.id);
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [targetType, setTargetType] = useState<BannerTargetType>('none');
+  const [targetId, setTargetId] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setImageDataUrl(String(reader.result));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveBanner(org.id, {
+      title,
+      description,
+      imageDataUrl,
+      targetType,
+      targetId,
+      startDate,
+      endDate,
+      isActive: true,
+    });
+    showToast(t(language, 'تم حفظ البنر الإعلاني.', 'Banner saved.'), 'success');
+    setModalOpen(false);
+    setTitle('');
+    setDescription('');
+    setImageDataUrl(null);
+  };
+
+  const targetChoices =
+    targetType === 'product'
+      ? products.map((p) => ({ id: p.id, label: p.name }))
+      : targetType === 'category'
+        ? categories.map((c) => ({ id: c.id, label: c.name }))
+        : targetType === 'offer'
+          ? offers.map((o) => ({ id: o.id, label: o.title }))
+          : targetType === 'branch'
+            ? branches.map((b) => ({ id: b.id, label: b.name }))
+            : [];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'الإعلانات والبنرات', 'Ads & Banners')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(language, 'بنرات ترويجية أعلى واجهة المتجر يمكن توجيهها إلى منتج أو تصنيف أو عرض أو فرع.', 'Promotional storefront banners linked to products, categories, offers, or branches.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t(language, 'إضافة إعلان', 'Add Banner')}</span>
+        </button>
+      </div>
+
+      {banners.length === 0 ? (
+        <EmptyState
+          icon={ImageIcon}
+          title={t(language, 'لا توجد بنرات إعلانية بعد', 'No banners created yet')}
+          description={t(language, 'أضف إعلاناً ليظهر أعلى واجهة المتجر مع ربطه بوجهة محددة.', 'Add a banner to showcase promotions at the top of your storefront.')}
+          actionLabel={t(language, 'إضافة إعلان', 'Add Banner')}
+          onAction={() => setModalOpen(true)}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {banners.map((b: Banner) => (
+            <div key={b.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              {b.imageDataUrl ? (
+                <img src={b.imageDataUrl} alt={b.title} referrerPolicy="no-referrer" className="w-full h-36 object-cover" />
+              ) : (
+                <div className="w-full h-36 bg-[#10243A] text-white flex items-center justify-center font-bold px-4 text-center">
+                  {b.title}
+                </div>
+              )}
+              <div className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-bold text-sm">{b.title}</h3>
+                  <span className={`text-xs font-semibold ${b.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {b.isActive ? t(language, 'نشط', 'Active') : t(language, 'معطل', 'Inactive')}
+                  </span>
+                </div>
+                {b.description && <p className="text-xs text-slate-500">{b.description}</p>}
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => toggleBannerActive(org.id, b.id)}
+                    className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  >
+                    {b.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
+                  </button>
+                  <button type="button" onClick={() => deleteBanner(org.id, b.id)} className="p-1 text-rose-500">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={t(language, 'إضافة بنر إعلاني', 'Add Promotional Banner')}>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'عنوان الإعلان *', 'Banner Title *')}</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'وصف اختياري', 'Optional Description')}</label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'نوع الوجهة', 'Target Type')}</label>
+              <select
+                value={targetType}
+                onChange={(e) => {
+                  setTargetType(e.target.value as BannerTargetType);
+                  setTargetId('');
+                }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="none">{t(language, 'بدون رابط', 'None')}</option>
+                <option value="product">{t(language, 'منتج', 'Product')}</option>
+                <option value="category">{t(language, 'تصنيف', 'Category')}</option>
+                <option value="offer">{t(language, 'عرض', 'Offer')}</option>
+                <option value="branch">{t(language, 'فرع', 'Branch')}</option>
+              </select>
+            </div>
+            {targetType !== 'none' && (
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'الوجهة', 'Target Item')}</label>
+                <select
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="">{t(language, 'اختر...', 'Select...')}</option>
+                  {targetChoices.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+              <Upload className="w-4 h-4" />
+              <span>{t(language, 'رفع صورة البنر', 'Upload Banner Image')}</span>
+              <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ البداية', 'Start Date')}</label>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ النهاية', 'End Date')}</label>
+              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+              {t(language, 'حفظ الإعلان', 'Save Banner')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

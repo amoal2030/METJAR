@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --metjar-navy: #10243A;
+    --metjar-blue: #1764FF;
+    --metjar-turquoise: #08C99B;
+    --metjar-bg: #F4F7FC;
+    --metjar-surface: #FFFFFF;
+  }
+
+  html {
+    font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: "IBM Plex Mono", "IBM Plex Sans Arabic", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

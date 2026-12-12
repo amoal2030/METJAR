@@ -1,0 +1,924 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isGoogleSignIn() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isStaffAuthProvider() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider in ['google.com', 'password'];
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function approxEqual(a, b) {
+      return (a - b) >= -0.01 && (a - b) <= 0.01;
+    }
+
+    // --- Trusted Identity & Tenant Helpers (Never trusts client token role claims) ---
+    function isPlatformAdmin() {
+      return isVerifiedUser() &&
+        isStaffAuthProvider() &&
+        exists(/databases/$(database)/documents/platform_admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/platform_admins/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && userDoc().isActive == true;
+    }
+
+    function isOrgManager(orgId) {
+      return isVerifiedUser() &&
+        isStaffAuthProvider() &&
+        isActiveUser() &&
+        userDoc().role == 'organization_manager' &&
+        userDoc().organizationId == orgId;
+    }
+
+    function isOrgEmployee(orgId) {
+      return isVerifiedUser() &&
+        isStaffAuthProvider() &&
+        isActiveUser() &&
+        userDoc().role == 'employee' &&
+        userDoc().organizationId == orgId;
+    }
+
+    function isOrgStaffOrAdmin(orgId) {
+      return isPlatformAdmin() || isOrgManager(orgId) || isOrgEmployee(orgId);
+    }
+
+    function employeeHasPermission(orgId, perm) {
+      return isOrgEmployee(orgId) &&
+        userDoc().permissions is list &&
+        (perm in userDoc().permissions);
+    }
+
+    function employeeAssignedToBranch(orgId, branchId) {
+      return isOrgEmployee(orgId) &&
+        userDoc().branchIds is list &&
+        (userDoc().branchIds.size() == 0 || (branchId in userDoc().branchIds));
+    }
+
+    function isOrgActive(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.status == 'active';
+    }
+
+    // --- Validation Blueprints (Pure shape/type/bound checks; no existing()/diff()) ---
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
+        data.keys().hasOnly(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
+        data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120 &&
+        data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 200 &&
+        data.allowPublicStoreDirectory is bool &&
+        data.defaultCurrency is string && data.defaultCurrency.size() >= 2 && data.defaultCurrency.size() <= 10 &&
+        data.maintenanceMode is bool &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCustomerUserCreate(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'organizationId', 'branchIds', 'permissions', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'organizationId', 'branchIds', 'permissions', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        data.email is string && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role == 'customer' &&
+        data.organizationId == null &&
+        data.branchIds is list && data.branchIds.size() == 0 &&
+        data.permissions is list && data.permissions.size() == 0 &&
+        data.isActive == true &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUserProfileShape(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'organizationId', 'branchIds', 'permissions', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'organizationId', 'branchIds', 'permissions', 'isActive', 'claimedInviteId', 'createdAt', 'updatedAt']) &&
+        data.uid == uid &&
+        data.email is string && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.role in ['customer', 'employee', 'organization_manager'] &&
+        (data.organizationId == null || isValidId(data.organizationId)) &&
+        data.branchIds is list && data.branchIds.size() <= 50 &&
+        data.permissions is list && data.permissions.size() <= 20 &&
+        data.isActive is bool;
+    }
+
+    function isValidInvitationCreate(data) {
+      return data.keys().hasAll(['organizationId', 'organizationName', 'invitedEmail', 'invitedName', 'targetRole', 'branchIds', 'permissions', 'status', 'createdByUid', 'createdByName', 'createdAt', 'expiresAt']) &&
+        data.keys().hasOnly(['organizationId', 'organizationName', 'invitedEmail', 'invitedName', 'targetRole', 'branchIds', 'permissions', 'status', 'createdByUid', 'createdByName', 'createdAt', 'expiresAt']) &&
+        isValidId(data.organizationId) &&
+        exists(/databases/$(database)/documents/organizations/$(data.organizationId)) &&
+        data.organizationName is string && data.organizationName.size() >= 1 && data.organizationName.size() <= 140 &&
+        data.invitedEmail is string && data.invitedEmail.size() >= 5 && data.invitedEmail.size() <= 200 &&
+        data.invitedEmail == data.invitedEmail.lower() &&
+        data.invitedName is string && data.invitedName.size() <= 120 &&
+        data.targetRole in ['organization_manager', 'employee'] &&
+        data.branchIds is list && data.branchIds.size() <= 50 &&
+        data.permissions is list && data.permissions.size() <= 20 &&
+        (data.targetRole != 'organization_manager' || (data.branchIds.size() == 0 && data.permissions.size() == 0)) &&
+        data.status == 'pending' &&
+        data.createdByUid == request.auth.uid &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.createdAt == request.time &&
+        data.expiresAt is timestamp && data.expiresAt > request.time;
+    }
+
+    function isValidOrganizationShape(data, orgId) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'createdAt', 'updatedAt']) &&
+        data.id == orgId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
+        data.status in ['active', 'suspended'] &&
+        data.businessType is string && data.businessType.size() >= 1 && data.businessType.size() <= 100 &&
+        isValidId(data.managerId) &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
+        data.defaultDeliveryFee is number && data.defaultDeliveryFee >= 0 &&
+        data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 100;
+    }
+
+    function isValidStoreProfile(data, orgId, storeId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'slug', 'description', 'palette', 'suggestedPalettes', 'activeSuggestionIndex', 'moyasarStatus', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'slug', 'description', 'logoDataUrl', 'palette', 'suggestedPalettes', 'activeSuggestionIndex', 'moyasarStatus', 'moyasarAccountLabel', 'updatedAt']) &&
+        data.id == storeId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
+        data.description is string && data.description.size() <= 1000 &&
+        (!('logoDataUrl' in data) || data.logoDataUrl == null || (data.logoDataUrl is string && data.logoDataUrl.size() <= 500000)) &&
+        data.palette is map &&
+        data.suggestedPalettes is list && data.suggestedPalettes.size() <= 10 &&
+        data.activeSuggestionIndex is number && data.activeSuggestionIndex >= 0 &&
+        data.moyasarStatus in ['not_configured', 'deferred'] &&
+        (!('moyasarAccountLabel' in data) || (data.moyasarAccountLabel is string && data.moyasarAccountLabel.size() <= 140)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidBranch(data, orgId, branchId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'address', 'phone', 'workingHours', 'status', 'supportsPickup', 'supportsDelivery', 'deliveryFee', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'address', 'phone', 'workingHours', 'status', 'supportsPickup', 'supportsDelivery', 'deliveryFee', 'createdAt']) &&
+        data.id == branchId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.address is string && data.address.size() <= 300 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.workingHours is string && data.workingHours.size() <= 120 &&
+        data.status in ['open', 'closed', 'inactive'] &&
+        data.supportsPickup is bool &&
+        data.supportsDelivery is bool &&
+        data.deliveryFee is number && data.deliveryFee >= 0 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCategory(data, orgId, catId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'description', 'sortOrder', 'isVisible', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'description', 'sortOrder', 'isVisible', 'createdAt']) &&
+        data.id == catId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.sortOrder is number &&
+        data.isVisible is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidOptionGroup(data, orgId, groupId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'required', 'choices']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'required', 'choices']) &&
+        data.id == groupId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.required is bool &&
+        data.choices is list && data.choices.size() <= 50 &&
+        (data.choices.size() == 0 || (data.choices[0] is map && data.choices[0].label is string && data.choices[0].priceDelta is number));
+    }
+
+    function isValidAddonGroup(data, orgId, groupId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'maxSelect', 'items']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'maxSelect', 'items']) &&
+        data.id == groupId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.maxSelect is number && data.maxSelect >= 0 &&
+        data.items is list && data.items.size() <= 50 &&
+        (data.items.size() == 0 || (data.items[0] is map && data.items[0].label is string && data.items[0].price is number && data.items[0].price >= 0));
+    }
+
+    function isValidProduct(data, orgId, productId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'description', 'basePrice', 'categoryId', 'isAvailable', 'isVisibleInStore', 'optionGroupIds', 'addonGroupIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'description', 'imageDataUrl', 'basePrice', 'categoryId', 'isAvailable', 'isVisibleInStore', 'optionGroupIds', 'addonGroupIds', 'createdAt']) &&
+        data.id == productId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.description is string && data.description.size() <= 1000 &&
+        (!('imageDataUrl' in data) || data.imageDataUrl == null || (data.imageDataUrl is string && data.imageDataUrl.size() <= 500000)) &&
+        data.basePrice is number && data.basePrice >= 0 &&
+        isValidId(data.categoryId) &&
+        data.isAvailable is bool &&
+        data.isVisibleInStore is bool &&
+        data.optionGroupIds is list && data.optionGroupIds.size() <= 30 &&
+        data.addonGroupIds is list && data.addonGroupIds.size() <= 30 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidBranchOverride(data, orgId, overrideId) {
+      return data.keys().hasAll(['id', 'orgId', 'branchId', 'productId', 'isAvailable', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'branchId', 'productId', 'isAvailable', 'customPrice', 'updatedAt']) &&
+        data.id == overrideId &&
+        data.orgId == orgId &&
+        isValidId(data.branchId) &&
+        isValidId(data.productId) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.productId)) &&
+        data.isAvailable is bool &&
+        (!('customPrice' in data) || data.customPrice == null || (data.customPrice is number && data.customPrice >= 0)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidOffer(data, orgId, offerId) {
+      return data.keys().hasAll(['id', 'orgId', 'title', 'description', 'discountType', 'discountValue', 'scopeType', 'productIds', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'discountType', 'discountValue', 'scopeType', 'productIds', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.id == offerId &&
+        data.orgId == orgId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.discountType in ['percentage', 'fixed', 'special_price'] &&
+        data.discountValue is number && data.discountValue >= 0 &&
+        (data.discountType != 'percentage' || data.discountValue <= 100) &&
+        data.scopeType in ['product', 'products_group', 'all_products'] &&
+        data.productIds is list && data.productIds.size() <= 200 &&
+        data.branchIds is list && data.branchIds.size() <= 50 &&
+        data.startDate is string && data.startDate.size() <= 64 &&
+        data.endDate is string && data.endDate.size() <= 64 &&
+        data.isActive is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidOfferHistory(data, orgId, entryId) {
+      return data.keys().hasAll(['id', 'orgId', 'offerId', 'offerTitle', 'action', 'actorName', 'timestamp', 'details']) &&
+        data.keys().hasOnly(['id', 'orgId', 'offerId', 'offerTitle', 'action', 'actorName', 'timestamp', 'details']) &&
+        data.id == entryId &&
+        data.orgId == orgId &&
+        isValidId(data.offerId) &&
+        data.offerTitle is string && data.offerTitle.size() >= 1 && data.offerTitle.size() <= 160 &&
+        data.action in ['created', 'updated', 'activated', 'deactivated', 'deleted'] &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.details is string && data.details.size() <= 400;
+    }
+
+    function isValidBanner(data, orgId, bannerId) {
+      return data.keys().hasAll(['id', 'orgId', 'title', 'description', 'targetType', 'targetId', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'imageDataUrl', 'targetType', 'targetId', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.id == bannerId &&
+        data.orgId == orgId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 500 &&
+        (!('imageDataUrl' in data) || data.imageDataUrl == null || (data.imageDataUrl is string && data.imageDataUrl.size() <= 500000)) &&
+        data.targetType in ['product', 'category', 'offer', 'branch', 'none'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.startDate is string && data.startDate.size() <= 64 &&
+        data.endDate is string && data.endDate.size() <= 64 &&
+        data.isActive is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidDomainCreate(data, orgId, domainId) {
+      return data.keys().hasAll(['id', 'orgId', 'domain', 'verificationToken', 'dnsStatus', 'sslStatus', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'domain', 'verificationToken', 'dnsStatus', 'sslStatus', 'createdAt']) &&
+        data.id == domainId &&
+        data.orgId == orgId &&
+        data.domain is string && data.domain.size() >= 4 && data.domain.size() <= 200 &&
+        data.verificationToken is string && data.verificationToken.size() >= 8 && data.verificationToken.size() <= 140 &&
+        data.dnsStatus == 'pending_verification' &&
+        data.sslStatus == 'pending' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAuditLogCreate(data, orgId, logId) {
+      return data.keys().hasAll(['id', 'orgId', 'actorId', 'actorName', 'actorRole', 'action', 'target', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'actorId', 'actorName', 'actorRole', 'action', 'target', 'createdAt']) &&
+        data.id == logId &&
+        data.orgId == orgId &&
+        data.actorId == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actorRole in ['platform_admin', 'organization_manager', 'employee'] &&
+        (
+          (isPlatformAdmin() && data.actorRole == 'platform_admin') ||
+          (!isPlatformAdmin() && isActiveUser() && data.actorRole == userDoc().role)
+        ) &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.target is string && data.target.size() <= 240 &&
+        data.createdAt == request.time;
+    }
+
+    // NOTE ARCHITECTURAL LIMITATION:
+    // Firestore Security Rules enforce arithmetic consistency, branch/org state, fulfillment delivery fee,
+    // and locked paymentStatus on order creation, but CANNOT iterate dynamic items[] arrays to re-price
+    // every line item against catalog products/offers. Authoritative item re-pricing requires a trusted
+    // server endpoint (Cloud Functions or verified backend server) prior to production payment capture.
+    function isValidOrderCreate(data, orgId) {
+      return data.keys().hasAll(['orgId', 'branchId', 'customerUid', 'customerName', 'customerPhone', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt', 'timeline']) &&
+        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
+        data.orgId == orgId &&
+        isValidId(data.branchId) &&
+        isOrgActive(orgId) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.status == 'open' &&
+        data.customerUid == request.auth.uid &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 32 &&
+        (!('customerAddress' in data) || (data.customerAddress is string && data.customerAddress.size() <= 300)) &&
+        data.fulfillmentType in ['pickup', 'delivery'] &&
+        (
+          (
+            data.fulfillmentType == 'pickup' &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsPickup == true &&
+            data.deliveryFee == 0
+          ) ||
+          (
+            data.fulfillmentType == 'delivery' &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsDelivery == true &&
+            'customerAddress' in data && data.customerAddress.size() >= 3 &&
+            approxEqual(data.deliveryFee, get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.deliveryFee)
+          )
+        ) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
+        data.items[0] is map &&
+        data.items[0].productId is string && isValidId(data.items[0].productId) &&
+        data.items[0].quantity is number && data.items[0].quantity >= 1 &&
+        data.items[0].lineTotal is number && data.items[0].lineTotal >= 0 &&
+        data.subtotal is number && data.subtotal > 0 &&
+        data.discountTotal is number && data.discountTotal >= 0 && data.discountTotal <= data.subtotal &&
+        data.deliveryFee is number && data.deliveryFee >= 0 &&
+        data.grandTotal is number && data.grandTotal >= 0 &&
+        approxEqual(data.grandTotal, data.subtotal - data.discountTotal + data.deliveryFee) &&
+        data.status == 'new' &&
+        data.paymentStatus in ['unpaid_cod', 'pending_gateway'] &&
+        data.paymentMethod in ['cash_on_delivery', 'moyasar_deferred'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.timeline is list && data.timeline.size() == 1 &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidOrderShapeForUpdate(data, orgId) {
+      return data.keys().hasAll(['orgId', 'branchId', 'customerUid', 'customerName', 'customerPhone', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt', 'timeline']) &&
+        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
+        data.orgId == orgId &&
+        data.status in ['new', 'confirming', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled'] &&
+        data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 30 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCustomerRecordShape(data, orgId, customerId) {
+      return data.keys().hasAll(['id', 'orgId', 'uid', 'name', 'phone', 'lastAddress', 'ordersCount', 'totalSpent', 'lastOrderAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'uid', 'name', 'phone', 'lastAddress', 'ordersCount', 'totalSpent', 'lastOrderAt', 'updatedAt']) &&
+        data.id == customerId &&
+        data.orgId == orgId &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        data.lastAddress is string && data.lastAddress.size() <= 300 &&
+        data.ordersCount is number && data.ordersCount >= 0 &&
+        data.totalSpent is number && data.totalSpent >= 0 &&
+        data.lastOrderAt is string && data.lastOrderAt.size() <= 64;
+    }
+
+    // --- 1. Locked Platform Admins ---
+    match /platform_admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // --- 2. Global Platform Settings ---
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'global' || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create, update: if isPlatformAdmin() && isValidId(settingId) && isValidPlatformSettings(incoming());
+      allow delete: if false;
+    }
+
+    // --- 3. Users & Role Bindings ---
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (
+        request.auth.uid == uid ||
+        isPlatformAdmin() ||
+        (existing().organizationId is string && isOrgManager(existing().organizationId))
+      );
+
+      allow list: if isPlatformAdmin() ||
+        (isVerifiedUser() && existing().organizationId is string && isOrgManager(existing().organizationId));
+
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        (isGoogleSignIn() || (isVerifiedUser() && isStaffAuthProvider())) &&
+        isValidCustomerUserCreate(incoming(), uid);
+
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        isValidUserProfileShape(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Owner updates only their display name (cannot alter role/org/permissions/active)
+          (
+            request.auth.uid == uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) &&
+            incoming().role == existing().role &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().branchIds == existing().branchIds &&
+            incoming().permissions == existing().permissions &&
+            incoming().isActive == existing().isActive &&
+            incoming().updatedAt == request.time
+          ) ||
+          // Action 2: Organization Manager updates employee branch/permissions/status within their OWN org
+          (
+            existing().role == 'employee' &&
+            existing().organizationId is string &&
+            isOrgManager(existing().organizationId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['branchIds', 'permissions', 'isActive', 'updatedAt']) &&
+            incoming().role == existing().role &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().updatedAt == request.time
+          ) ||
+          // Action 3: Platform Admin can enable/disable an organization_manager or employee
+          (
+            isPlatformAdmin() &&
+            existing().role in ['organization_manager', 'employee'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt']) &&
+            incoming().role == existing().role &&
+            incoming().organizationId == existing().organizationId &&
+            incoming().updatedAt == request.time
+          ) ||
+          // Action 4: Verified user atomically claims a pending, non-expired invitation matching their email
+          (
+            request.auth.uid == uid &&
+            isVerifiedUser() &&
+            isStaffAuthProvider() &&
+            existing().role == 'customer' &&
+            existing().organizationId == null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'organizationId', 'branchIds', 'permissions', 'name', 'isActive', 'updatedAt', 'claimedInviteId']) &&
+            incoming().claimedInviteId is string && isValidId(incoming().claimedInviteId) &&
+            exists(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)) &&
+            get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.status == 'pending' &&
+            get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.invitedEmail == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.expiresAt is timestamp &&
+            get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.expiresAt > request.time &&
+            getAfter(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.status == 'accepted' &&
+            getAfter(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.acceptedByUid == request.auth.uid &&
+            incoming().role == get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.targetRole &&
+            incoming().role in ['employee', 'organization_manager'] &&
+            incoming().organizationId == get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.organizationId &&
+            incoming().branchIds == get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.branchIds &&
+            incoming().permissions == get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.permissions &&
+            incoming().isActive == true &&
+            incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- 4. Verified & Expiring Role Invitations ---
+    match /invitations/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        isPlatformAdmin() ||
+        isOrgManager(existing().organizationId) ||
+        (isVerifiedUser() && existing().invitedEmail == request.auth.token.email.lower())
+      );
+
+      allow list: if isSignedIn() && (
+        isPlatformAdmin() ||
+        isOrgManager(existing().organizationId) ||
+        (isVerifiedUser() && existing().invitedEmail == request.auth.token.email.lower())
+      );
+
+      allow create: if isVerifiedUser() &&
+        isStaffAuthProvider() &&
+        isValidId(inviteId) &&
+        isValidInvitationCreate(incoming()) && (
+          (incoming().targetRole == 'organization_manager' && isPlatformAdmin()) ||
+          (incoming().targetRole == 'employee' && isOrgManager(incoming().organizationId) && isOrgActive(incoming().organizationId))
+        );
+
+      allow update: if isVerifiedUser() && isValidId(inviteId) && existing().status == 'pending' && (
+        // Action 1: Invited user atomically accepts non-expired pending invitation matching verified email
+        (
+          isStaffAuthProvider() &&
+          existing().invitedEmail == request.auth.token.email.lower() &&
+          existing().expiresAt is timestamp &&
+          existing().expiresAt > request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt']) &&
+          incoming().status == 'accepted' &&
+          incoming().acceptedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.claimedInviteId == inviteId
+        ) ||
+        // Action 2: Manager (for own org employees) or Platform Admin revokes pending invitation
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          incoming().status == 'revoked' &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || (existing().targetRole == 'employee' && isOrgManager(existing().organizationId)))
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // --- 5. Tenant Organizations & Isolated Subcollections ---
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (
+        existing().status == 'active' ||
+        isOrgStaffOrAdmin(orgId)
+      );
+      allow list: if existing().status == 'active' || isPlatformAdmin();
+
+      // Only platform_admin can create organizations
+      allow create: if isPlatformAdmin() &&
+        isValidId(orgId) &&
+        isValidOrganizationShape(incoming(), orgId) &&
+        incoming().createdAt == request.time;
+
+      // Platform Admin can manage status/managerId/fields; Org Manager can ONLY edit operational settings while org is active
+      allow update: if isValidId(orgId) &&
+        isValidOrganizationShape(incoming(), orgId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isPlatformAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'updatedAt'])
+          ) ||
+          (
+            isOrgManager(orgId) &&
+            existing().status == 'active' &&
+            incoming().status == existing().status &&
+            incoming().managerId == existing().managerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'businessType', 'currency', 'defaultDeliveryFee', 'taxPercent', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /stores/{storeId} {
+        allow get: if isValidId(storeId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(storeId) &&
+          (isPlatformAdmin() || (isOrgManager(orgId) && isOrgActive(orgId))) &&
+          isValidStoreProfile(incoming(), orgId, storeId);
+        allow update: if isValidId(storeId) &&
+          (isPlatformAdmin() || (isOrgManager(orgId) && isOrgActive(orgId))) &&
+          isValidStoreProfile(incoming(), orgId, storeId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId;
+        allow delete: if false;
+      }
+
+      match /branches/{branchId} {
+        allow get: if isValidId(branchId) && (
+          isOrgActive(orgId) ||
+          isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          employeeAssignedToBranch(orgId, branchId)
+        );
+        allow list: if isOrgActive(orgId) ||
+          isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          employeeAssignedToBranch(orgId, existing().id);
+        allow create: if isValidId(branchId) &&
+          isOrgManager(orgId) &&
+          isOrgActive(orgId) &&
+          isValidBranch(incoming(), orgId, branchId);
+        allow update: if isValidId(branchId) &&
+          isOrgManager(orgId) &&
+          isOrgActive(orgId) &&
+          isValidBranch(incoming(), orgId, branchId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(branchId) &&
+          isOrgManager(orgId) &&
+          isOrgActive(orgId);
+      }
+
+      match /categories/{catId} {
+        allow get: if isValidId(catId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(catId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidCategory(incoming(), orgId, catId);
+        allow update: if isValidId(catId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidCategory(incoming(), orgId, catId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(catId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+      }
+
+      match /optionGroups/{groupId} {
+        allow get: if isValidId(groupId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidOptionGroup(incoming(), orgId, groupId);
+        allow update: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidOptionGroup(incoming(), orgId, groupId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId;
+        allow delete: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+      }
+
+      match /addonGroups/{groupId} {
+        allow get: if isValidId(groupId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidAddonGroup(incoming(), orgId, groupId);
+        allow update: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidAddonGroup(incoming(), orgId, groupId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId;
+        allow delete: if isValidId(groupId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+      }
+
+      match /products/{productId} {
+        allow get: if isValidId(productId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(productId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidProduct(incoming(), orgId, productId);
+        allow update: if isValidId(productId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          isValidProduct(incoming(), orgId, productId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(productId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+      }
+
+      match /branchOverrides/{overrideId} {
+        allow get: if isValidId(overrideId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+
+        allow create: if isValidId(overrideId) &&
+          isOrgActive(orgId) &&
+          isValidBranchOverride(incoming(), orgId, overrideId) && (
+            isOrgManager(orgId) ||
+            (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, incoming().branchId))
+          );
+
+        allow update: if isValidId(overrideId) &&
+          isOrgActive(orgId) &&
+          isValidBranchOverride(incoming(), orgId, overrideId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().branchId == existing().branchId &&
+          incoming().productId == existing().productId && (
+            isOrgManager(orgId) ||
+            (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, existing().branchId))
+          );
+
+        allow delete: if isValidId(overrideId) &&
+          isOrgActive(orgId) && (
+            isOrgManager(orgId) ||
+            (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, existing().branchId))
+          );
+      }
+
+      match /offers/{offerId} {
+        allow get: if isValidId(offerId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(offerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidOffer(incoming(), orgId, offerId);
+        allow update: if isValidId(offerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidOffer(incoming(), orgId, offerId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(offerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId);
+      }
+
+      match /offerHistory/{entryId} {
+        allow get: if isValidId(entryId) && (isPlatformAdmin() || isOrgManager(orgId));
+        allow list: if isPlatformAdmin() || isOrgManager(orgId);
+        allow create: if isValidId(entryId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidOfferHistory(incoming(), orgId, entryId);
+        allow update, delete: if false;
+      }
+
+      match /banners/{bannerId} {
+        allow get: if isValidId(bannerId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(bannerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidBanner(incoming(), orgId, bannerId);
+        allow update: if isValidId(bannerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidBanner(incoming(), orgId, bannerId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(bannerId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isSignedIn() && isValidId(orderId) && (
+          existing().customerUid == request.auth.uid ||
+          isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId))
+        );
+
+        allow list: if isSignedIn() && (
+          existing().customerUid == request.auth.uid ||
+          isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId))
+        );
+
+        // Customers must authenticate via Google ONLY; invited staff/managers of the org may also place orders via verified Email/Password or Google
+        allow create: if isSignedIn() &&
+          isValidId(orderId) &&
+          (!hasUserDoc() || userDoc().isActive == true) &&
+          (
+            isGoogleSignIn() ||
+            (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId)
+          ) &&
+          isValidOrderCreate(incoming(), orgId);
+
+        // Neither customer nor staff/employee can alter paymentStatus or financial totals or completed/cancelled terminal state
+        allow update: if isValidId(orderId) &&
+          isOrgActive(orgId) &&
+          isValidOrderShapeForUpdate(incoming(), orgId) &&
+          !(existing().status in ['completed', 'cancelled']) && (
+            isOrgManager(orgId) ||
+            (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId))
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt']) &&
+          incoming().paymentStatus == existing().paymentStatus &&
+          incoming().grandTotal == existing().grandTotal &&
+          incoming().subtotal == existing().subtotal &&
+          incoming().discountTotal == existing().discountTotal &&
+          incoming().deliveryFee == existing().deliveryFee &&
+          incoming().items == existing().items &&
+          incoming().customerUid == existing().customerUid &&
+          incoming().branchId == existing().branchId &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+
+        allow delete: if false;
+      }
+
+      match /customers/{customerId} {
+        allow get: if isValidId(customerId) && (
+          isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          (isGoogleSignIn() && existing().uid == request.auth.uid)
+        );
+        allow list: if isPlatformAdmin() ||
+          isOrgManager(orgId) ||
+          (isGoogleSignIn() && existing().uid == request.auth.uid);
+
+        // Customers (Google-only) can ONLY create/update their own contact profile and CANNOT tamper with ordersCount or totalSpent
+        allow create: if isValidId(customerId) &&
+          isOrgActive(orgId) &&
+          (!hasUserDoc() || userDoc().isActive == true) &&
+          isValidCustomerRecordShape(incoming(), orgId, customerId) && (
+            isOrgManager(orgId) ||
+            (
+              isGoogleSignIn() &&
+              customerId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().ordersCount == 0 &&
+              incoming().totalSpent == 0
+            )
+          );
+
+        allow update: if isValidId(customerId) &&
+          isOrgActive(orgId) &&
+          (!hasUserDoc() || userDoc().isActive == true) &&
+          isValidCustomerRecordShape(incoming(), orgId, customerId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().uid == existing().uid && (
+            isOrgManager(orgId) ||
+            (
+              isGoogleSignIn() &&
+              customerId == request.auth.uid &&
+              existing().uid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'lastAddress', 'lastOrderAt', 'updatedAt']) &&
+              incoming().ordersCount == existing().ordersCount &&
+              incoming().totalSpent == existing().totalSpent
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      match /domains/{domainId} {
+        allow get: if isValidId(domainId) && (isPlatformAdmin() || isOrgManager(orgId));
+        allow list: if isPlatformAdmin() || isOrgManager(orgId);
+        allow create: if isValidId(domainId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          isValidDomainCreate(incoming(), orgId, domainId);
+        allow update: if isValidId(domainId) &&
+          isOrgActive(orgId) &&
+          isPlatformAdmin() &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().domain == existing().domain &&
+          incoming().verificationToken == existing().verificationToken &&
+          incoming().dnsStatus in ['pending_verification', 'verified', 'active_https'] &&
+          incoming().sslStatus in ['pending', 'issued'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['dnsStatus', 'sslStatus']);
+        allow delete: if isValidId(domainId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId);
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(logId) && (isPlatformAdmin() || isOrgManager(orgId));
+        allow list: if isPlatformAdmin() || isOrgManager(orgId);
+        allow create: if isValidId(logId) &&
+          isOrgStaffOrAdmin(orgId) &&
+          isValidAuditLogCreate(incoming(), orgId, logId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

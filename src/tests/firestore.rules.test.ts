@@ -1,0 +1,830 @@
+import test from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  RulesTestEnvironment,
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+
+const PROJECT_ID = 'maneom-matkar';
+const RULES = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+
+let testEnv: RulesTestEnvironment;
+
+function futureTimestamp(days = 7) {
+  return Timestamp.fromMillis(Date.now() + days * 24 * 60 * 60 * 1000);
+}
+
+function pastTimestamp(days = 1) {
+  return Timestamp.fromMillis(Date.now() - days * 24 * 60 * 60 * 1000);
+}
+
+async function seedBaselineData() {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+
+    await setDoc(doc(db, 'platform_admins', 'admin_uid'), {
+      uid: 'admin_uid',
+      email: 'admin@metjar.test',
+      name: 'Platform Admin',
+      isActive: true,
+      createdAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'platformSettings', 'global'), {
+      platformName: 'مِتجار | METJAR',
+      supportEmail: 'support@metjar.local',
+      allowPublicStoreDirectory: true,
+      defaultCurrency: 'SAR',
+      maintenanceMode: false,
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'users', 'mgr_a_uid'), {
+      uid: 'mgr_a_uid',
+      email: 'mgr-a@metjar.test',
+      name: 'Manager A',
+      role: 'organization_manager',
+      organizationId: 'org_a',
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'users', 'emp_a_br1_uid'), {
+      uid: 'emp_a_br1_uid',
+      email: 'emp-a1@metjar.test',
+      name: 'Employee A Br1',
+      role: 'employee',
+      organizationId: 'org_a',
+      branchIds: ['br_1'],
+      permissions: ['orders.view', 'orders.update_status', 'inventory.manage', 'products.manage'],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'users', 'cust_google_uid'), {
+      uid: 'cust_google_uid',
+      email: 'cust-google@metjar.test',
+      name: 'Customer Google',
+      role: 'customer',
+      organizationId: null,
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'users', 'cust_pwd_uid'), {
+      uid: 'cust_pwd_uid',
+      email: 'cust-pwd@metjar.test',
+      name: 'Customer PasswordOnly',
+      role: 'customer',
+      organizationId: null,
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Organizations: org_a (active), org_b (active), org_suspended (suspended)
+    for (const [orgId, status, managerId] of [
+      ['org_a', 'active', 'mgr_a_uid'],
+      ['org_b', 'active', 'mgr_b_uid'],
+      ['org_suspended', 'suspended', 'mgr_susp_uid'],
+    ] as const) {
+      await setDoc(doc(db, 'organizations', orgId), {
+        id: orgId,
+        name: `Org ${orgId}`,
+        slug: orgId,
+        status,
+        businessType: 'Restaurant',
+        managerId,
+        currency: 'SAR',
+        defaultDeliveryFee: 15,
+        taxPercent: 15,
+        createdAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'stores', `str_${orgId}`), {
+        id: `str_${orgId}`,
+        orgId,
+        name: `Store ${orgId}`,
+        slug: orgId,
+        description: 'Store description',
+        logoDataUrl: null,
+        palette: { primary: '#10243A', secondary: '#1764FF', accent: '#08C99B', surface: '#F4F7FC', acceptedFromLogo: false },
+        suggestedPalettes: [],
+        activeSuggestionIndex: 0,
+        moyasarStatus: 'not_configured',
+        updatedAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'branches', 'br_1'), {
+        id: 'br_1',
+        orgId,
+        name: 'Branch 1',
+        address: 'Riyadh 1',
+        phone: '0500000001',
+        workingHours: '09:00-23:00',
+        status: 'open',
+        supportsPickup: true,
+        supportsDelivery: true,
+        deliveryFee: 15,
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'branches', 'br_2'), {
+        id: 'br_2',
+        orgId,
+        name: 'Branch 2 (Closed)',
+        address: 'Riyadh 2',
+        phone: '0500000002',
+        workingHours: '09:00-23:00',
+        status: 'closed',
+        supportsPickup: true,
+        supportsDelivery: false,
+        deliveryFee: 20,
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'categories', 'cat_1'), {
+        id: 'cat_1',
+        orgId,
+        name: 'Coffee',
+        description: '',
+        sortOrder: 1,
+        isVisible: true,
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'optionGroups', 'opt_1'), {
+        id: 'opt_1',
+        orgId,
+        name: 'Size',
+        required: true,
+        choices: [{ id: 'c1', label: 'Large', priceDelta: 5 }],
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'addonGroups', 'add_1'), {
+        id: 'add_1',
+        orgId,
+        name: 'Extras',
+        maxSelect: 2,
+        items: [{ id: 'a1', label: 'Shot', price: 4 }],
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'products', 'prd_1'), {
+        id: 'prd_1',
+        orgId,
+        name: 'Latte',
+        description: 'Hot latte',
+        imageDataUrl: null,
+        basePrice: 18,
+        categoryId: 'cat_1',
+        isAvailable: true,
+        isVisibleInStore: true,
+        optionGroupIds: ['opt_1'],
+        addonGroupIds: ['add_1'],
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'branchOverrides', 'bpo_br1_prd1'), {
+        id: 'bpo_br1_prd1',
+        orgId,
+        branchId: 'br_1',
+        productId: 'prd_1',
+        isAvailable: true,
+        customPrice: null,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'branchOverrides', 'bpo_br2_prd1'), {
+        id: 'bpo_br2_prd1',
+        orgId,
+        branchId: 'br_2',
+        productId: 'prd_1',
+        isAvailable: true,
+        customPrice: null,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'offers', 'ofr_1'), {
+        id: 'ofr_1',
+        orgId,
+        title: '10% Off',
+        description: '',
+        discountType: 'percentage',
+        discountValue: 10,
+        scopeType: 'all_products',
+        productIds: [],
+        branchIds: [],
+        startDate: '2026-01-01',
+        endDate: '2027-01-01',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'offerHistory', 'oh_1'), {
+        id: 'oh_1',
+        orgId,
+        offerId: 'ofr_1',
+        offerTitle: '10% Off',
+        action: 'created',
+        actorName: 'Manager',
+        timestamp: new Date().toISOString(),
+        details: 'created',
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'banners', 'bnr_1'), {
+        id: 'bnr_1',
+        orgId,
+        title: 'Promo',
+        description: '',
+        imageDataUrl: null,
+        targetType: 'none',
+        targetId: '',
+        startDate: '2026-01-01',
+        endDate: '2027-01-01',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'customers', 'cust_google_uid'), {
+        id: 'cust_google_uid',
+        orgId,
+        uid: 'cust_google_uid',
+        name: 'Customer Google',
+        phone: '0551112233',
+        lastAddress: 'Riyadh',
+        ordersCount: 1,
+        totalSpent: 50,
+        lastOrderAt: new Date().toISOString(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'orders', 'ord_br1'), {
+        orgId,
+        storeSlug: orgId,
+        branchId: 'br_1',
+        branchName: 'Branch 1',
+        customerId: 'cust_google_uid',
+        customerUid: 'cust_google_uid',
+        customerName: 'Customer Google',
+        customerPhone: '0551112233',
+        customerAddress: 'Riyadh',
+        fulfillmentType: 'pickup',
+        items: [{ productId: 'prd_1', productName: 'Latte', quantity: 1, lineTotal: 18 }],
+        subtotal: 18,
+        discountTotal: 0,
+        deliveryFee: 0,
+        grandTotal: 18,
+        status: 'new',
+        paymentStatus: 'unpaid_cod',
+        paymentMethod: 'cash_on_delivery',
+        notes: '',
+        timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Customer', actorRole: 'customer', note: '' }],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'organizations', orgId, 'orders', 'ord_br2'), {
+        orgId,
+        storeSlug: orgId,
+        branchId: 'br_2',
+        branchName: 'Branch 2',
+        customerId: 'other_cust_uid',
+        customerUid: 'other_cust_uid',
+        customerName: 'Other Customer',
+        customerPhone: '0559998877',
+        customerAddress: 'Riyadh',
+        fulfillmentType: 'pickup',
+        items: [{ productId: 'prd_1', productName: 'Latte', quantity: 1, lineTotal: 18 }],
+        subtotal: 18,
+        discountTotal: 0,
+        deliveryFee: 0,
+        grandTotal: 18,
+        status: 'new',
+        paymentStatus: 'unpaid_cod',
+        paymentMethod: 'cash_on_delivery',
+        notes: '',
+        timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Other', actorRole: 'customer', note: '' }],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await setDoc(doc(db, 'invitations', 'inv_valid'), {
+      organizationId: 'org_a',
+      organizationName: 'Org org_a',
+      invitedEmail: 'invitee@metjar.test',
+      invitedName: 'Invitee',
+      targetRole: 'employee',
+      branchIds: ['br_1'],
+      permissions: ['orders.view'],
+      status: 'pending',
+      createdByUid: 'mgr_a_uid',
+      createdByName: 'Manager A',
+      createdAt: serverTimestamp(),
+      expiresAt: futureTimestamp(7),
+    });
+
+    await setDoc(doc(db, 'invitations', 'inv_expired'), {
+      organizationId: 'org_a',
+      organizationName: 'Org org_a',
+      invitedEmail: 'expired@metjar.test',
+      invitedName: 'Expired',
+      targetRole: 'employee',
+      branchIds: ['br_1'],
+      permissions: ['orders.view'],
+      status: 'pending',
+      createdByUid: 'mgr_a_uid',
+      createdByName: 'Manager A',
+      createdAt: serverTimestamp(),
+      expiresAt: pastTimestamp(2),
+    });
+  });
+}
+
+test.before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules: RULES,
+    },
+  });
+});
+
+test.after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+test.beforeEach(async () => {
+  await testEnv.clearFirestore();
+  await seedBaselineData();
+});
+
+test('1. platform_admins is locked against client list/create/update/delete and customer escalation', async () => {
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  await assertFails(getDocs(collection(custDb, 'platform_admins')));
+  await assertFails(
+    setDoc(doc(custDb, 'platform_admins', 'cust_google_uid'), {
+      uid: 'cust_google_uid',
+      email: 'cust-google@metjar.test',
+      isActive: true,
+    })
+  );
+  await assertFails(
+    updateDoc(doc(custDb, 'users', 'cust_google_uid'), {
+      role: 'platform_admin',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(custDb, 'users', 'new_escalator'), {
+      uid: 'new_escalator',
+      email: 'esc@metjar.test',
+      name: 'Escalator',
+      role: 'organization_manager',
+      organizationId: 'org_a',
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('2. Cross-tenant isolation & suspended organization read block', async () => {
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  // Active org catalog reads allowed
+  await assertSucceeds(getDoc(doc(guestDb, 'organizations', 'org_a', 'products', 'prd_1')));
+  await assertSucceeds(getDoc(doc(guestDb, 'organizations', 'org_a', 'stores', 'str_org_a')));
+  await assertSucceeds(getDoc(doc(guestDb, 'organizations', 'org_a', 'optionGroups', 'opt_1')));
+  await assertSucceeds(getDoc(doc(guestDb, 'organizations', 'org_a', 'addonGroups', 'add_1')));
+
+  // Suspended org catalog reads denied
+  await assertFails(getDoc(doc(guestDb, 'organizations', 'org_suspended')));
+  await assertFails(getDoc(doc(guestDb, 'organizations', 'org_suspended', 'products', 'prd_1')));
+  await assertFails(getDoc(doc(guestDb, 'organizations', 'org_suspended', 'branches', 'br_1')));
+  await assertFails(getDoc(doc(guestDb, 'organizations', 'org_suspended', 'stores', 'str_org_suspended')));
+
+  // Customer cannot mutate foreign org catalog/settings/domains
+  await assertFails(
+    setDoc(doc(custDb, 'organizations', 'org_b', 'products', 'prd_hack'), {
+      id: 'prd_hack',
+      orgId: 'org_b',
+      name: 'Hacked',
+      description: '',
+      basePrice: 0,
+      categoryId: 'cat_1',
+      isAvailable: true,
+      isVisibleInStore: true,
+      optionGroupIds: [],
+      addonGroupIds: [],
+      createdAt: new Date().toISOString(),
+    })
+  );
+  await assertFails(getDoc(doc(custDb, 'organizations', 'org_a', 'offerHistory', 'oh_1')));
+  await assertFails(getDocs(collection(custDb, 'organizations', 'org_a', 'domains')));
+});
+
+test('3. Organization manager cannot create an organization, un-suspend org, or change managerId', async () => {
+  const mgrADb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  const adminDb = testEnv.authenticatedContext('admin_uid', {
+    email: 'admin@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  // Org manager cannot create a new organization
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_self_created'), {
+      id: 'org_self_created',
+      name: 'Rogue Org',
+      slug: 'rogue-org',
+      status: 'active',
+      businessType: 'Retail',
+      managerId: 'mgr_a_uid',
+      currency: 'SAR',
+      defaultDeliveryFee: 0,
+      taxPercent: 15,
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Org manager cannot alter status or managerId
+  await assertFails(
+    updateDoc(doc(mgrADb, 'organizations', 'org_a'), {
+      status: 'suspended',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(mgrADb, 'organizations', 'org_a'), {
+      managerId: 'hacker_uid',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Platform admin suspends org_a, then org_manager CANNOT reactivate it
+  await assertSucceeds(
+    updateDoc(doc(adminDb, 'organizations', 'org_a'), {
+      status: 'suspended',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(mgrADb, 'organizations', 'org_a'), {
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('4. Employee branch scoping & branchOverrides create/update/delete', async () => {
+  const empDb = testEnv.authenticatedContext('emp_a_br1_uid', {
+    email: 'emp-a1@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  // Allowed on assigned branch br_1
+  await assertSucceeds(getDoc(doc(empDb, 'organizations', 'org_a', 'orders', 'ord_br1')));
+  await assertSucceeds(
+    updateDoc(doc(empDb, 'organizations', 'org_a', 'branchOverrides', 'bpo_br1_prd1'), {
+      isAvailable: false,
+      updatedAt: new Date().toISOString(),
+    })
+  );
+  await assertSucceeds(deleteDoc(doc(empDb, 'organizations', 'org_a', 'branchOverrides', 'bpo_br1_prd1')));
+
+  // Denied on unassigned branch br_2 (orders and branchOverrides)
+  await assertFails(getDoc(doc(empDb, 'organizations', 'org_a', 'orders', 'ord_br2')));
+  await assertFails(
+    updateDoc(doc(empDb, 'organizations', 'org_a', 'orders', 'ord_br2'), {
+      status: 'confirming',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(empDb, 'organizations', 'org_a', 'branchOverrides', 'bpo_br2_prd1'), {
+      isAvailable: false,
+      updatedAt: new Date().toISOString(),
+    })
+  );
+  await assertFails(deleteDoc(doc(empDb, 'organizations', 'org_a', 'branchOverrides', 'bpo_br2_prd1')));
+});
+
+test('5. Customers collection blocks cross-org access and ordersCount / totalSpent tampering', async () => {
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  // Tampering with ordersCount or totalSpent fails
+  await assertFails(
+    updateDoc(doc(custDb, 'organizations', 'org_a', 'customers', 'cust_google_uid'), {
+      ordersCount: 999,
+      totalSpent: 99999,
+    })
+  );
+  await assertFails(
+    setDoc(doc(custDb, 'organizations', 'org_b', 'customers', 'other_doc'), {
+      id: 'other_doc',
+      orgId: 'org_b',
+      uid: 'cust_google_uid',
+      name: 'Hacker',
+      phone: '0500000000',
+      lastAddress: 'Nowhere',
+      ordersCount: 0,
+      totalSpent: 0,
+      lastOrderAt: new Date().toISOString(),
+    })
+  );
+
+  // Updating own contact fields only succeeds
+  await assertSucceeds(
+    updateDoc(doc(custDb, 'organizations', 'org_a', 'customers', 'cust_google_uid'), {
+      name: 'Customer Updated',
+      phone: '0551112233',
+      lastAddress: 'New Address',
+    })
+  );
+});
+
+test('6. AuditLogs block customer injection and role spoofing', async () => {
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const empDb = testEnv.authenticatedContext('emp_a_br1_uid', {
+    email: 'emp-a1@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  // Customer cannot forge audit logs
+  await assertFails(
+    setDoc(doc(custDb, 'organizations', 'org_a', 'auditLogs', 'aud_forged'), {
+      id: 'aud_forged',
+      orgId: 'org_a',
+      actorId: 'cust_google_uid',
+      actorName: 'Customer',
+      actorRole: 'platform_admin',
+      action: 'fake.action',
+      target: 'system',
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Employee cannot spoof actorRole as platform_admin
+  await assertFails(
+    setDoc(doc(empDb, 'organizations', 'org_a', 'auditLogs', 'aud_spoof_role'), {
+      id: 'aud_spoof_role',
+      orgId: 'org_a',
+      actorId: 'emp_a_br1_uid',
+      actorName: 'Employee',
+      actorRole: 'platform_admin',
+      action: 'order.updated',
+      target: 'ord_br1',
+      createdAt: serverTimestamp(),
+    })
+  );
+
+  // Employee writing genuine own audit log succeeds
+  await assertSucceeds(
+    setDoc(doc(empDb, 'organizations', 'org_a', 'auditLogs', 'aud_valid'), {
+      id: 'aud_valid',
+      orgId: 'org_a',
+      actorId: 'emp_a_br1_uid',
+      actorName: 'Employee A Br1',
+      actorRole: 'employee',
+      action: 'order.updated',
+      target: 'ord_br1',
+      createdAt: serverTimestamp(),
+    })
+  );
+});
+
+test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/open branch, and Google-only customers', async () => {
+  const googleCustDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  const pwdCustDb = testEnv.authenticatedContext('cust_pwd_uid', {
+    email: 'cust-pwd@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  const baseOrder = {
+    orgId: 'org_a',
+    branchId: 'br_1',
+    customerUid: 'cust_google_uid',
+    customerName: 'Customer Google',
+    customerPhone: '0551112233',
+    customerAddress: 'Riyadh St 1',
+    fulfillmentType: 'pickup',
+    items: [{ productId: 'prd_1', quantity: 1, lineTotal: 18 }],
+    subtotal: 18,
+    discountTotal: 0,
+    deliveryFee: 0,
+    grandTotal: 18,
+    status: 'new',
+    paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery',
+    timeline: [{ status: 'new' }],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  // Valid Google customer order succeeds
+  await assertSucceeds(setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_valid_1'), baseOrder));
+
+  // Password-only customer rejected (Google-only policy)
+  await assertFails(
+    setDoc(doc(pwdCustDb, 'organizations', 'org_a', 'orders', 'ord_pwd_denied'), {
+      ...baseOrder,
+      customerUid: 'cust_pwd_uid',
+    })
+  );
+
+  // Tampered grandTotal / discountTotal > subtotal / paid_verified rejected
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_bad_total'), {
+      ...baseOrder,
+      grandTotal: 0,
+    })
+  );
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_bad_disc'), {
+      ...baseOrder,
+      discountTotal: 25,
+      grandTotal: 0,
+    })
+  );
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_paid_spoof'), {
+      ...baseOrder,
+      paymentStatus: 'paid_verified',
+    })
+  );
+
+  // Suspended org or closed branch rejected
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_suspended', 'orders', 'ord_susp'), {
+      ...baseOrder,
+      orgId: 'org_suspended',
+    })
+  );
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_closed_br'), {
+      ...baseOrder,
+      branchId: 'br_2',
+    })
+  );
+});
+
+test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
+  const wrongUserDb = testEnv.authenticatedContext('wrong_uid', {
+    email: 'attacker@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  const expiredUserDb = testEnv.authenticatedContext('expired_uid', {
+    email: 'expired@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  const inviteeDb = testEnv.authenticatedContext('invitee_uid', {
+    email: 'invitee@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  // Mismatched email cannot read/list inv_valid
+  await assertFails(getDoc(doc(wrongUserDb, 'invitations', 'inv_valid')));
+
+  // Invitee list query works without .lower() mismatch
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(inviteeDb, 'invitations'),
+        where('invitedEmail', '==', 'invitee@metjar.test'),
+        where('status', '==', 'pending')
+      )
+    )
+  );
+
+  // Expired user cannot claim inv_expired
+  await assertSucceeds(
+    setDoc(doc(expiredUserDb, 'users', 'expired_uid'), {
+      uid: 'expired_uid',
+      email: 'expired@metjar.test',
+      name: 'Expired',
+      role: 'customer',
+      organizationId: null,
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  const expiredBatch = writeBatch(expiredUserDb);
+  expiredBatch.update(doc(expiredUserDb, 'invitations', 'inv_expired'), {
+    status: 'accepted',
+    acceptedByUid: 'expired_uid',
+    updatedAt: serverTimestamp(),
+  });
+  expiredBatch.update(doc(expiredUserDb, 'users', 'expired_uid'), {
+    name: 'Expired',
+    role: 'employee',
+    organizationId: 'org_a',
+    branchIds: ['br_1'],
+    permissions: ['orders.view'],
+    isActive: true,
+    claimedInviteId: 'inv_expired',
+    updatedAt: serverTimestamp(),
+  });
+  await assertFails(expiredBatch.commit());
+
+  // Valid verified invitee claims inv_valid atomically
+  await assertSucceeds(
+    setDoc(doc(inviteeDb, 'users', 'invitee_uid'), {
+      uid: 'invitee_uid',
+      email: 'invitee@metjar.test',
+      name: 'Invitee',
+      role: 'customer',
+      organizationId: null,
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  const validBatch = writeBatch(inviteeDb);
+  validBatch.update(doc(inviteeDb, 'invitations', 'inv_valid'), {
+    status: 'accepted',
+    acceptedByUid: 'invitee_uid',
+    updatedAt: serverTimestamp(),
+  });
+  validBatch.update(doc(inviteeDb, 'users', 'invitee_uid'), {
+    name: 'Invitee',
+    role: 'employee',
+    organizationId: 'org_a',
+    branchIds: ['br_1'],
+    permissions: ['orders.view'],
+    isActive: true,
+    claimedInviteId: 'inv_valid',
+    updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(validBatch.commit());
+});

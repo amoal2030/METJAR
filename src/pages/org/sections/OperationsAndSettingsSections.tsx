@@ -1,0 +1,1090 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Ban,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Download,
+  Globe,
+  Lock,
+  Plus,
+  Shield,
+  ShoppingBag,
+  Trash2,
+  UserPlus,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useTheme } from '../../../contexts/ThemeContext';
+import { usePlatform } from '../../../contexts/PlatformContext';
+import { useToast } from '../../../contexts/ToastContext';
+import { EmptyState } from '../../../components/common/EmptyState';
+import { Modal } from '../../../components/common/Modal';
+import { StatCard } from '../../../components/common/StatCard';
+import {
+  OrderStatus,
+  Organization,
+  StaffPermissionKey,
+  StoreProfile,
+} from '../../../types/metjar';
+import {
+  ORDER_STATUS_LABELS,
+  PAYMENT_STATUS_LABELS,
+  PERMISSION_LABELS,
+  formatCurrency,
+  formatDateTime,
+  t,
+} from '../../../utils/i18n';
+import { downloadCsv } from '../../../utils/csvExport';
+import { playNewOrderChime } from '../../../utils/soundAlert';
+
+const ALL_PERMISSIONS: StaffPermissionKey[] = [
+  'orders.view',
+  'orders.update_status',
+  'products.view',
+  'products.manage',
+  'inventory.manage',
+  'reports.view',
+];
+
+const ORDER_FLOW: OrderStatus[] = [
+  'new',
+  'confirming',
+  'preparing',
+  'ready_for_pickup',
+  'out_for_delivery',
+  'completed',
+  'cancelled',
+];
+
+export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, inviteEmployee, revokeInvitation, updateStaffAccount } = usePlatform();
+  const { showToast } = useToast();
+
+  const employeeList = db.accounts.filter((a) => a.orgId === org.id && a.role === 'employee');
+  const employeeInvites = db.invitations.filter(
+    (inv) => inv.organizationId === org.id && inv.targetRole === 'employee'
+  );
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [branchIds, setBranchIds] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<StaffPermissionKey[]>([
+    'orders.view',
+    'orders.update_status',
+  ]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await inviteEmployee(org.id, {
+        name,
+        email,
+        branchIds,
+        permissions,
+      });
+      showToast(
+        t(
+          language,
+          'تم إرسال دعوة الموظف بالصلاحيات والفروع المحددة بنجاح.',
+          'Employee invitation issued with scoped branch permissions.'
+        ),
+        'success'
+      );
+      setModalOpen(false);
+      setName('');
+      setEmail('');
+      setBranchIds([]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'إدارة الموظفين والدعوات', 'Employees & Invitations')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(
+              language,
+              'إصدار دعوات موظفين مربوطة بفروع ومهام محددة دون منح أي صلاحيات إدارية تلقائياً.',
+              'Issue verified employee invitations bound to specific branches and granular permissions.'
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>{t(language, 'دعوة موظف', 'Invite Employee')}</span>
+        </button>
+      </div>
+
+      {employeeInvites.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <h3 className="text-sm font-bold">{t(language, 'دعوات الموظفين', 'Employee Invitations')}</h3>
+          <div className="space-y-2.5">
+            {employeeInvites.map((inv) => (
+              <div
+                key={inv.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 text-xs"
+              >
+                <div>
+                  <div className="font-bold text-sm">{inv.invitedName}</div>
+                  <div className="text-slate-500 font-mono-num">{inv.invitedEmail}</div>
+                  <div className="text-slate-500 mt-1">
+                    {inv.permissions.length} {t(language, 'صلاحية', 'permissions')} ·{' '}
+                    {inv.branchIds.length === 0
+                      ? t(language, 'كل الفروع', 'All branches')
+                      : `${inv.branchIds.length} ${t(language, 'فرع', 'branches')}`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      inv.status === 'accepted'
+                        ? 'text-emerald-600'
+                        : inv.status === 'pending'
+                          ? 'text-amber-600'
+                          : 'text-rose-600'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    {inv.status === 'pending'
+                      ? t(language, 'بانتظار التفعيل', 'Pending')
+                      : inv.status === 'accepted'
+                        ? t(language, 'مقبولة', 'Accepted')
+                        : t(language, 'ملغاة', 'Revoked')}
+                  </span>
+                  {inv.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        revokeInvitation(org.id, inv.id);
+                        showToast(t(language, 'تم إلغاء دعوة الموظف.', 'Employee invitation revoked.'), 'info');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{t(language, 'إلغاء', 'Revoke')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {employeeList.length === 0 && employeeInvites.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title={t(language, 'لا يوجد موظفون مضافون بعد', 'No employees yet')}
+          description={t(language, 'أرسل دعوة لموظفي الفروع لاستقبال الطلبات أو إدارة المخزون وفق الصلاحيات.', 'Invite branch employees scoped to specific branches and tasks.')}
+          actionLabel={t(language, 'دعوة موظف', 'Invite Employee')}
+          onAction={() => setModalOpen(true)}
+        />
+      ) : employeeList.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {employeeList.map((st) => (
+            <div key={st.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-bold">{st.name}</h3>
+                  <p className="text-xs text-slate-500 font-mono-num">{st.email}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateStaffAccount(org.id, st.id, { isActive: !st.isActive })}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded border ${
+                    st.isActive ? 'text-emerald-600 border-emerald-200' : 'text-rose-600 border-rose-200'
+                  }`}
+                >
+                  {st.isActive ? t(language, 'نشط', 'Active') : t(language, 'معطل', 'Disabled')}
+                </button>
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                <span className="font-semibold">{t(language, 'الفروع المرتبطة:', 'Branches:')} </span>
+                {st.branchIds.length === 0
+                  ? t(language, 'غير مرتبط بفرع', 'No branches assigned')
+                  : st.branchIds
+                      .map((bid) => branches.find((b) => b.id === bid)?.name)
+                      .filter(Boolean)
+                      .join(' · ')}
+              </div>
+              <div className="text-xs text-slate-500">
+                {st.permissions.length} {t(language, 'صلاحية مفعلة', 'enabled permissions')}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={t(language, 'دعوة موظف جديد', 'Invite New Employee')}>
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'اسم الموظف *', 'Name *')}</label>
+              <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'البريد الإلكتروني المدعو *', 'Invited Email *')}</label>
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">{t(language, 'ربط الموظف بالفروع', 'Assign Branches')}</label>
+            {branches.length === 0 ? (
+              <p className="text-xs text-amber-600">{t(language, 'أضف فرعاً أولاً لتتمكن من ربط الموظف به.', 'Add a branch first to bind employee.')}</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {branches.map((b) => (
+                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={branchIds.includes(b.id)}
+                      onChange={(e) =>
+                        setBranchIds(e.target.checked ? [...branchIds, b.id] : branchIds.filter((id) => id !== b.id))
+                      }
+                    />
+                    <span>{b.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">{t(language, 'المهام والصلاحيات المسموحة', 'Allowed Permissions')}</label>
+            <div className="space-y-2">
+              {ALL_PERMISSIONS.map((perm) => (
+                <label key={perm} className="flex items-start gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={permissions.includes(perm)}
+                    onChange={(e) =>
+                      setPermissions(
+                        e.target.checked ? [...permissions, perm] : permissions.filter((p) => p !== perm)
+                      )
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className="block">{PERMISSION_LABELS[perm][language]}</strong>
+                    <span className="text-slate-500">
+                      {language === 'ar' ? PERMISSION_LABELS[perm].descAr : PERMISSION_LABELS[perm].descEn}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            {t(
+              language,
+              'سيفعّل الموظف حسابه عبر بوابة الموظفين باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المؤكد.',
+              'The employee activates their role via the Employee Portal with their own password or Google sign-in.'
+            )}
+          </p>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button type="submit" disabled={submitting} className="px-5 py-2 rounded-lg bg-[#1764FF] disabled:opacity-50 text-white text-sm font-semibold">
+              {t(language, 'إرسال الدعوة', 'Send Invitation')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
+
+export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, updateStaffAccount } = usePlatform();
+  const { showToast } = useToast();
+
+  const staffList = db.accounts.filter((a) => a.orgId === org.id && a.role === 'employee');
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+
+  if (staffList.length === 0) {
+    return (
+      <EmptyState
+        icon={Shield}
+        title={t(language, 'لا يوجد موظفون لتعديل صلاحياتهم', 'No staff members to configure')}
+        description={t(language, 'أضف موظفين أولاً من قسم الموظفين ثم خصص صلاحياتهم هنا.', 'Create staff members first, then customize their permissions matrix here.')}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold">{t(language, 'مصفوفة الصلاحيات وربط الفروع', 'Permissions & Branch Binding Matrix')}</h2>
+        <p className="text-xs text-slate-500">
+          {t(language, 'لا يملك الموظفون أي صلاحيات إدارية (مثل الفوترة أو حذف المؤسسة أو إعدادات الدفع).', 'Staff never inherit administrative or payment secret access.')}
+        </p>
+      </div>
+
+      <div className="space-y-4">
+        {staffList.map((st) => (
+          <div key={st.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="font-bold">{st.name}</h3>
+                <p className="text-xs text-slate-500 font-mono-num">{st.email}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((br) => {
+                  const linked = st.branchIds.includes(br.id);
+                  return (
+                    <button
+                      key={br.id}
+                      type="button"
+                      onClick={() => {
+                        const nextBranches = linked
+                          ? st.branchIds.filter((id) => id !== br.id)
+                          : [...st.branchIds, br.id];
+                        updateStaffAccount(org.id, st.id, { branchIds: nextBranches });
+                        showToast(t(language, 'تم تحديث فروع الموظف.', 'Staff branches updated.'), 'info');
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                        linked
+                          ? 'bg-[#10243A] text-white border-[#10243A]'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                      }`}
+                    >
+                      {br.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {ALL_PERMISSIONS.map((perm) => {
+                const enabled = st.permissions.includes(perm);
+                return (
+                  <label
+                    key={perm}
+                    className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer text-xs ${
+                      enabled
+                        ? 'border-[#1764FF] bg-[#1764FF]/5'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => {
+                        const nextPerms = enabled
+                          ? st.permissions.filter((p) => p !== perm)
+                          : [...st.permissions, perm];
+                        updateStaffAccount(org.id, st.id, { permissions: nextPerms });
+                        showToast(t(language, 'تم تحديث الصلاحية.', 'Permission updated.'), 'success');
+                      }}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <div className="font-semibold">{PERMISSION_LABELS[perm][language]}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {language === 'ar' ? PERMISSION_LABELS[perm].descAr : PERMISSION_LABELS[perm].descEn}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, session, hasPermission, soundAlertEnabled, setSoundAlertEnabled, updateOrderStatus } =
+    usePlatform();
+  const { showToast } = useToast();
+
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [branchFilter, setBranchFilter] = useState<string>('all');
+
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+  const canUpdateStatus = session?.role === 'organization_manager' || hasPermission('orders.update_status');
+
+  const orders = useMemo(() => {
+    return db.orders.filter((o) => {
+      if (o.orgId !== org.id) return false;
+      if (session?.role === 'employee' && session.branchIds.length > 0 && !session.branchIds.includes(o.branchId)) {
+        return false;
+      }
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (branchFilter !== 'all' && o.branchId !== branchFilter) return false;
+      return true;
+    });
+  }, [db.orders, org.id, session, statusFilter, branchFilter]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'إدارة الطلبات والتنبيهات', 'Orders & Live Pipeline')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(
+              language,
+              'تسجيل كامل لتوقيت كل حالة واسم الموظف المنفذ. حالة الدفع محمية ولا يمكن تعديلها يدوياً.',
+              'Full timestamped status audit per order. Payment status is locked against manual tampering.'
+            )}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundAlertEnabled;
+              setSoundAlertEnabled(next);
+              if (next) playNewOrderChime();
+            }}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+              soundAlertEnabled
+                ? 'border-[#08C99B] bg-[#08C99B]/10 text-[#10243A] dark:text-[#08C99B]'
+                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+            }`}
+          >
+            {soundAlertEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            <span>
+              {soundAlertEnabled
+                ? t(language, 'التنبيه الصوتي مفعل', 'Sound Alerts On')
+                : t(language, 'التنبيه الصوتي صامت', 'Sound Alerts Muted')}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={branchFilter}
+          onChange={(e) => setBranchFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+        >
+          <option value="all">{t(language, 'جميع الفروع', 'All Branches')}</option>
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+        >
+          <option value="all">{t(language, 'كل الحالات', 'All Statuses')}</option>
+          {ORDER_FLOW.map((st) => (
+            <option key={st} value={st}>
+              {ORDER_STATUS_LABELS[st][language]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {orders.length === 0 ? (
+        <EmptyState
+          icon={ShoppingBag}
+          title={t(language, 'لا توجد طلبات مطابقة', 'No matching orders')}
+          description={t(language, 'عند إرسال طلب من واجهة المتجر سيظهر هنا مع تنبيه فوري.', 'Orders submitted from the storefront will appear here with instant alerts.')}
+        />
+      ) : (
+        <div className="space-y-4">
+          {orders.map((ord) => (
+            <div key={ord.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-num text-base font-bold text-[#10243A] dark:text-white">
+                      {ord.orderNumber}
+                    </span>
+                    <span className="text-xs text-slate-400">·</span>
+                    <span className="text-xs font-semibold text-[#1764FF]">
+                      {ORDER_STATUS_LABELS[ord.status][language]}
+                    </span>
+                    <span className="text-xs text-slate-400">·</span>
+                    <span className="text-xs text-slate-500">{ord.branchName}</span>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    {ord.customerName} · <span className="font-mono-num">{ord.customerPhone}</span> ·{' '}
+                    {ord.fulfillmentType === 'delivery'
+                      ? `${t(language, 'توصيل:', 'Delivery:')} ${ord.customerAddress}`
+                      : t(language, 'استلام من الفرع', 'Branch Pickup')}
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-1.5">
+                    <Lock className="w-3 h-3" />
+                    <span>{PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}</span>
+                    <span>·</span>
+                    <span className="tabular-nums">{formatDateTime(ord.createdAt, language)}</span>
+                  </div>
+                </div>
+
+                <div className="text-end">
+                  <div className="text-lg font-bold font-mono-num text-[#10243A] dark:text-white">
+                    {formatCurrency(ord.grandTotal, org.currency, language)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 tabular-nums">
+                    {t(language, 'خصم:', 'Discount:')} {formatCurrency(ord.discountTotal, org.currency, language)} ·{' '}
+                    {t(language, 'توصيل:', 'Delivery:')} {formatCurrency(ord.deliveryFee, org.currency, language)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Order Items */}
+              <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 p-3 space-y-1.5 text-xs">
+                {ord.items.map((item, i) => (
+                  <div key={i} className="flex justify-between gap-2">
+                    <div>
+                      <span className="font-semibold">
+                        {item.quantity}× {item.productName}
+                      </span>
+                      {(item.selectedOptions.length > 0 || item.selectedAddons.length > 0) && (
+                        <span className="text-slate-500 ms-2">
+                          {[
+                            ...item.selectedOptions.map((o) => `${o.groupName}: ${o.choiceLabel}`),
+                            ...item.selectedAddons.map((a) => `+ ${a.itemLabel}`),
+                          ].join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono-num font-semibold">
+                      {formatCurrency(item.lineTotal, org.currency, language)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Status Controls */}
+              {canUpdateStatus && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <span className="text-xs text-slate-500 me-1">{t(language, 'تغيير الحالة:', 'Set Status:')}</span>
+                  {ORDER_FLOW.map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={ord.status === st}
+                      onClick={() => {
+                        try {
+                          updateOrderStatus(org.id, ord.id, st);
+                          showToast(
+                            t(language, `تم تحديث الطلب ${ord.orderNumber} إلى "${ORDER_STATUS_LABELS[st].ar}".`, `Order updated to ${ORDER_STATUS_LABELS[st].en}.`),
+                            'success'
+                          );
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Error', 'error');
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors ${
+                        ord.status === st
+                          ? 'bg-[#1764FF] text-white border-[#1764FF]'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-[#1764FF]'
+                      }`}
+                    >
+                      {ORDER_STATUS_LABELS[st][language]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Timeline */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                  {t(language, 'السجل الزمني للطلب', 'Order Timeline')}
+                </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500">
+                  {ord.timeline.map((entry, idx) => (
+                    <span key={idx}>
+                      <strong className="text-[#10243A] dark:text-slate-300">
+                        {ORDER_STATUS_LABELS[entry.status][language]}
+                      </strong>{' '}
+                      ({entry.actorName} · {formatDateTime(entry.timestamp, language)})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const customers = db.customers.filter((c) => c.orgId === org.id);
+
+  if (customers.length === 0) {
+    return (
+      <EmptyState
+        icon={Users}
+        title={t(language, 'لا يوجد عملاء مسجلون بعد', 'No customers yet')}
+        description={t(language, 'يتم إنشاء سجل العملاء تلقائياً فقط عند إتمام طلبات حقيقية.', 'Customer records are built strictly from real submitted orders.')}
+      />
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+            <th className="py-3 px-4 text-start">{t(language, 'العميل', 'Customer')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'رقم الجوال', 'Phone')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'آخر عنوان', 'Last Address')}</th>
+            <th className="py-3 px-4 text-start">{t(language, 'عدد الطلبات', 'Orders')}</th>
+            <th className="py-3 px-4 text-end">{t(language, 'إجمالي الإنفاق', 'Total Spent')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {customers.map((c) => (
+            <tr key={c.id}>
+              <td className="py-3 px-4 font-semibold">{c.name}</td>
+              <td className="py-3 px-4 font-mono-num">{c.phone}</td>
+              <td className="py-3 px-4 text-xs text-slate-500">{c.lastAddress || '-'}</td>
+              <td className="py-3 px-4 tabular-nums">{c.ordersCount}</td>
+              <td className="py-3 px-4 text-end font-mono-num font-semibold">
+                {formatCurrency(c.totalSpent, org.currency, language)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreProfile }> = ({
+  org,
+  store,
+}) => {
+  const { language } = useTheme();
+  const { setMoyasarDeferredStatus } = usePlatform();
+  const { showToast } = useToast();
+  const [accountLabel, setAccountLabel] = useState(store.moyasarAccountLabel ?? '');
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#1764FF]/10 text-[#1764FF] flex items-center justify-center">
+              <CreditCard className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold">{t(language, 'بوابة الدفع Moyasar الخاصة بالمؤسسة', 'Organization Moyasar Gateway')}</h2>
+              <p className="text-xs text-slate-500">
+                {t(language, 'المدفوعات تذهب مباشرة إلى حساب التاجر الخاص بمؤسستك وليس لحساب المنصة.', 'Payments settle directly into your organization merchant account.')}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-amber-600">
+            {store.moyasarStatus === 'deferred'
+              ? t(language, 'مؤجل للتفعيل لاحقاً', 'Deferred for Later')
+              : t(language, 'غير مربوط بعد', 'Not Configured')}
+          </span>
+        </div>
+
+        <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="font-bold text-[#10243A] dark:text-white">
+            {t(language, 'الضوابط الأمنية المعتمدة لبوابة Moyasar:', 'Enforced Moyasar Security Architecture:')}
+          </p>
+          <ul className="list-disc list-inside space-y-1">
+            <li>{t(language, 'لا يتم ربط Moyasar فعلياً أو طلب مفاتيحها السرية في هذه المرحلة.', 'Live Moyasar keys are intentionally not requested or wired in Phase 1.')}</li>
+            <li>{t(language, 'لا يُسمح بتخزين Secret Key في المتصفح أو متغيرات VITE_*.', 'Secret keys are never stored in browser or VITE_* variables.')}</li>
+            <li>{t(language, 'التحقق من الدفع وWebhook يتم حصراً في بيئة خادم موثوقة قبل تأكيد الطلب.', 'Payment and webhook verification must execute server-side.')}</li>
+            <li>{t(language, 'إعداد الدفع اختياري عند إنشاء المتجر ويمكن تأجيله دون تعطيل عمل المتجر.', 'Payment gateway setup is optional; Cash on Delivery works immediately.')}</li>
+          </ul>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setMoyasarDeferredStatus(org.id, accountLabel);
+            showToast(t(language, 'تم حفظ تفضيل تأجيل ربط Moyasar للمؤسسة.', 'Moyasar deferred preference saved.'), 'success');
+          }}
+          className="flex flex-wrap items-end gap-3 pt-2"
+        >
+          <div className="flex-1 min-w-[220px]">
+            <label className="block text-xs font-medium mb-1">
+              {t(language, 'اسم مرجعي لحساب تاجر المؤسسة (اختياري - بدون مفاتيح)', 'Merchant Account Reference Label (no keys)')}
+            </label>
+            <input
+              type="text"
+              value={accountLabel}
+              onChange={(e) => setAccountLabel(e.target.value)}
+              placeholder={t(language, 'مثال: حساب تاجر شركة المذاق', 'e.g. Store Merchant Account')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+          >
+            {t(language, 'تثبيت حالة التأجيل الآمن', 'Save Deferred Status')}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }> = ({
+  org,
+  store,
+}) => {
+  const { language } = useTheme();
+  const { db, addCustomDomain, verifyCustomDomain, deleteCustomDomain } = usePlatform();
+  const { showToast } = useToast();
+
+  const domains = db.domains.filter((d) => d.orgId === org.id);
+  const [domainInput, setDomainInput] = useState('');
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      addCustomDomain(org.id, domainInput);
+      setDomainInput('');
+      showToast(t(language, 'تمت إضافة النطاق وحجزه لمؤسستك مع توليد رمز التحقق.', 'Domain registered with verification token.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2">
+        <div className="text-xs text-slate-500">{t(language, 'الرابط الافتراضي المجاني (متاح دائماً)', 'Free Default Storefront URL (Always Available)')}</div>
+        <div className="font-mono-num text-sm font-bold text-[#1764FF]">
+          {window.location.origin}/store/{store.slug}
+        </div>
+        <p className="text-xs text-slate-500">
+          {t(language, 'النطاق الخاص اختياري تماماً؛ وفي حال تعطل أي نطاق خاص يبقى الرابط الافتراضي فعالاً.', 'Custom domains are strictly optional; the default URL remains active even if a custom domain fails.')}
+        </p>
+      </div>
+
+      <form onSubmit={handleAdd} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <h2 className="text-base font-bold">{t(language, 'ربط نطاق خاص اختياري', 'Link Optional Custom Domain')}</h2>
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="text"
+            value={domainInput}
+            onChange={(e) => setDomainInput(e.target.value)}
+            placeholder="shop.yourdomain.com"
+            className="flex-1 min-w-[220px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono-num"
+          />
+          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+            <Plus className="w-4 h-4" />
+            <span>{t(language, 'إضافة النطاق', 'Add Domain')}</span>
+          </button>
+        </div>
+      </form>
+
+      {domains.length > 0 && (
+        <div className="space-y-3">
+          {domains.map((dom) => (
+            <div key={dom.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-mono-num font-bold text-sm">
+                  <Globe className="w-4 h-4 text-[#1764FF]" />
+                  <span>{dom.domain}</span>
+                </div>
+                <span className="text-xs font-semibold text-amber-600">
+                  {t(language, 'بانتظار إعداد سجلات DNS والتحقق الفعلي', 'Pending DNS Verification')}
+                </span>
+              </div>
+              <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 p-3 text-xs font-mono-num space-y-1">
+                <div>TXT Record: _metjar-verification → {dom.verificationToken}</div>
+                <div>CNAME Record: {dom.domain} → stores.metjar.platform</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    verifyCustomDomain(org.id, dom.id);
+                    showToast(
+                      t(language, 'يتطلب التحقق الفعلي من DNS ربط خادم النطاقات في مرحلة النشر.', 'Live DNS resolution requires deployment hosting setup.'),
+                      'info'
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                >
+                  {t(language, 'فحص التحقق', 'Check Verification')}
+                </button>
+                <button type="button" onClick={() => deleteCustomDomain(org.id, dom.id)} className="p-1.5 text-rose-500">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const { showToast } = useToast();
+
+  const [branchId, setBranchId] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+  const filteredOrders = useMemo(() => {
+    return db.orders.filter((o) => {
+      if (o.orgId !== org.id) return false;
+      if (branchId !== 'all' && o.branchId !== branchId) return false;
+      if (status !== 'all' && o.status !== status) return false;
+      if (fromDate && o.createdAt.slice(0, 10) < fromDate) return false;
+      if (toDate && o.createdAt.slice(0, 10) > toDate) return false;
+      return true;
+    });
+  }, [db.orders, org.id, branchId, status, fromDate, toDate]);
+
+  const totalRevenue = filteredOrders
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((sum, o) => sum + o.grandTotal, 0);
+
+  const topProducts = useMemo(() => {
+    const map = new Map<string, { name: string; qty: number; revenue: number }>();
+    for (const ord of filteredOrders) {
+      if (ord.status === 'cancelled') continue;
+      for (const item of ord.items) {
+        const curr = map.get(item.productId) ?? { name: item.productName, qty: 0, revenue: 0 };
+        curr.qty += item.quantity;
+        curr.revenue += item.lineTotal;
+        map.set(item.productId, curr);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.qty - a.qty);
+  }, [filteredOrders]);
+
+  const handleExportCsv = () => {
+    if (filteredOrders.length === 0) {
+      showToast(t(language, 'لا توجد بيانات لتصديرها.', 'No data to export.'), 'info');
+      return;
+    }
+    downloadCsv(
+      `metjar-report-${org.slug}.csv`,
+      ['Order Number', 'Branch', 'Customer', 'Phone', 'Status', 'Total', 'Created At'],
+      filteredOrders.map((o) => [
+        o.orderNumber,
+        o.branchName,
+        o.customerName,
+        o.customerPhone,
+        o.status,
+        o.grandTotal,
+        o.createdAt,
+      ])
+    );
+    showToast(t(language, 'تم تصدير تقرير CSV بنجاح.', 'CSV report exported.'), 'success');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'التقارير والتحليلات', 'Reports & Analytics')}</h2>
+          <p className="text-xs text-slate-500">
+            {t(language, 'بيانات معزولة تماماً لمؤسستك مع التصفية والتصدير بصيغة CSV.', 'Strictly isolated to your organization with date/branch filters and CSV export.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+        >
+          <Download className="w-4 h-4" />
+          <span>{t(language, 'تصدير CSV', 'Export CSV')}</span>
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <select
+          value={branchId}
+          onChange={(e) => setBranchId(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+        >
+          <option value="all">{t(language, 'كل الفروع', 'All Branches')}</option>
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>{b.name}</option>
+          ))}
+        </select>
+        <select
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+        >
+          <option value="all">{t(language, 'كل الحالات', 'All Statuses')}</option>
+          {ORDER_FLOW.map((st) => (
+            <option key={st} value={st}>{ORDER_STATUS_LABELS[st][language]}</option>
+          ))}
+        </select>
+        <input
+          type="date"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+        />
+        <input
+          type="date"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label={t(language, 'الطلبات المطابقة', 'Filtered Orders')}
+          value={filteredOrders.length}
+          icon={ShoppingBag}
+          tone="blue"
+        />
+        <StatCard
+          label={t(language, 'صافي المبيعات', 'Filtered Sales')}
+          value={formatCurrency(totalRevenue, org.currency, language)}
+          icon={BarChart3}
+          tone="turquoise"
+        />
+        <StatCard
+          label={t(language, 'متوسط قيمة الطلب', 'Average Order Value')}
+          value={formatCurrency(
+            filteredOrders.length > 0 ? totalRevenue / filteredOrders.length : 0,
+            org.currency,
+            language
+          )}
+          icon={CheckCircle2}
+          tone="navy"
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+        <h3 className="text-base font-bold mb-3">{t(language, 'المنتجات الأكثر طلباً', 'Top Ordered Products')}</h3>
+        {topProducts.length === 0 ? (
+          <p className="text-xs text-slate-500">{t(language, 'لا توجد مبيعات مسجلة ضمن الفلتر المحدد.', 'No product sales recorded for this filter.')}</p>
+        ) : (
+          <div className="space-y-2">
+            {topProducts.map((tp) => (
+              <div key={tp.name} className="flex items-center justify-between text-sm py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                <span className="font-medium">{tp.name}</span>
+                <span className="font-mono-num text-xs text-slate-600 dark:text-slate-300">
+                  {tp.qty} {t(language, 'وحدة', 'units')} · {formatCurrency(tp.revenue, org.currency, language)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => {
+  const { language } = useTheme();
+  const { db, updateOrganizationSettings } = usePlatform();
+  const { showToast } = useToast();
+
+  const [name, setName] = useState(org.name);
+  const [businessType, setBusinessType] = useState(org.businessType);
+  const [currency, setCurrency] = useState(org.currency);
+  const [defaultDeliveryFee, setDefaultDeliveryFee] = useState(String(org.defaultDeliveryFee));
+
+  const orgAudit = db.auditLogs.filter((l) => l.orgId === org.id).slice(0, 15);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateOrganizationSettings(org.id, {
+      name,
+      businessType,
+      currency,
+      defaultDeliveryFee: Number(defaultDeliveryFee) || 0,
+    });
+    showToast(t(language, 'تم حفظ إعدادات المؤسسة.', 'Organization settings saved.'), 'success');
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <form onSubmit={handleSave} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <h2 className="text-lg font-bold">{t(language, 'إعدادات المؤسسة', 'Organization Settings')}</h2>
+        <div>
+          <label className="block text-xs font-medium mb-1">{t(language, 'اسم المؤسسة', 'Organization Name')}</label>
+          <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1">{t(language, 'النشاط التجاري', 'Business Type')}</label>
+          <input type="text" value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'العملة', 'Currency')}</label>
+            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+              <option value="SAR">SAR</option>
+              <option value="AED">AED</option>
+              <option value="KWD">KWD</option>
+              <option value="USD">USD</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'رسوم التوصيل الافتراضية', 'Default Delivery Fee')}</label>
+            <input type="number" min="0" step="0.5" value={defaultDeliveryFee} onChange={(e) => setDefaultDeliveryFee(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num" />
+          </div>
+        </div>
+        <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+          {t(language, 'حفظ الإعدادات', 'Save Settings')}
+        </button>
+      </form>
+
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+        <h3 className="text-base font-bold">{t(language, 'سجل تدقيق المؤسسة', 'Organization Audit Log')}</h3>
+        {orgAudit.length === 0 ? (
+          <p className="text-xs text-slate-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit logs yet.')}</p>
+        ) : (
+          <div className="space-y-2.5 max-h-[300px] overflow-y-auto">
+            {orgAudit.map((log) => (
+              <div key={log.id} className="pb-2 border-b border-slate-100 dark:border-slate-800 last:border-0 text-xs">
+                <div className="font-semibold">{log.action}</div>
+                <div className="text-slate-500">
+                  {log.actorName} · {log.target} · {formatDateTime(log.timestamp, language)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

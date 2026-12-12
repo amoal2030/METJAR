@@ -1,0 +1,349 @@
+export type Language = 'ar' | 'en';
+export type ThemeMode = 'light' | 'dark';
+
+export type UserRole = 'platform_admin' | 'organization_manager' | 'employee' | 'customer';
+export type AuthPortalRole = UserRole;
+export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+
+export type StaffPermissionKey =
+  | 'orders.view'
+  | 'orders.update_status'
+  | 'products.view'
+  | 'products.manage'
+  | 'inventory.manage'
+  | 'reports.view';
+
+export type OrderStatus =
+  | 'new'
+  | 'confirming'
+  | 'preparing'
+  | 'ready_for_pickup'
+  | 'out_for_delivery'
+  | 'completed'
+  | 'cancelled';
+
+export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_verified' | 'failed';
+
+export type OfferDiscountType = 'percentage' | 'fixed' | 'special_price';
+export type OfferScopeType = 'product' | 'products_group' | 'all_products';
+
+export type BannerTargetType = 'product' | 'category' | 'offer' | 'branch' | 'none';
+
+export interface StoreThemePalette {
+  primary: string;
+  secondary: string;
+  accent: string;
+  surface: string;
+  acceptedFromLogo: boolean;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  status: 'active' | 'suspended';
+  businessType: string;
+  createdAt: string;
+  managerId: string;
+  currency: string;
+  defaultDeliveryFee: number;
+  taxPercent: number;
+}
+
+export interface StoreProfile {
+  id: string;
+  orgId: string;
+  name: string;
+  slug: string;
+  description: string;
+  logoDataUrl: string | null;
+  palette: StoreThemePalette;
+  suggestedPalettes: StoreThemePalette[];
+  activeSuggestionIndex: number;
+  moyasarStatus: 'not_configured' | 'deferred' | 'ready';
+  moyasarAccountLabel?: string;
+  updatedAt: string;
+}
+
+export interface Branch {
+  id: string;
+  orgId: string;
+  name: string;
+  address: string;
+  phone: string;
+  workingHours: string;
+  status: 'open' | 'closed' | 'inactive';
+  supportsPickup: boolean;
+  supportsDelivery: boolean;
+  deliveryFee: number;
+  createdAt: string;
+}
+
+export interface Category {
+  id: string;
+  orgId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  isVisible: boolean;
+  createdAt: string;
+}
+
+export interface ProductOptionChoice {
+  id: string;
+  label: string;
+  priceDelta: number;
+}
+
+export interface ProductOptionGroup {
+  id: string;
+  orgId: string;
+  name: string;
+  required: boolean;
+  choices: ProductOptionChoice[];
+}
+
+export interface ProductAddonItem {
+  id: string;
+  label: string;
+  price: number;
+}
+
+export interface ProductAddonGroup {
+  id: string;
+  orgId: string;
+  name: string;
+  maxSelect: number;
+  items: ProductAddonItem[];
+}
+
+export interface Product {
+  id: string;
+  orgId: string;
+  name: string;
+  description: string;
+  imageDataUrl: string | null;
+  basePrice: number;
+  categoryId: string;
+  isAvailable: boolean;
+  isVisibleInStore: boolean;
+  optionGroupIds: string[];
+  addonGroupIds: string[];
+  createdAt: string;
+}
+
+export interface BranchProductOverride {
+  id: string;
+  orgId: string;
+  branchId: string;
+  productId: string;
+  isAvailable: boolean;
+  customPrice: number | null;
+  updatedAt: string;
+}
+
+export interface Offer {
+  id: string;
+  orgId: string;
+  title: string;
+  description: string;
+  discountType: OfferDiscountType;
+  discountValue: number;
+  scopeType: OfferScopeType;
+  productIds: string[];
+  branchIds: string[]; // empty means all branches
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface OfferHistoryEntry {
+  id: string;
+  orgId: string;
+  offerId: string;
+  offerTitle: string;
+  action: 'created' | 'updated' | 'activated' | 'deactivated' | 'deleted';
+  actorName: string;
+  timestamp: string;
+  details: string;
+}
+
+export interface Banner {
+  id: string;
+  orgId: string;
+  title: string;
+  description: string;
+  imageDataUrl: string | null;
+  targetType: BannerTargetType;
+  targetId: string;
+  startDate: string;
+  endDate: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface OrgAccount {
+  id: string; // matches Firebase Auth UID when linked/activated
+  orgId: string | null; // null for platform_admin and customer
+  name: string;
+  email: string;
+  role: UserRole;
+  branchIds: string[];
+  permissions: StaffPermissionKey[];
+  providerIds: string[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface RoleInvitation {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  invitedEmail: string;
+  invitedName: string;
+  targetRole: 'organization_manager' | 'employee';
+  branchIds: string[];
+  permissions: StaffPermissionKey[];
+  status: InvitationStatus;
+  createdByUid: string;
+  createdByName: string;
+  acceptedByUid?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface OrderSelectedOption {
+  groupName: string;
+  choiceLabel: string;
+  priceDelta: number;
+}
+
+export interface OrderSelectedAddon {
+  groupName: string;
+  itemLabel: string;
+  price: number;
+}
+
+export interface OrderItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitBasePrice: number;
+  optionsTotal: number;
+  addonsTotal: number;
+  discountPerUnit: number;
+  lineTotal: number;
+  selectedOptions: OrderSelectedOption[];
+  selectedAddons: OrderSelectedAddon[];
+}
+
+export interface OrderTimelineEntry {
+  status: OrderStatus;
+  timestamp: string;
+  actorName: string;
+  actorRole: UserRole;
+  note: string;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  idempotencyKey: string;
+  orgId: string;
+  storeSlug: string;
+  branchId: string;
+  branchName: string;
+  customerId: string;
+  customerUid: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  fulfillmentType: 'pickup' | 'delivery';
+  items: OrderItem[];
+  subtotal: number;
+  discountTotal: number;
+  deliveryFee: number;
+  grandTotal: number;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred';
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  timeline: OrderTimelineEntry[];
+}
+
+export interface CustomerRecord {
+  id: string;
+  orgId: string;
+  uid?: string;
+  name: string;
+  phone: string;
+  lastAddress: string;
+  ordersCount: number;
+  totalSpent: number;
+  lastOrderAt: string;
+}
+
+export interface CustomDomainRecord {
+  id: string;
+  orgId: string;
+  domain: string;
+  verificationToken: string;
+  dnsStatus: 'pending_verification' | 'verified' | 'active_https';
+  sslStatus: 'pending' | 'issued';
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  orgId: string | null;
+  actorId: string;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  target: string;
+  timestamp: string;
+}
+
+export interface PlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  allowPublicStoreDirectory: boolean;
+  defaultCurrency: string;
+  maintenanceMode: boolean;
+}
+
+export interface UserSession {
+  userId: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  providerIds: string[];
+  role: UserRole;
+  orgId: string | null;
+  branchIds: string[];
+  permissions: StaffPermissionKey[];
+}
+
+export interface MetjarDatabaseState {
+  platformSettings: PlatformSettings;
+  organizations: Organization[];
+  stores: StoreProfile[];
+  branches: Branch[];
+  categories: Category[];
+  optionGroups: ProductOptionGroup[];
+  addonGroups: ProductAddonGroup[];
+  products: Product[];
+  branchOverrides: BranchProductOverride[];
+  offers: Offer[];
+  offerHistory: OfferHistoryEntry[];
+  banners: Banner[];
+  accounts: OrgAccount[];
+  invitations: RoleInvitation[];
+  orders: Order[];
+  customers: CustomerRecord[];
+  domains: CustomDomainRecord[];
+  auditLogs: AuditLogEntry[];
+}

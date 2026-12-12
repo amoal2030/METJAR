@@ -1,0 +1,843 @@
+import React, { useState } from 'react';
+import {
+  Ban,
+  Building2,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  GitBranch,
+  LayoutDashboard,
+  Plus,
+  Power,
+  Settings,
+  ShieldAlert,
+  ShoppingBag,
+  Store,
+  Users,
+} from 'lucide-react';
+import { DashboardLayout, NavItem } from '../../layouts/DashboardLayout';
+import { useTheme } from '../../contexts/ThemeContext';
+import { usePlatform } from '../../contexts/PlatformContext';
+import { useToast } from '../../contexts/ToastContext';
+import { StatCard } from '../../components/common/StatCard';
+import { EmptyState } from '../../components/common/EmptyState';
+import { Modal } from '../../components/common/Modal';
+import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
+import { formatDateTime, t } from '../../utils/i18n';
+
+interface PlatformAdminDashboardProps {
+  onOpenStorefront: (slug: string) => void;
+}
+
+export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
+  onOpenStorefront,
+}) => {
+  const { language } = useTheme();
+  const {
+    db,
+    createStoreWithOrganization,
+    toggleOrganizationStatus,
+    updatePlatformSettings,
+    toggleAccountActive,
+    revokeInvitation,
+    resetCatalogCache,
+  } = usePlatform();
+  const { showToast } = useToast();
+  const fbStatus = getFirebaseEnvStatus();
+
+  const [activeSection, setActiveSection] = useState<string>('overview');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Create Store form (manager provisioned via verified invitation — no shared plaintext password)
+  const [orgName, setOrgName] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [storeSlug, setStoreSlug] = useState('');
+  const [businessType, setBusinessType] = useState('مطعم / مقهى');
+  const [currency, setCurrency] = useState(db.platformSettings.defaultCurrency || 'SAR');
+  const [managerName, setManagerName] = useState('');
+  const [managerEmail, setManagerEmail] = useState('');
+
+  // Platform settings draft
+  const [settingsDraft, setSettingsDraft] = useState(db.platformSettings);
+
+  const navItems: NavItem[] = [
+    { id: 'overview', labelAr: 'نظرة عامة', labelEn: 'Overview', icon: LayoutDashboard },
+    {
+      id: 'organizations',
+      labelAr: 'إدارة المؤسسات والمتاجر',
+      labelEn: 'Organizations & Stores',
+      icon: Building2,
+      badgeCount: db.organizations.length,
+    },
+    {
+      id: 'managers',
+      labelAr: 'مديرو المؤسسات',
+      labelEn: 'Organization Managers',
+      icon: Users,
+    },
+    {
+      id: 'billing',
+      labelAr: 'الاشتراكات والفوترة',
+      labelEn: 'Subscriptions',
+      icon: CreditCard,
+    },
+    { id: 'settings', labelAr: 'إعدادات المنصة', labelEn: 'Platform Settings', icon: Settings },
+  ];
+
+  const activeOrgsCount = db.organizations.filter((o) => o.status === 'active').length;
+  const suspendedOrgsCount = db.organizations.filter((o) => o.status === 'suspended').length;
+  const orgManagers = db.accounts.filter((a) => a.role === 'organization_manager');
+  const managerInvitations = db.invitations.filter((inv) => inv.targetRole === 'organization_manager');
+
+  const handleCreateStore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const { store, invitation } = await createStoreWithOrganization({
+        orgName,
+        storeName,
+        storeSlug,
+        businessType,
+        currency,
+        managerName,
+        managerEmail,
+      });
+      showToast(
+        t(
+          language,
+          `تم إنشاء متجر "${store.name}" وإصدار دعوة مدير مؤسسة للبريد ${invitation.invitedEmail}.`,
+          `Store "${store.name}" created and manager invitation issued for ${invitation.invitedEmail}.`
+        ),
+        'success'
+      );
+      setCreateModalOpen(false);
+      setOrgName('');
+      setStoreName('');
+      setStoreSlug('');
+      setManagerName('');
+      setManagerEmail('');
+      setActiveSection('organizations');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إنشاء المتجر', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updatePlatformSettings(settingsDraft);
+    showToast(t(language, 'تم حفظ إعدادات المنصة.', 'Platform settings saved.'), 'success');
+  };
+
+  return (
+    <DashboardLayout
+      title={t(language, 'لوحة مدير المنصة', 'Platform Admin Console')}
+      subtitle={t(
+        language,
+        'إدارة المؤسسات، إنشاء المتاجر المستقلة، ومراقبة حالة المنصة',
+        'Manage organizations, launch isolated storefronts, and monitor platform health'
+      )}
+      navItems={navItems}
+      activeSection={activeSection}
+      onSelectSection={setActiveSection}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => setCreateModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>{t(language, 'إنشاء متجر', 'Create Store')}</span>
+        </button>
+      }
+    >
+      {activeSection === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <StatCard
+              label={t(language, 'عدد المؤسسات', 'Organizations')}
+              value={db.organizations.length}
+              sublabel={`${activeOrgsCount} ${t(language, 'نشطة', 'active')} · ${suspendedOrgsCount} ${t(language, 'موقوفة', 'suspended')}`}
+              icon={Building2}
+              tone="navy"
+            />
+            <StatCard
+              label={t(language, 'عدد المتاجر', 'Storefronts')}
+              value={db.stores.length}
+              sublabel={t(language, 'لكل مؤسسة متجر مستقل', 'Independent storefront per org')}
+              icon={Store}
+              tone="blue"
+            />
+            <StatCard
+              label={t(language, 'عدد الفروع', 'Total Branches')}
+              value={db.branches.length}
+              sublabel={t(language, 'عبر جميع المؤسسات', 'Across all organizations')}
+              icon={GitBranch}
+              tone="turquoise"
+            />
+            <StatCard
+              label={t(language, 'عدد الطلبات', 'Total Orders')}
+              value={db.orders.length}
+              sublabel={t(language, 'طلبات فعلية مسجلة', 'Recorded customer orders')}
+              icon={ShoppingBag}
+              tone="amber"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <h2 className="text-base font-bold text-[#10243A] dark:text-white">
+                  {t(language, 'حالة المؤسسات والمتاجر', 'Organizations & Stores Status')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(true)}
+                  className="text-xs font-semibold text-[#1764FF] hover:underline whitespace-nowrap"
+                >
+                  {t(language, '+ إنشاء متجر جديد', '+ Create New Store')}
+                </button>
+              </div>
+
+              {db.organizations.length === 0 ? (
+                <EmptyState
+                  icon={Store}
+                  title={t(language, 'لا توجد مؤسسات أو متاجر حتى الآن', 'No organizations yet')}
+                  description={t(
+                    language,
+                    'اضغط على "إنشاء متجر" لإضافة أول مؤسسة ومديرها بمساحة بيانات فارغة تماماً.',
+                    'Click "Create Store" to provision the first organization and its manager with an empty workspace.'
+                  )}
+                  actionLabel={t(language, 'إنشاء متجر', 'Create Store')}
+                  onAction={() => setCreateModalOpen(true)}
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                        <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المؤسسة / المتجر', 'Org / Store')}</th>
+                        <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'الفروع', 'Branches')}</th>
+                        <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المنتجات', 'Products')}</th>
+                        <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'الحالة', 'Status')}</th>
+                        <th className="py-2.5 px-3 text-end font-semibold">{t(language, 'إجراء', 'Action')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {db.organizations.map((org) => {
+                        const store = db.stores.find((s) => s.orgId === org.id);
+                        const branchCount = db.branches.filter((b) => b.orgId === org.id).length;
+                        const productCount = db.products.filter((p) => p.orgId === org.id).length;
+                        return (
+                          <tr key={org.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-3 px-3">
+                              <div className="font-semibold text-[#10243A] dark:text-white">{org.name}</div>
+                              <div className="text-xs text-slate-500 font-mono-num">/store/{store?.slug}</div>
+                            </td>
+                            <td className="py-3 px-3 tabular-nums">{branchCount}</td>
+                            <td className="py-3 px-3 tabular-nums">{productCount}</td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`text-xs font-semibold ${
+                                  org.status === 'active'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {org.status === 'active' ? t(language, 'نشط', 'Active') : t(language, 'موقوف', 'Suspended')}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-end">
+                              <div className="inline-flex items-center gap-2">
+                                {store && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenStorefront(store.slug)}
+                                    className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#1764FF] text-slate-700 dark:text-slate-200"
+                                  >
+                                    {t(language, 'المتجر', 'Store')}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleOrganizationStatus(org.id)}
+                                  className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-amber-500 text-slate-700 dark:text-slate-200"
+                                >
+                                  {org.status === 'active' ? t(language, 'تعطيل', 'Suspend') : t(language, 'تفعيل', 'Activate')}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+              <h2 className="text-base font-bold text-[#10243A] dark:text-white">
+                {t(language, 'سجل تدقيق المنصة', 'Platform Audit Log')}
+              </h2>
+              {db.auditLogs.length === 0 ? (
+                <p className="text-xs text-slate-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit entries yet.')}</p>
+              ) : (
+                <div className="space-y-3 max-h-[340px] overflow-y-auto">
+                  {db.auditLogs.slice(0, 15).map((log) => (
+                    <div
+                      key={log.id}
+                      className="pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0 text-xs"
+                    >
+                      <div className="font-semibold text-[#10243A] dark:text-slate-200">{log.action}</div>
+                      <div className="mt-0.5 text-slate-500 dark:text-slate-400">
+                        {log.actorName} · {log.target}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                        {formatDateTime(log.timestamp, language)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeSection === 'organizations' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+              {t(language, 'إدارة المؤسسات والمتاجر', 'Organizations & Storefronts')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-sm font-semibold transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t(language, 'إنشاء متجر', 'Create Store')}</span>
+            </button>
+          </div>
+
+          {db.organizations.length === 0 ? (
+            <EmptyState
+              icon={Building2}
+              title={t(language, 'لا توجد مؤسسات مسجلة', 'No organizations registered')}
+              description={t(
+                language,
+                'أنشئ أول متجر ليتم توليد مساحة المؤسسة وحساب مديرها مباشرة.',
+                'Create the first store to provision an isolated organization and manager account.'
+              )}
+              actionLabel={t(language, 'إنشاء متجر', 'Create Store')}
+              onAction={() => setCreateModalOpen(true)}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {db.organizations.map((org) => {
+                const store = db.stores.find((s) => s.orgId === org.id);
+                const manager = db.accounts.find((a) => a.id === org.managerId);
+                const managerInvite = db.invitations.find(
+                  (inv) =>
+                    inv.id === org.managerId ||
+                    (inv.organizationId === org.id && inv.targetRole === 'organization_manager')
+                );
+                const branchesCount = db.branches.filter((b) => b.orgId === org.id).length;
+                const productsCount = db.products.filter((p) => p.orgId === org.id).length;
+                const ordersCount = db.orders.filter((o) => o.orgId === org.id).length;
+
+                return (
+                  <div
+                    key={org.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-bold text-[#10243A] dark:text-white">{org.name}</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {org.businessType} · <span className="font-mono-num">/store/{store?.slug}</span>
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold ${
+                          org.status === 'active'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {org.status === 'active' ? t(language, 'مفعّل', 'Active') : t(language, 'معطّل', 'Suspended')}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3 py-3 border-y border-slate-100 dark:border-slate-800 text-center">
+                      <div>
+                        <div className="text-xs text-slate-500">{t(language, 'الفروع', 'Branches')}</div>
+                        <div className="text-base font-bold tabular-nums">{branchesCount}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-500">{t(language, 'المنتجات', 'Products')}</div>
+                        <div className="text-base font-bold tabular-nums">{productsCount}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-500">{t(language, 'الطلبات', 'Orders')}</div>
+                        <div className="text-base font-bold tabular-nums">{ordersCount}</div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
+                      <div>
+                        {t(language, 'مدير المؤسسة:', 'Manager:')}{' '}
+                        <span className="font-semibold">
+                          {manager?.name ?? managerInvite?.invitedName ?? '-'}
+                        </span>{' '}
+                        ({manager?.email ?? managerInvite?.invitedEmail ?? '-'})
+                      </div>
+                      <div>
+                        {t(language, 'تاريخ الإنشاء:', 'Created:')} {formatDateTime(org.createdAt, language)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {store && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStorefront(store.slug)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>{t(language, 'زيارة المتجر', 'Open Storefront')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleOrganizationStatus(org.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        <span>
+                          {org.status === 'active'
+                            ? t(language, 'تعطيل المؤسسة', 'Suspend Organization')
+                            : t(language, 'تفعيل المؤسسة', 'Activate Organization')}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSection === 'managers' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+            <h2 className="text-lg font-bold text-[#10243A] dark:text-white mb-4">
+              {t(language, 'دعوات مديري المؤسسات المرسلة', 'Organization Manager Invitations')}
+            </h2>
+            {managerInvitations.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title={t(language, 'لا توجد دعوات مديري مؤسسات بعد', 'No manager invitations yet')}
+                description={t(
+                  language,
+                  'عند استخدام "إنشاء متجر"، تُنشأ دعوة معتمدة لمدير المؤسسة ليفعّل حسابه عبر البريد المؤكد أو Google.',
+                  'Creating a store issues a verified role invitation so the manager can activate via Email/Password or Google.'
+                )}
+                actionLabel={t(language, 'إنشاء متجر', 'Create Store')}
+                onAction={() => setCreateModalOpen(true)}
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                      <th className="py-2.5 px-3 text-start">{t(language, 'المدير المدعو', 'Invited Manager')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'البريد الإلكتروني', 'Email')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'المؤسسة', 'Organization')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'الحالة', 'Status')}</th>
+                      <th className="py-2.5 px-3 text-end">{t(language, 'إجراء', 'Action')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {managerInvitations.map((inv) => (
+                      <tr key={inv.id}>
+                        <td className="py-3 px-3 font-semibold">{inv.invitedName}</td>
+                        <td className="py-3 px-3 font-mono-num text-xs">{inv.invitedEmail}</td>
+                        <td className="py-3 px-3">{inv.organizationName}</td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                              inv.status === 'accepted'
+                                ? 'text-emerald-600'
+                                : inv.status === 'pending'
+                                  ? 'text-amber-600'
+                                  : 'text-rose-600'
+                            }`}
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                            {inv.status === 'pending'
+                              ? t(language, 'بانتظار التفعيل', 'Pending')
+                              : inv.status === 'accepted'
+                                ? t(language, 'مقبولة', 'Accepted')
+                                : t(language, 'ملغاة', 'Revoked')}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-end">
+                          {inv.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                revokeInvitation(inv.organizationId, inv.id);
+                                showToast(t(language, 'تم إلغاء الدعوة.', 'Invitation revoked.'), 'info');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 text-xs"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>{t(language, 'إلغاء الدعوة', 'Revoke')}</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {orgManagers.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+              <h2 className="text-lg font-bold text-[#10243A] dark:text-white mb-4">
+                {t(language, 'مديرو المؤسسات المفعلون', 'Active Organization Managers')}
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                      <th className="py-2.5 px-3 text-start">{t(language, 'المدير', 'Manager')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'البريد الإلكتروني', 'Email')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'المؤسسة', 'Organization')}</th>
+                      <th className="py-2.5 px-3 text-start">{t(language, 'الحالة', 'Status')}</th>
+                      <th className="py-2.5 px-3 text-end">{t(language, 'الإجراءات', 'Actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {orgManagers.map((acc) => {
+                      const org = db.organizations.find((o) => o.id === acc.orgId);
+                      return (
+                        <tr key={acc.id}>
+                          <td className="py-3 px-3 font-semibold">{acc.name}</td>
+                          <td className="py-3 px-3 font-mono-num text-xs">{acc.email}</td>
+                          <td className="py-3 px-3">{org?.name ?? '-'}</td>
+                          <td className="py-3 px-3">
+                            <span className={acc.isActive ? 'text-emerald-600 text-xs font-semibold' : 'text-rose-600 text-xs font-semibold'}>
+                              {acc.isActive ? t(language, 'نشط', 'Active') : t(language, 'معطل', 'Disabled')}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-end">
+                            <button
+                              type="button"
+                              onClick={() => toggleAccountActive(acc.id)}
+                              className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs hover:border-amber-500"
+                            >
+                              {acc.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSection === 'billing' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+            {t(language, 'الاشتراكات والفوترة المستقبلية', 'Subscriptions & Billing Roadmap')}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+            {t(
+              language,
+              'هذا القسم مهيأ لمتابعة خطط اشتراك المؤسسات وفواتير المنصة مستقبلاً. ملاحظة معمارية: مدفوعات العملاء تمر مباشرة عبر حساب Moyasar الخاص بكل مؤسسة وليس عبر حساب المنصة.',
+              'Prepared for future platform SaaS subscriptions. Customer order payments go directly to each organization’s own Moyasar merchant account.'
+            )}
+          </p>
+          <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-600 dark:text-slate-300">
+            {t(
+              language,
+              `إجمالي المؤسسات المسجلة حالياً: ${db.organizations.length} مؤسسة (تعمل على وضع الإطلاق المبكر بدون بوابات فوترة مفعلة).`,
+              `Registered organizations: ${db.organizations.length} (early launch mode, billing gateway not yet activated).`
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSection === 'settings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form
+            onSubmit={handleSaveSettings}
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+          >
+            <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+              {t(language, 'الإعدادات العامة للمنصة', 'General Platform Settings')}
+            </h2>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">
+                {t(language, 'اسم المنصة', 'Platform Name')}
+              </label>
+              <input
+                type="text"
+                value={settingsDraft.platformName}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, platformName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">
+                {t(language, 'بريد الدعم الفني', 'Support Email')}
+              </label>
+              <input
+                type="email"
+                value={settingsDraft.supportEmail}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, supportEmail: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">
+                {t(language, 'العملة الافتراضية للمتاجر الجديدة', 'Default Currency')}
+              </label>
+              <select
+                value={settingsDraft.defaultCurrency}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCurrency: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+              >
+                <option value="SAR">SAR - ريال سعودي</option>
+                <option value="AED">AED - درهم إماراتي</option>
+                <option value="KWD">KWD - دينار كويتي</option>
+                <option value="USD">USD - دولار أمريكي</option>
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settingsDraft.allowPublicStoreDirectory}
+                onChange={(e) =>
+                  setSettingsDraft({ ...settingsDraft, allowPublicStoreDirectory: e.target.checked })
+                }
+                className="rounded border-slate-300"
+              />
+              <span>{t(language, 'إظهار دليل المتاجر النشطة في الصفحة الرئيسية', 'Show active stores directory on landing page')}</span>
+            </label>
+
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-sm font-semibold transition-colors"
+            >
+              {t(language, 'حفظ الإعدادات', 'Save Settings')}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="w-5 h-5 text-[#1764FF]" />
+              <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+                {t(language, 'حالة Firebase والبيئة', 'Firebase & Environment Status')}
+              </h2>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 p-4 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Firebase Project ID</span>
+                <span className="font-mono-num font-bold">{fbStatus.projectId}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Registered Web App</span>
+                <span className="font-mono-num font-bold">{fbStatus.webAppName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Runtime Mode</span>
+                <span className="font-semibold text-[#1764FF]">
+                  {fbStatus.isConfigured ? 'Firebase Config Present' : 'Phase 1 Local Storage (Pending Approval)'}
+                </span>
+              </div>
+            </div>
+
+            {!fbStatus.isConfigured && (
+              <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
+                <p className="font-semibold text-[#10243A] dark:text-slate-200">
+                  {t(language, 'المتغيرات المطلوبة في المرحلة الثانية:', 'Required Env Vars for Phase 2:')}
+                </p>
+                <p className="font-mono-num break-all">{fbStatus.missingVars.join(', ')}</p>
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  resetCatalogCache();
+                  showToast(t(language, 'تم تفريغ ذاكرة الكتالوج المؤقتة بنجاح.', 'Catalog cache cleared.'), 'info');
+                }}
+                className="px-4 py-2 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              >
+                {t(language, 'تفريغ ذاكرة الكتالوج المحلية', 'Clear Local Catalog Cache')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Store Modal */}
+      <Modal
+        isOpen={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        title={t(language, 'إنشاء متجر جديد', 'Create New Store')}
+        subtitle={t(
+          language,
+          'يتم ربط المتجر بمؤسسة ومدير مؤسسة، ويبدأ بمساحة بيانات فارغة ومستقلة تماماً.',
+          'Binds a new store to an organization and manager with an empty, isolated workspace.'
+        )}
+      >
+        <form onSubmit={(e) => void handleCreateStore(e)} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                {t(language, 'اسم المؤسسة *', 'Organization Name *')}
+              </label>
+              <input
+                type="text"
+                required
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
+                placeholder={t(language, 'شركة المذاق الحديث', 'Modern Taste Co.')}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                {t(language, 'اسم المتجر *', 'Store Name *')}
+              </label>
+              <input
+                type="text"
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder={t(language, 'متجر المذاق', 'Almathaq Store')}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium mb-1">
+                {t(language, 'رابط المتجر الافتراضي (اختياري)', 'Store URL Slug (optional)')}
+              </label>
+              <input
+                type="text"
+                value={storeSlug}
+                onChange={(e) => setStoreSlug(e.target.value)}
+                placeholder="modern-taste"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'العملة', 'Currency')}</label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="SAR">SAR</option>
+                <option value="AED">AED</option>
+                <option value="KWD">KWD</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              {t(language, 'نوع النشاط', 'Business Type')}
+            </label>
+            <input
+              type="text"
+              value={businessType}
+              onChange={(e) => setBusinessType(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <h3 className="text-xs font-bold text-[#1764FF]">
+              {t(language, 'دعوة مدير المؤسسة عبر Firebase Auth', 'Organization Manager Invitation')}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  {t(language, 'اسم المدير *', 'Manager Name *')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={managerName}
+                  onChange={(e) => setManagerName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  {t(language, 'البريد الإلكتروني المدعو *', 'Manager Email *')}
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={managerEmail}
+                  onChange={(e) => setManagerEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {t(
+                language,
+                'يتم إنشاء دعوة موثقة لمدير المؤسسة بحيث يضبط كلمة مروره بنفسه أو يسجل الدخول بـ Google بالبريد المؤكد نفسه.',
+                'Creates a verified role invitation; the manager sets their own password or signs in with Google using the exact verified email.'
+              )}
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(false)}
+              className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+            >
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] disabled:opacity-50 text-white text-sm font-semibold"
+            >
+              {t(language, 'إنشاء المتجر وإرسال الدعوة', 'Create Store & Issue Invite')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </DashboardLayout>
+  );
+};
