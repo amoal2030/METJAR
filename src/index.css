@@ -23,3 +23,138 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+
+/* METJAR visual foundation — Phase 1 */
+@layer base {
+  :root {
+    color-scheme: light;
+    --metjar-radius-card: 1.125rem;
+    --metjar-shadow-soft: 0 8px 28px rgb(16 36 58 / 0.055);
+    --metjar-shadow-hover: 0 14px 36px rgb(16 36 58 / 0.10);
+    --metjar-border: #E7ECF3;
+    --metjar-muted: #718096;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background: var(--metjar-bg);
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    background:
+      radial-gradient(ellipse at 8% 0%, rgb(23 100 255 / 0.045), transparent 34rem),
+      var(--metjar-bg);
+    color: var(--metjar-navy);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible, a:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible {
+    outline: 3px solid rgb(23 100 255 / 0.24);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgb(23 100 255 / 0.16);
+    color: var(--metjar-navy);
+  }
+}
+
+@layer components {
+  /* Consistent surface treatment for dashboard panels and data cards. */
+  main [class*="rounded-xl"][class*="border"],
+  main [class*="rounded-2xl"][class*="border"] {
+    border-color: var(--metjar-border);
+    box-shadow: var(--metjar-shadow-soft);
+    transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  }
+
+  main [class*="rounded-xl"][class*="border"]:hover,
+  main [class*="rounded-2xl"][class*="border"]:hover {
+    border-color: #D8E2F0;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]),
+  main select,
+  main textarea {
+    border-radius: 0.75rem;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  main input:not([type="checkbox"]):not([type="radio"]):focus,
+  main select:focus,
+  main textarea:focus {
+    border-color: var(--metjar-blue);
+    box-shadow: 0 0 0 3px rgb(23 100 255 / 0.10);
+    outline: none;
+  }
+
+  main table thead th {
+    letter-spacing: 0.01em;
+  }
+
+  main table tbody tr {
+    transition: background-color 140ms ease;
+  }
+}
+
+.dark {
+  color-scheme: dark;
+  --metjar-border: #26364A;
+  --metjar-shadow-soft: 0 8px 28px rgb(0 0 0 / 0.16);
+}
+
+.dark body {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgb(23 100 255 / 0.09), transparent 34rem),
+    #020817;
+}
+
+.dark main [class*="rounded-xl"][class*="border"],
+.dark main [class*="rounded-2xl"][class*="border"] {
+  border-color: #26364A;
+}
+
+.dark main [class*="rounded-xl"][class*="border"]:hover,
+.dark main [class*="rounded-2xl"][class*="border"]:hover {
+  border-color: #3B506B;
+}
+
+@layer utilities {
+  .metjar-page-enter {
+    animation: metjar-page-enter 260ms ease both;
+  }
+
+  .metjar-glass {
+    background: rgb(255 255 255 / 0.82);
+    border: 1px solid rgb(231 236 243 / 0.9);
+    box-shadow: var(--metjar-shadow-soft);
+    backdrop-filter: blur(14px);
+  }
+}
+
+@keyframes metjar-page-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
