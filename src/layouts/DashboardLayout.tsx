@@ -98,8 +98,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#10243A] text-white">
-      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-3">
+    <div className="flex flex-col h-full bg-[#0B1B32] text-white border-e border-white/5 shadow-2xl">
+      <div className="px-5 py-6 border-b border-white/10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <BrandMark size={34} />
           <div className="min-w-0">
@@ -119,7 +119,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+      <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1.5 metjar-sidebar-nav">
         {navItems.map((item, idx) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
@@ -141,8 +141,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 }}
                 className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[#1764FF] text-white'
-                    : 'text-slate-200 hover:bg-white/8 hover:text-white'
+                    ? 'bg-white text-[#10243A] shadow-lg shadow-black/10 ring-1 ring-white/15'
+                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -166,7 +166,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         })}
       </nav>
 
-      <div className="p-4 border-t border-white/10 space-y-2.5">
+      <div className="p-4 border-t border-white/10 space-y-3 bg-black/10">
         {storeSlug && onOpenStorefront && (
           <button
             type="button"
@@ -208,8 +208,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FC] dark:bg-slate-950 text-[#10243A] dark:text-slate-100">
-      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
+    <div className="min-h-screen flex bg-[#F4F7FC] dark:bg-slate-950 text-[#10243A] dark:text-slate-100 metjar-dashboard">
+      <aside className="hidden lg:block w-[280px] shrink-0 sticky top-0 h-screen">
         {renderSidebarContent()}
       </aside>
 
@@ -223,7 +223,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-3.5">
+        <header className="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-7 py-4 shadow-[0_4px_24px_rgba(16,36,58,0.035)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
@@ -266,7 +266,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-9 max-w-[1560px] w-full mx-auto metjar-page-enter">
           {children}
         </main>
       </div>
