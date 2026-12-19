@@ -27,7 +27,12 @@ import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { BrandState } from '../../components/common/BrandState';
 import { Banner, Order, Product } from '../../types/metjar';
-import { computeProductBranchPricing, isOfferCurrentlyValid } from '../../services/pricingEngine';
+import {
+  addonGroupBounds,
+  computeProductBranchPricing,
+  isOfferCurrentlyValid,
+  optionGroupBounds,
+} from '../../services/pricingEngine';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
 import {
@@ -40,7 +45,7 @@ interface CartLineItem {
   productId: string;
   productName: string;
   quantity: number;
-  selectedOptionChoices: Record<string, string>;
+  selectedOptionChoices: Record<string, string[]>;
   selectedAddonIds: Record<string, string[]>;
   unitEstimatedPrice: number;
   summaryText: string;
@@ -106,7 +111,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   // Product modal selection state
   const [modalQty, setModalQty] = useState(1);
-  const [modalOptions, setModalOptions] = useState<Record<string, string>>({});
+  const [modalOptions, setModalOptions] = useState<Record<string, string[]>>({});
   const [modalAddons, setModalAddons] = useState<Record<string, string[]>>({});
 
   // Cart & Checkout
@@ -200,8 +205,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     : (resolved?.categories ?? []).filter((c) => c.isVisible)
   ).sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
-  const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
+  // Same resolved-fallback pattern as products: when the directory
+  // subscriptions have not supplied this org's catalog slices, use the
+  // slug-resolved snapshot so a shared link shows options/add-ons,
+  // branch pricing and offers too.
+  const dbOptionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
+  const optionGroups = dbOptionGroups.length > 0 ? dbOptionGroups : resolved?.optionGroups ?? [];
+  const dbAddonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
+  const addonGroups = dbAddonGroups.length > 0 ? dbAddonGroups : resolved?.addonGroups ?? [];
+  const dbBranchOverrides = db.branchOverrides.filter((o) => o.orgId === org.id);
+  const branchOverrides =
+    dbBranchOverrides.length > 0 ? dbBranchOverrides : resolved?.branchOverrides ?? [];
+  const dbOffers = db.offers.filter((o) => o.orgId === org.id);
+  const offers = dbOffers.length > 0 ? dbOffers : resolved?.offers ?? [];
 
   const activeBanners = db.banners.filter((b) => {
     if (b.orgId !== org.id || !b.isActive) return false;
@@ -215,9 +231,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     return true;
   });
 
-  const activeOffers = db.offers.filter(
-    (o) => o.orgId === org.id && isOfferCurrentlyValid(o, activeBranch?.id)
-  );
+  const activeOffers = offers.filter((o) => isOfferCurrentlyValid(o, activeBranch?.id));
 
   // Products filtered strictly by selected branch availability!
   const dbProducts = db.products.filter((p) => p.orgId === org.id && p.isVisibleInStore);
@@ -230,8 +244,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         ? computeProductBranchPricing({
             product,
             branchId: activeBranch.id,
-            overrides: db.branchOverrides,
-            offers: db.offers,
+            overrides: branchOverrides,
+            offers,
           })
         : {
             effectiveBasePrice: product.basePrice,
@@ -258,11 +272,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
     setModalQty(1);
-    const initialOptions: Record<string, string> = {};
+    const initialOptions: Record<string, string[]> = {};
     for (const gid of product.optionGroupIds) {
       const grp = optionGroups.find((g) => g.id === gid);
-      if (grp && grp.required && grp.choices[0]) {
-        initialOptions[gid] = grp.choices[0].id;
+      if (grp) {
+        const { minSelect } = optionGroupBounds(grp);
+        if (minSelect > 0) {
+          initialOptions[gid] = grp.choices.slice(0, minSelect).map((c) => c.id);
+        }
       }
     }
     setModalOptions(initialOptions);
@@ -288,43 +305,85 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const prod = activeProductModal;
 
     const linkedOptionGroups = optionGroups.filter((g) => prod.optionGroupIds.includes(g.id));
+    const linkedAddonGroups = addonGroups.filter((g) => prod.addonGroupIds.includes(g.id));
+
+    // A linked group missing from the loaded catalog must not be
+    // silently skipped: the order engine would reject it anyway.
+    if (
+      linkedOptionGroups.length !== new Set(prod.optionGroupIds).size ||
+      linkedAddonGroups.length !== new Set(prod.addonGroupIds).size
+    ) {
+      showToast(
+        t(language, 'بعض خيارات هذا المنتج غير متاحة حالياً، أعد تحميل الصفحة.', 'Some options for this product are unavailable right now; please reload.'),
+        'error'
+      );
+      return;
+    }
+
     for (const grp of linkedOptionGroups) {
-      if (grp.required && !modalOptions[grp.id]) {
-        showToast(t(language, `يرجى اختيار "${grp.name}"`, `Please select "${grp.name}"`), 'error');
+      const { minSelect, maxSelect } = optionGroupBounds(grp);
+      const count = (modalOptions[grp.id] ?? []).length;
+      if (count < minSelect || (maxSelect > 0 && count > maxSelect)) {
+        showToast(
+          t(
+            language,
+            `اختر من "${grp.name}" بين ${minSelect} و ${maxSelect > 0 ? maxSelect : '∞'}.`,
+            `Select between ${minSelect} and ${maxSelect > 0 ? maxSelect : '∞'} from "${grp.name}".`
+          ),
+          'error'
+        );
         return;
+      }
+    }
+    for (const grp of linkedAddonGroups) {
+      const { minSelect, maxSelect } = addonGroupBounds(grp);
+      const count = (modalAddons[grp.id] ?? []).length;
+      if (count < minSelect || (maxSelect > 0 && count > maxSelect)) {
+        showToast(
+          t(
+            language,
+            `اختر من "${grp.name}" بين ${minSelect} و ${maxSelect > 0 ? maxSelect : '∞'}.`,
+            `Select between ${minSelect} and ${maxSelect > 0 ? maxSelect : '∞'} from "${grp.name}".`
+          ),
+          'error'
+        );
+        return;
+      }
+    }
+
+    // Extras total is only an input to the pricing engine; the unit
+    // price itself comes from computeProductBranchPricing so the cart
+    // and the verified order apply the offer's discount scope the
+    // same way (no duplicated manual price math here).
+    let extrasTotal = 0;
+    const summaryParts: string[] = [];
+    for (const grp of linkedOptionGroups) {
+      for (const choiceId of modalOptions[grp.id] ?? []) {
+        const ch = grp.choices.find((c) => c.id === choiceId);
+        if (ch) {
+          extrasTotal += ch.priceDelta;
+          summaryParts.push(`${grp.name}: ${ch.label}`);
+        }
+      }
+    }
+    for (const grp of linkedAddonGroups) {
+      for (const itemId of modalAddons[grp.id] ?? []) {
+        const it = grp.items.find((i) => i.id === itemId);
+        if (it) {
+          extrasTotal += it.price;
+          summaryParts.push(`+ ${it.label}`);
+        }
       }
     }
 
     const pricing = computeProductBranchPricing({
       product: prod,
       branchId: activeBranch.id,
-      overrides: db.branchOverrides,
-      offers: db.offers,
+      overrides: branchOverrides,
+      offers,
+      extrasTotal,
     });
 
-    let extra = 0;
-    const summaryParts: string[] = [];
-    for (const grp of linkedOptionGroups) {
-      const ch = grp.choices.find((c) => c.id === modalOptions[grp.id]);
-      if (ch) {
-        extra += ch.priceDelta;
-        summaryParts.push(`${grp.name}: ${ch.label}`);
-      }
-    }
-
-    const linkedAddonGroups = addonGroups.filter((g) => prod.addonGroupIds.includes(g.id));
-    for (const grp of linkedAddonGroups) {
-      const chosenIds = modalAddons[grp.id] ?? [];
-      for (const itemId of chosenIds) {
-        const it = grp.items.find((i) => i.id === itemId);
-        if (it) {
-          extra += it.price;
-          summaryParts.push(`+ ${it.label}`);
-        }
-      }
-    }
-
-    const unitEstimatedPrice = Number((pricing.discountedPrice + extra).toFixed(2));
     setCart((prev) => [
       ...prev,
       {
@@ -334,7 +393,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         quantity: modalQty,
         selectedOptionChoices: modalOptions,
         selectedAddonIds: modalAddons,
-        unitEstimatedPrice,
+        unitEstimatedPrice: pricing.discountedPrice,
         summaryText: summaryParts.join(' · '),
       },
     ]);
@@ -701,51 +760,87 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               />
             )}
 
-            {/* Linked Option Groups */}
+            {/* Linked Option Groups: radio for single-choice
+                (maxSelect === 1), checkboxes otherwise. */}
             {optionGroups
               .filter((g) => activeProductModal.optionGroupIds.includes(g.id))
-              .map((grp) => (
-                <div key={grp.id} className="space-y-2">
-                  <div className="text-xs font-bold">
-                    {grp.name} {grp.required ? '*' : ''}
+              .map((grp) => {
+                const { minSelect, maxSelect } = optionGroupBounds(grp);
+                const chosen = modalOptions[grp.id] ?? [];
+                const isSingleChoice = maxSelect === 1;
+                return (
+                  <div key={grp.id} className="space-y-2">
+                    <div className="text-xs font-bold">
+                      {grp.name} {minSelect > 0 ? '*' : ''}{' '}
+                      <span className="font-normal text-stone-500">
+                        ({t(language, `اختر ${minSelect}–${maxSelect > 0 ? maxSelect : '∞'}`, `Select ${minSelect}–${maxSelect > 0 ? maxSelect : '∞'}`)})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {grp.choices.map((ch) => {
+                        const checked = chosen.includes(ch.id);
+                        return (
+                          <label
+                            key={ch.id}
+                            className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer ${
+                              checked
+                                ? 'border-[#C9A227] bg-[#C9A227]/5 font-semibold'
+                                : 'border-stone-200 dark:border-stone-700'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <input
+                                type={isSingleChoice ? 'radio' : 'checkbox'}
+                                name={`opt-${grp.id}`}
+                                checked={checked}
+                                onChange={() => {
+                                  if (isSingleChoice) {
+                                    setModalOptions({ ...modalOptions, [grp.id]: [ch.id] });
+                                  } else if (checked) {
+                                    setModalOptions({
+                                      ...modalOptions,
+                                      [grp.id]: chosen.filter((id) => id !== ch.id),
+                                    });
+                                  } else if (maxSelect > 0 && chosen.length >= maxSelect) {
+                                    showToast(
+                                      t(language, `تم الوصول للحد الأقصى (${maxSelect}) في "${grp.name}".`, `Maximum of ${maxSelect} reached in "${grp.name}".`),
+                                      'info'
+                                    );
+                                  } else {
+                                    setModalOptions({
+                                      ...modalOptions,
+                                      [grp.id]: [...chosen, ch.id],
+                                    });
+                                  }
+                                }}
+                              />
+                              <span>{ch.label}</span>
+                            </span>
+                            <span className="font-mono-num text-stone-500">
+                              {ch.priceDelta >= 0 ? '+' : ''}
+                              {formatCurrency(ch.priceDelta, org.currency, language)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {grp.choices.map((ch) => (
-                      <label
-                        key={ch.id}
-                        className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer ${
-                          modalOptions[grp.id] === ch.id
-                            ? 'border-[#C9A227] bg-[#C9A227]/5 font-semibold'
-                            : 'border-stone-200 dark:border-stone-700'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name={`opt-${grp.id}`}
-                            checked={modalOptions[grp.id] === ch.id}
-                            onChange={() => setModalOptions({ ...modalOptions, [grp.id]: ch.id })}
-                          />
-                          <span>{ch.label}</span>
-                        </span>
-                        <span className="font-mono-num text-stone-500">
-                          +{formatCurrency(ch.priceDelta, org.currency, language)}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
             {/* Linked Addon Groups */}
             {addonGroups
               .filter((g) => activeProductModal.addonGroupIds.includes(g.id))
               .map((grp) => {
+                const { minSelect, maxSelect } = addonGroupBounds(grp);
                 const chosen = modalAddons[grp.id] ?? [];
                 return (
                   <div key={grp.id} className="space-y-2">
                     <div className="text-xs font-bold">
-                      {grp.name} ({t(language, `حد أقصى ${grp.maxSelect}`, `Max ${grp.maxSelect}`)})
+                      {grp.name} {minSelect > 0 ? '*' : ''}{' '}
+                      <span className="font-normal text-stone-500">
+                        ({t(language, `اختر ${minSelect}–${maxSelect > 0 ? maxSelect : '∞'}`, `Select ${minSelect}–${maxSelect > 0 ? maxSelect : '∞'}`)})
+                      </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {grp.items.map((it) => {
@@ -769,13 +864,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                                       ...modalAddons,
                                       [grp.id]: chosen.filter((id) => id !== it.id),
                                     });
-                                  } else if (chosen.length < grp.maxSelect) {
+                                  } else if (maxSelect > 0 && chosen.length >= maxSelect) {
+                                    showToast(
+                                      t(language, `تم الوصول للحد الأقصى (${maxSelect}) في "${grp.name}".`, `Maximum of ${maxSelect} reached in "${grp.name}".`),
+                                      'info'
+                                    );
+                                  } else {
                                     setModalAddons({
                                       ...modalAddons,
                                       [grp.id]: [...chosen, it.id],
                                     });
-                                  } else {
-                                    showToast(t(language, 'تم الوصول للحد الأقصى لهذه الإضافة.', 'Max addons reached.'), 'info');
                                   }
                                 }}
                               />

@@ -238,25 +238,38 @@ service cloud.firestore {
     }
 
     function isValidOptionGroup(data, orgId, groupId) {
+      // minSelect/maxSelect are optional for backward compatibility with
+      // legacy documents (defaults applied on read: min = required?1:0,
+      // max = 1). maxSelect == 0 means no upper limit.
       return data.keys().hasAll(['id', 'orgId', 'name', 'required', 'choices']) &&
-        data.keys().hasOnly(['id', 'orgId', 'name', 'required', 'choices']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'required', 'minSelect', 'maxSelect', 'choices']) &&
         data.id == groupId &&
         data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.required is bool &&
-        data.choices is list && data.choices.size() <= 50 &&
-        (data.choices.size() == 0 || (data.choices[0] is map && data.choices[0].label is string && data.choices[0].priceDelta is number));
+        (!('minSelect' in data) || (data.minSelect is number && data.minSelect >= 0 && data.minSelect <= 50)) &&
+        (!('maxSelect' in data) || (data.maxSelect is number && data.maxSelect >= 0 && data.maxSelect <= 50)) &&
+        (!('minSelect' in data) || !('maxSelect' in data) || data.maxSelect == 0 || data.minSelect <= data.maxSelect) &&
+        data.choices is list && data.choices.size() >= 1 && data.choices.size() <= 50 &&
+        (data.choices[0] is map && data.choices[0].label is string &&
+          data.choices[0].priceDelta is number &&
+          data.choices[0].priceDelta >= -1000000 && data.choices[0].priceDelta <= 1000000);
     }
 
     function isValidAddonGroup(data, orgId, groupId) {
+      // minSelect is optional for backward compatibility (legacy default
+      // 0). maxSelect == 0 means no upper limit.
       return data.keys().hasAll(['id', 'orgId', 'name', 'maxSelect', 'items']) &&
-        data.keys().hasOnly(['id', 'orgId', 'name', 'maxSelect', 'items']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'minSelect', 'maxSelect', 'items']) &&
         data.id == groupId &&
         data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-        data.maxSelect is number && data.maxSelect >= 0 &&
-        data.items is list && data.items.size() <= 50 &&
-        (data.items.size() == 0 || (data.items[0] is map && data.items[0].label is string && data.items[0].price is number && data.items[0].price >= 0));
+        (!('minSelect' in data) || (data.minSelect is number && data.minSelect >= 0 && data.minSelect <= 50)) &&
+        data.maxSelect is number && data.maxSelect >= 0 && data.maxSelect <= 50 &&
+        (!('minSelect' in data) || data.maxSelect == 0 || data.minSelect <= data.maxSelect) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        (data.items[0] is map && data.items[0].label is string &&
+          data.items[0].price is number && data.items[0].price >= 0 && data.items[0].price <= 1000000);
     }
 
     function isValidProduct(data, orgId, productId) {
@@ -267,7 +280,7 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
         data.description is string && data.description.size() <= 1000 &&
         (!('imageDataUrl' in data) || data.imageDataUrl == null || (data.imageDataUrl is string && data.imageDataUrl.size() <= 500000)) &&
-        data.basePrice is number && data.basePrice >= 0 &&
+        data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 1000000 &&
         isValidId(data.categoryId) &&
         data.isAvailable is bool &&
         data.isVisibleInStore is bool &&
@@ -286,20 +299,23 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.productId)) &&
         data.isAvailable is bool &&
-        (!('customPrice' in data) || data.customPrice == null || (data.customPrice is number && data.customPrice >= 0)) &&
+        (!('customPrice' in data) || data.customPrice == null || (data.customPrice is number && data.customPrice >= 0 && data.customPrice <= 1000000)) &&
         data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidOffer(data, orgId, offerId) {
+      // discountScope is optional for backward compatibility (legacy
+      // offers discounted the base price only).
       return data.keys().hasAll(['id', 'orgId', 'title', 'description', 'discountType', 'discountValue', 'scopeType', 'productIds', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'discountType', 'discountValue', 'scopeType', 'productIds', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'discountType', 'discountValue', 'discountScope', 'scopeType', 'productIds', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
         data.id == offerId &&
         data.orgId == orgId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.description is string && data.description.size() <= 500 &&
         data.discountType in ['percentage', 'fixed', 'special_price'] &&
-        data.discountValue is number && data.discountValue >= 0 &&
+        data.discountValue is number && data.discountValue >= 0 && data.discountValue <= 1000000 &&
         (data.discountType != 'percentage' || data.discountValue <= 100) &&
+        (!('discountScope' in data) || data.discountScope in ['base_only', 'base_and_options']) &&
         data.scopeType in ['product', 'products_group', 'all_products'] &&
         data.productIds is list && data.productIds.size() <= 200 &&
         data.branchIds is list && data.branchIds.size() <= 50 &&

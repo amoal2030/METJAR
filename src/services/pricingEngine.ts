@@ -12,10 +12,67 @@ import {
 
 export interface PricedProductResult {
   effectiveBasePrice: number;
+  /**
+   * Final unit price. When extrasTotal is passed to
+   * computeProductBranchPricing this INCLUDES the extras after applying
+   * the winning offer according to its discountScope; without extras it
+   * is the discounted base price (the listing price).
+   */
   discountedPrice: number;
+  /** Discount taken off one unit, consistent with discountedPrice. */
   discountPerUnit: number;
   appliedOffer: Offer | null;
   isAvailableInBranch: boolean;
+}
+
+const round2 = (n: number): number => Number(n.toFixed(2));
+
+export interface SelectionBounds {
+  minSelect: number;
+  /** 0 means no upper limit. */
+  maxSelect: number;
+}
+
+/**
+ * Effective selection bounds for an option group, tolerant of legacy
+ * documents/caches that predate minSelect/maxSelect: min defaults to
+ * required ? 1 : 0 and max defaults to 1 (single choice). A required
+ * group always has an effective minimum of at least 1.
+ */
+export function optionGroupBounds(
+  group: Pick<ProductOptionGroup, 'required' | 'minSelect' | 'maxSelect'>
+): SelectionBounds {
+  const rawMin =
+    typeof group.minSelect === 'number' && Number.isFinite(group.minSelect)
+      ? Math.floor(group.minSelect)
+      : group.required
+        ? 1
+        : 0;
+  const minSelect = Math.max(0, rawMin, group.required ? 1 : 0);
+  const rawMax =
+    typeof group.maxSelect === 'number' && Number.isFinite(group.maxSelect)
+      ? Math.floor(group.maxSelect)
+      : 1;
+  return { minSelect, maxSelect: rawMax > 0 ? rawMax : 0 };
+}
+
+/**
+ * Effective selection bounds for an add-on group. Legacy documents
+ * without minSelect default to 0; maxSelect <= 0 means no upper limit
+ * (the long-standing add-on convention).
+ */
+export function addonGroupBounds(
+  group: Pick<ProductAddonGroup, 'minSelect' | 'maxSelect'>
+): SelectionBounds {
+  const rawMin =
+    typeof group.minSelect === 'number' && Number.isFinite(group.minSelect)
+      ? Math.floor(group.minSelect)
+      : 0;
+  const rawMax =
+    typeof group.maxSelect === 'number' && Number.isFinite(group.maxSelect)
+      ? Math.floor(group.maxSelect)
+      : 0;
+  return { minSelect: Math.max(0, rawMin), maxSelect: rawMax > 0 ? rawMax : 0 };
 }
 
 export function isOfferCurrentlyValid(offer: Offer, branchId?: string, now = new Date()): boolean {
@@ -38,14 +95,60 @@ export function isOfferCurrentlyValid(offer: Offer, branchId?: string, now = new
   return true;
 }
 
+/**
+ * Unit price after applying one offer, honoring its explicit
+ * discountScope (legacy offers without the field are 'base_only'):
+ * - base_only: percentage/fixed/special price act on the base price
+ *   only; extras are then added in full.
+ * - base_and_options: percentage/fixed act on base + extras; a special
+ *   price caps the unit total including extras.
+ */
+function applyOffer(offer: Offer, effectiveBasePrice: number, extrasTotal: number): number {
+  const scope = offer.discountScope === 'base_and_options' ? 'base_and_options' : 'base_only';
+  const value = Math.max(0, offer.discountValue);
+  if (scope === 'base_only') {
+    let discountedBase = effectiveBasePrice;
+    if (offer.discountType === 'percentage') {
+      const pct = Math.max(0, Math.min(100, value));
+      discountedBase = effectiveBasePrice * (1 - pct / 100);
+    } else if (offer.discountType === 'fixed') {
+      discountedBase = Math.max(0, effectiveBasePrice - value);
+    } else if (offer.discountType === 'special_price') {
+      discountedBase = Math.min(effectiveBasePrice, value);
+    }
+    return Math.max(0, discountedBase + extrasTotal);
+  }
+  const unitTotal = effectiveBasePrice + extrasTotal;
+  if (offer.discountType === 'percentage') {
+    const pct = Math.max(0, Math.min(100, value));
+    return Math.max(0, unitTotal * (1 - pct / 100));
+  }
+  if (offer.discountType === 'fixed') {
+    return Math.max(0, unitTotal - value);
+  }
+  // special_price caps the whole unit total including extras.
+  return Math.max(0, Math.min(unitTotal, value));
+}
+
 export function computeProductBranchPricing(params: {
   product: Product;
   branchId: string;
   overrides: BranchProductOverride[];
   offers: Offer[];
+  /**
+   * Total of the selected option price deltas + add-on prices for one
+   * unit. Defaults to 0 (listing price). When provided, the best offer
+   * is chosen on the full unit total and discountedPrice /
+   * discountPerUnit include the extras, so cart and order agree.
+   */
+  extrasTotal?: number;
   now?: Date;
 }): PricedProductResult {
   const { product, branchId, overrides, offers, now = new Date() } = params;
+  const extrasTotal =
+    typeof params.extrasTotal === 'number' && Number.isFinite(params.extrasTotal)
+      ? round2(params.extrasTotal)
+      : 0;
   const override = overrides.find(
     (o) => o.orgId === product.orgId && o.branchId === branchId && o.productId === product.id
   );
@@ -60,7 +163,8 @@ export function computeProductBranchPricing(params: {
       ? override.customPrice
       : product.basePrice;
 
-  let bestDiscountedPrice = effectiveBasePrice;
+  const unitPreDiscount = Math.max(0, effectiveBasePrice + extrasTotal);
+  let bestDiscountedPrice = unitPreDiscount;
   let bestOffer: Offer | null = null;
 
   for (const offer of offers) {
@@ -73,25 +177,16 @@ export function computeProductBranchPricing(params: {
 
     if (!appliesToProduct) continue;
 
-    let candidatePrice = effectiveBasePrice;
-    if (offer.discountType === 'percentage') {
-      const pct = Math.max(0, Math.min(100, offer.discountValue));
-      candidatePrice = effectiveBasePrice * (1 - pct / 100);
-    } else if (offer.discountType === 'fixed') {
-      candidatePrice = Math.max(0, effectiveBasePrice - Math.max(0, offer.discountValue));
-    } else if (offer.discountType === 'special_price') {
-      candidatePrice = Math.max(0, Math.min(effectiveBasePrice, offer.discountValue));
-    }
-
+    const candidatePrice = applyOffer(offer, effectiveBasePrice, extrasTotal);
     if (candidatePrice < bestDiscountedPrice) {
       bestDiscountedPrice = candidatePrice;
       bestOffer = offer;
     }
   }
 
-  const roundedBase = Number(effectiveBasePrice.toFixed(2));
-  const roundedDiscounted = Number(bestDiscountedPrice.toFixed(2));
-  const discountPerUnit = Number(Math.max(0, roundedBase - roundedDiscounted).toFixed(2));
+  const roundedBase = round2(effectiveBasePrice);
+  const roundedDiscounted = round2(bestDiscountedPrice);
+  const discountPerUnit = round2(Math.max(0, round2(unitPreDiscount) - roundedDiscounted));
 
   return {
     effectiveBasePrice: roundedBase,
@@ -105,8 +200,39 @@ export function computeProductBranchPricing(params: {
 export interface CartSelectionInput {
   productId: string;
   quantity: number;
-  selectedOptionChoices: Record<string, string>; // optionGroupId -> choiceId
+  /** optionGroupId -> choiceId (single) or choiceIds (multi-choice). */
+  selectedOptionChoices: Record<string, string | string[]>;
   selectedAddonIds: Record<string, string[]>; // addonGroupId -> itemIds
+}
+
+function assertSelectionCount(params: {
+  kind: 'option' | 'add-on';
+  groupName: string;
+  productName: string;
+  count: number;
+  bounds: SelectionBounds;
+}): void {
+  const { kind, groupName, productName, count, bounds } = params;
+  if (count < bounds.minSelect) {
+    throw new Error(
+      `Select at least ${bounds.minSelect} ${kind}(s) from "${groupName}" for "${productName}" (got ${count}).`
+    );
+  }
+  if (bounds.maxSelect > 0 && count > bounds.maxSelect) {
+    throw new Error(
+      `Select at most ${bounds.maxSelect} ${kind}(s) from "${groupName}" for "${productName}" (got ${count}).`
+    );
+  }
+}
+
+function assertNoDuplicates(ids: string[], kind: string, groupName: string, productName: string): void {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) {
+      throw new Error(`Duplicate ${kind} selection "${id}" in "${groupName}" for "${productName}".`);
+    }
+    seen.add(id);
+  }
 }
 
 export function verifyAndBuildOrderPricing(params: {
@@ -143,38 +269,67 @@ export function verifyAndBuildOrderPricing(params: {
   let discountTotal = 0;
 
   for (const input of cartItems) {
-    const qty = Math.max(1, Math.floor(input.quantity));
+    if (!Number.isFinite(input.quantity) || Math.floor(input.quantity) < 1) {
+      throw new Error(`Invalid quantity for product ${input.productId}: ${input.quantity}.`);
+    }
+    const qty = Math.floor(input.quantity);
     const product = products.find((p) => p.id === input.productId && p.orgId === orgId);
     if (!product) {
       throw new Error(`Product not found in organization catalog: ${input.productId}`);
     }
 
-    const priced = computeProductBranchPricing({
-      product,
-      branchId: branch.id,
-      overrides,
-      offers,
-    });
-
-    if (!priced.isAvailableInBranch) {
-      throw new Error(`Product "${product.name}" is currently unavailable in branch "${branch.name}".`);
+    // Strict validation: a selection pointing at a group that is not
+    // linked to this product is an error, never silently ignored.
+    for (const groupId of Object.keys(input.selectedOptionChoices ?? {})) {
+      if (!product.optionGroupIds.includes(groupId)) {
+        throw new Error(
+          `Option group "${groupId}" is not linked to product "${product.name}".`
+        );
+      }
+    }
+    for (const groupId of Object.keys(input.selectedAddonIds ?? {})) {
+      if (!product.addonGroupIds.includes(groupId)) {
+        throw new Error(
+          `Add-on group "${groupId}" is not linked to product "${product.name}".`
+        );
+      }
     }
 
     const selectedOptions: OrderSelectedOption[] = [];
     let optionsTotal = 0;
-    for (const groupId of product.optionGroupIds) {
+    for (const groupId of [...new Set(product.optionGroupIds)]) {
       const group = optionGroups.find((g) => g.id === groupId && g.orgId === orgId);
-      if (!group) continue;
-      const choiceId = input.selectedOptionChoices[groupId];
-      const choice = group.choices.find((c) => c.id === choiceId);
-      if (group.required && !choice) {
-        throw new Error(`Missing required option "${group.name}" for "${product.name}".`);
+      if (!group) {
+        throw new Error(
+          `Option group "${groupId}" linked to product "${product.name}" is missing from the catalog.`
+        );
       }
-      if (choice) {
+      const raw = input.selectedOptionChoices?.[groupId];
+      const choiceIds = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+      assertNoDuplicates(choiceIds, 'option', group.name, product.name);
+      assertSelectionCount({
+        kind: 'option',
+        groupName: group.name,
+        productName: product.name,
+        count: choiceIds.length,
+        bounds: optionGroupBounds(group),
+      });
+      for (const choiceId of choiceIds) {
+        const choice = group.choices.find((c) => c.id === choiceId);
+        if (!choice) {
+          throw new Error(
+            `Unknown option choice "${choiceId}" in group "${group.name}" for "${product.name}".`
+          );
+        }
+        if (!Number.isFinite(choice.priceDelta)) {
+          throw new Error(
+            `Option choice "${choice.label}" in group "${group.name}" has an invalid price.`
+          );
+        }
         selectedOptions.push({
           groupName: group.name,
           choiceLabel: choice.label,
-          priceDelta: Number(choice.priceDelta.toFixed(2)),
+          priceDelta: round2(choice.priceDelta),
         });
         optionsTotal += choice.priceDelta;
       }
@@ -182,27 +337,66 @@ export function verifyAndBuildOrderPricing(params: {
 
     const selectedAddons: OrderSelectedAddon[] = [];
     let addonsTotal = 0;
-    for (const groupId of product.addonGroupIds) {
+    for (const groupId of [...new Set(product.addonGroupIds)]) {
       const group = addonGroups.find((g) => g.id === groupId && g.orgId === orgId);
-      if (!group) continue;
-      const chosenIds = input.selectedAddonIds[groupId] ?? [];
-      const cappedIds = group.maxSelect > 0 ? chosenIds.slice(0, group.maxSelect) : chosenIds;
-      for (const itemId of cappedIds) {
+      if (!group) {
+        throw new Error(
+          `Add-on group "${groupId}" linked to product "${product.name}" is missing from the catalog.`
+        );
+      }
+      const chosenIds = input.selectedAddonIds?.[groupId] ?? [];
+      assertNoDuplicates(chosenIds, 'add-on', group.name, product.name);
+      // No silent capping at maxSelect: out-of-bounds is an error.
+      assertSelectionCount({
+        kind: 'add-on',
+        groupName: group.name,
+        productName: product.name,
+        count: chosenIds.length,
+        bounds: addonGroupBounds(group),
+      });
+      for (const itemId of chosenIds) {
         const addonItem = group.items.find((i) => i.id === itemId);
-        if (addonItem) {
-          selectedAddons.push({
-            groupName: group.name,
-            itemLabel: addonItem.label,
-            price: Number(addonItem.price.toFixed(2)),
-          });
-          addonsTotal += addonItem.price;
+        if (!addonItem) {
+          throw new Error(
+            `Unknown add-on "${itemId}" in group "${group.name}" for "${product.name}".`
+          );
         }
+        if (!Number.isFinite(addonItem.price) || addonItem.price < 0) {
+          throw new Error(
+            `Add-on "${addonItem.label}" in group "${group.name}" has an invalid price.`
+          );
+        }
+        selectedAddons.push({
+          groupName: group.name,
+          itemLabel: addonItem.label,
+          price: round2(addonItem.price),
+        });
+        addonsTotal += addonItem.price;
       }
     }
 
-    const unitPreDiscount = priced.effectiveBasePrice + optionsTotal + addonsTotal;
-    const unitFinal = Math.max(0, unitPreDiscount - priced.discountPerUnit);
-    const lineTotal = Number((unitFinal * qty).toFixed(2));
+    optionsTotal = round2(optionsTotal);
+    addonsTotal = round2(addonsTotal);
+    const extrasTotal = round2(optionsTotal + addonsTotal);
+
+    // Price with the extras included so the winning offer and the
+    // discount scope are evaluated on the real unit total — exactly
+    // what the storefront cart shows for the same selection.
+    const priced = computeProductBranchPricing({
+      product,
+      branchId: branch.id,
+      overrides,
+      offers,
+      extrasTotal,
+    });
+
+    if (!priced.isAvailableInBranch) {
+      throw new Error(`Product "${product.name}" is currently unavailable in branch "${branch.name}".`);
+    }
+
+    const unitPreDiscount = round2(priced.effectiveBasePrice + extrasTotal);
+    const unitFinal = priced.discountedPrice;
+    const lineTotal = round2(unitFinal * qty);
 
     subtotal += unitPreDiscount * qty;
     discountTotal += priced.discountPerUnit * qty;
@@ -212,8 +406,8 @@ export function verifyAndBuildOrderPricing(params: {
       productName: product.name,
       quantity: qty,
       unitBasePrice: priced.effectiveBasePrice,
-      optionsTotal: Number(optionsTotal.toFixed(2)),
-      addonsTotal: Number(addonsTotal.toFixed(2)),
+      optionsTotal,
+      addonsTotal,
       discountPerUnit: priced.discountPerUnit,
       lineTotal,
       selectedOptions,
@@ -232,10 +426,10 @@ export function verifyAndBuildOrderPricing(params: {
     throw new Error(`Branch "${branch.name}" does not support pickup.`);
   }
 
-  const deliveryFee = fulfillmentType === 'delivery' ? Number(Math.max(0, branch.deliveryFee).toFixed(2)) : 0;
-  const roundedSubtotal = Number(subtotal.toFixed(2));
-  const roundedDiscount = Number(discountTotal.toFixed(2));
-  const grandTotal = Number(Math.max(0, roundedSubtotal - roundedDiscount + deliveryFee).toFixed(2));
+  const deliveryFee = fulfillmentType === 'delivery' ? round2(Math.max(0, branch.deliveryFee)) : 0;
+  const roundedSubtotal = round2(subtotal);
+  const roundedDiscount = round2(discountTotal);
+  const grandTotal = round2(Math.max(0, roundedSubtotal - roundedDiscount + deliveryFee));
 
   return {
     items: orderItems,

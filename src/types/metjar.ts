@@ -26,6 +26,14 @@ export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_verified' |
 
 export type OfferDiscountType = 'percentage' | 'fixed' | 'special_price';
 export type OfferScopeType = 'product' | 'products_group' | 'all_products';
+/**
+ * Explicit discount scope chosen by the organization manager:
+ * - 'base_only': the discount applies to the product base price only;
+ *   option/add-on extras are charged in full.
+ * - 'base_and_options': the discount applies to base + options + add-ons;
+ *   a special price then caps the unit total including extras.
+ */
+export type OfferDiscountScope = 'base_only' | 'base_and_options';
 
 export type BannerTargetType = 'product' | 'category' | 'offer' | 'branch' | 'none';
 
@@ -100,6 +108,14 @@ export interface ProductOptionGroup {
   orgId: string;
   name: string;
   required: boolean;
+  /**
+   * Selection bounds. minSelect >= 1 implies required. maxSelect === 1 is
+   * a single-choice (radio) group; maxSelect > 1 is multi-choice;
+   * maxSelect <= 0 means no upper limit. Legacy documents without these
+   * fields default to min = required ? 1 : 0 and max = 1 on read.
+   */
+  minSelect: number;
+  maxSelect: number;
   choices: ProductOptionChoice[];
 }
 
@@ -113,6 +129,9 @@ export interface ProductAddonGroup {
   id: string;
   orgId: string;
   name: string;
+  /** Minimum add-ons the customer must pick (legacy default 0). */
+  minSelect: number;
+  /** Maximum add-ons; <= 0 means no upper limit. */
   maxSelect: number;
   items: ProductAddonItem[];
 }
@@ -149,6 +168,8 @@ export interface Offer {
   description: string;
   discountType: OfferDiscountType;
   discountValue: number;
+  /** Legacy documents without this field default to 'base_only' on read. */
+  discountScope: OfferDiscountScope;
   scopeType: OfferScopeType;
   productIds: string[];
   branchIds: string[]; // empty means all branches

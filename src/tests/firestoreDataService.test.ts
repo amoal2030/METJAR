@@ -4,11 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Timestamp } from 'firebase/firestore';
 import {
+  addonGroupFromFirestore,
+  addonGroupToFirestore,
+  branchOverrideFromFirestore,
+  branchOverrideToFirestore,
   branchToFirestore,
   categoryToFirestore,
   organizationCreationWrites,
   organizationFromFirestore,
   organizationSlugIndexToFirestore,
+  offerFromFirestore,
+  offerToFirestore,
+  optionGroupFromFirestore,
+  optionGroupToFirestore,
   organizationToFirestore,
   productToFirestore,
   storeFromFirestore,
@@ -17,7 +25,17 @@ import {
   storeToFirestore,
 } from '../services/firestoreDataService';
 import { slugify } from '../utils/i18n';
-import type { Branch, Category, Organization, Product, StoreProfile } from '../types/metjar';
+import type {
+  Branch,
+  BranchProductOverride,
+  Category,
+  Offer,
+  Organization,
+  Product,
+  ProductAddonGroup,
+  ProductOptionGroup,
+  StoreProfile,
+} from '../types/metjar';
 
 const org: Organization = {
   id: 'org_1',
@@ -262,4 +280,174 @@ test('organization creation writes org+store before the manager invitation', () 
   const inviteIdx = ctx.indexOf('await createFirestoreInvitation({', createIdx);
   assert.ok(createIdx > -1, 'org+store batch write must exist');
   assert.ok(inviteIdx > createIdx, 'invitation must be created after org+store commit');
+});
+
+const optionGroup: ProductOptionGroup = {
+  id: 'opt_1',
+  orgId: 'org_1',
+  name: 'الصوصات',
+  required: true,
+  minSelect: 1,
+  maxSelect: 2,
+  choices: [
+    { id: 'c1', label: 'ثوم', priceDelta: 2.126 },
+    { id: 'c2', label: 'صغير', priceDelta: -5 },
+  ],
+};
+
+const addonGroup: ProductAddonGroup = {
+  id: 'add_1',
+  orgId: 'org_1',
+  name: 'إضافات',
+  minSelect: 1,
+  maxSelect: 0,
+  items: [{ id: 'a1', label: 'بطاطس', price: 8 }],
+};
+
+const branchOverride: BranchProductOverride = {
+  id: 'br_1__prd_1',
+  orgId: 'org_1',
+  branchId: 'br_1',
+  productId: 'prd_1',
+  isAvailable: true,
+  customPrice: 30.126,
+  updatedAt: '2026-12-19T10:00:00.000Z',
+};
+
+const offer: Offer = {
+  id: 'ofr_1',
+  orgId: 'org_1',
+  title: 'خصم 25%',
+  description: '',
+  discountType: 'percentage',
+  discountValue: 25,
+  discountScope: 'base_and_options',
+  scopeType: 'all_products',
+  productIds: [],
+  branchIds: [],
+  startDate: '2026-01-01',
+  endDate: '2027-01-01',
+  isActive: true,
+  createdAt: '2026-12-19T10:00:00.000Z',
+};
+
+test('catalog serializers match rules hasOnly key sets and round money', () => {
+  assert.deepEqual(keys(optionGroupToFirestore(optionGroup)), [
+    'choices', 'id', 'maxSelect', 'minSelect', 'name', 'orgId', 'required',
+  ]);
+  assert.deepEqual(keys(addonGroupToFirestore(addonGroup)), [
+    'id', 'items', 'maxSelect', 'minSelect', 'name', 'orgId',
+  ]);
+  assert.deepEqual(keys(branchOverrideToFirestore(branchOverride)), [
+    'branchId', 'customPrice', 'id', 'isAvailable', 'orgId', 'productId', 'updatedAt',
+  ]);
+  assert.deepEqual(keys(offerToFirestore(offer)), [
+    'branchIds', 'createdAt', 'description', 'discountScope', 'discountType',
+    'discountValue', 'endDate', 'id', 'isActive', 'orgId', 'productIds',
+    'scopeType', 'startDate', 'title',
+  ]);
+  const optData = optionGroupToFirestore(optionGroup);
+  assert.equal((optData.choices as Array<{ priceDelta: number }>)[0].priceDelta, 2.13);
+  assert.equal(branchOverrideToFirestore(branchOverride).customPrice, 30.13);
+  assert.equal(
+    branchOverrideToFirestore({ ...branchOverride, customPrice: null }).customPrice,
+    null
+  );
+});
+
+test('catalog serializers validate bounds and prices instead of writing junk', () => {
+  // min > max, min > available choices, empty choice list.
+  assert.throws(
+    () => optionGroupToFirestore({ ...optionGroup, minSelect: 2, maxSelect: 1 }),
+    /الحد الأدنى/
+  );
+  assert.throws(
+    () => optionGroupToFirestore({ ...optionGroup, minSelect: 3, maxSelect: 0 }),
+    /أكبر من عدد العناصر/
+  );
+  assert.throws(() => optionGroupToFirestore({ ...optionGroup, choices: [] }), /1 إلى 50/);
+  assert.throws(() => addonGroupToFirestore({ ...addonGroup, items: [] }), /1 إلى 50/);
+  assert.throws(
+    () => addonGroupToFirestore({ ...addonGroup, minSelect: 2, maxSelect: 1 }),
+    /الحد الأدنى/
+  );
+  // Negative add-on price / override price / oversized prices rejected;
+  // a negative priceDelta within bounds is allowed (smaller size).
+  assert.throws(
+    () =>
+      addonGroupToFirestore({
+        ...addonGroup,
+        items: [{ id: 'a1', label: 'x', price: -1 }],
+      }),
+    /بين 0 و/
+  );
+  assert.throws(
+    () => branchOverrideToFirestore({ ...branchOverride, customPrice: -5 }),
+    /بين 0 و/
+  );
+  assert.throws(
+    () => offerToFirestore({ ...offer, discountValue: 101 }),
+    /لا يمكن أن تتجاوز 100/
+  );
+  assert.throws(
+    () => productToFirestore({ ...product, basePrice: 1_000_001 }),
+    /بين 0 و/
+  );
+  assert.doesNotThrow(() => optionGroupToFirestore(optionGroup));
+});
+
+test('legacy catalog documents get backward-compatible defaults on read', () => {
+  // Option group without minSelect/maxSelect: required -> 1..1.
+  const legacyRequired = optionGroupFromFirestore('opt_old', 'org_1', {
+    name: 'الحجم',
+    required: true,
+    choices: [{ id: 'c1', label: 'كبير', priceDelta: 5 }],
+  });
+  assert.equal(legacyRequired.minSelect, 1);
+  assert.equal(legacyRequired.maxSelect, 1);
+  assert.equal(legacyRequired.required, true);
+
+  const legacyOptional = optionGroupFromFirestore('opt_old2', 'org_1', {
+    name: 'إضافة',
+    required: false,
+    choices: [{ id: 'c1', label: 'x', priceDelta: 0 }],
+  });
+  assert.equal(legacyOptional.minSelect, 0);
+  assert.equal(legacyOptional.maxSelect, 1);
+
+  // Add-on group without minSelect: no minimum.
+  const legacyAddon = addonGroupFromFirestore('add_old', 'org_1', {
+    name: 'إضافات',
+    maxSelect: 2,
+    items: [{ id: 'a1', label: 'بطاطس', price: 8 }],
+  });
+  assert.equal(legacyAddon.minSelect, 0);
+  assert.equal(legacyAddon.maxSelect, 2);
+
+  // Offer without discountScope: base price only.
+  const legacyOffer = offerFromFirestore('ofr_old', 'org_1', {
+    title: 'قديم',
+    discountType: 'fixed',
+    discountValue: 5,
+    scopeType: 'all_products',
+    isActive: true,
+  });
+  assert.equal(legacyOffer.discountScope, 'base_only');
+
+  // New fields round-trip through converter + serializer.
+  const roundTripped = optionGroupFromFirestore(
+    'opt_1',
+    'org_1',
+    optionGroupToFirestore(optionGroup)
+  );
+  assert.equal(roundTripped.minSelect, 1);
+  assert.equal(roundTripped.maxSelect, 2);
+  const roundTrippedOffer = offerFromFirestore('ofr_1', 'org_1', offerToFirestore(offer));
+  assert.equal(roundTrippedOffer.discountScope, 'base_and_options');
+  const roundTrippedOverride = branchOverrideFromFirestore(
+    'br_1__prd_1',
+    'org_1',
+    branchOverrideToFirestore(branchOverride)
+  );
+  assert.equal(roundTrippedOverride.customPrice, 30.13);
 });

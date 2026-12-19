@@ -962,3 +962,198 @@ test('9. Slug indexes are created atomically with org+store and cannot be stolen
     })
   );
 });
+
+test('10. Catalog bounds, discount scope and price ceilings validate with legacy compatibility', async () => {
+  const mgrADb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+
+  // New fields accepted: multi-choice option group with min/max.
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'optionGroups', 'opt_multi'), {
+      id: 'opt_multi',
+      orgId: 'org_a',
+      name: 'Sauces',
+      required: true,
+      minSelect: 1,
+      maxSelect: 2,
+      choices: [
+        { id: 'c1', label: 'Garlic', priceDelta: 2 },
+        { id: 'c2', label: 'Small', priceDelta: -5 },
+      ],
+    })
+  );
+  // Legacy shape (no minSelect/maxSelect) still accepted.
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'optionGroups', 'opt_legacy'), {
+      id: 'opt_legacy',
+      orgId: 'org_a',
+      name: 'Size',
+      required: true,
+      choices: [{ id: 'c1', label: 'Large', priceDelta: 5 }],
+    })
+  );
+  // min > max, empty choices, oversized priceDelta rejected.
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'optionGroups', 'opt_bad_bounds'), {
+      id: 'opt_bad_bounds',
+      orgId: 'org_a',
+      name: 'Bad',
+      required: true,
+      minSelect: 3,
+      maxSelect: 2,
+      choices: [{ id: 'c1', label: 'X', priceDelta: 1 }],
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'optionGroups', 'opt_empty'), {
+      id: 'opt_empty',
+      orgId: 'org_a',
+      name: 'Empty',
+      required: false,
+      minSelect: 0,
+      maxSelect: 1,
+      choices: [],
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'optionGroups', 'opt_huge_delta'), {
+      id: 'opt_huge_delta',
+      orgId: 'org_a',
+      name: 'Huge',
+      required: false,
+      choices: [{ id: 'c1', label: 'X', priceDelta: 1000001 }],
+    })
+  );
+
+  // Add-on group with minSelect; min > max and empty items rejected.
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'addonGroups', 'add_min'), {
+      id: 'add_min',
+      orgId: 'org_a',
+      name: 'Extras',
+      minSelect: 1,
+      maxSelect: 0,
+      items: [{ id: 'a1', label: 'Fries', price: 8 }],
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'addonGroups', 'add_bad'), {
+      id: 'add_bad',
+      orgId: 'org_a',
+      name: 'Bad',
+      minSelect: 2,
+      maxSelect: 1,
+      items: [{ id: 'a1', label: 'Fries', price: 8 }],
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'addonGroups', 'add_empty'), {
+      id: 'add_empty',
+      orgId: 'org_a',
+      name: 'Empty',
+      maxSelect: 2,
+      items: [],
+    })
+  );
+
+  // Offer discountScope: valid value accepted, legacy omission accepted,
+  // unknown value and oversized discountValue rejected.
+  const offerBase = {
+    orgId: 'org_a',
+    title: 'Promo',
+    description: '',
+    discountType: 'percentage',
+    discountValue: 10,
+    scopeType: 'all_products',
+    productIds: [],
+    branchIds: [],
+    startDate: '2026-01-01',
+    endDate: '2027-01-01',
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'offers', 'ofr_scope'), {
+      ...offerBase,
+      id: 'ofr_scope',
+      discountScope: 'base_and_options',
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'offers', 'ofr_legacy'), {
+      ...offerBase,
+      id: 'ofr_legacy',
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'offers', 'ofr_bad_scope'), {
+      ...offerBase,
+      id: 'ofr_bad_scope',
+      discountScope: 'everything',
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'offers', 'ofr_huge'), {
+      ...offerBase,
+      id: 'ofr_huge',
+      discountType: 'fixed',
+      discountValue: 1000001,
+    })
+  );
+
+  // Price ceilings on product basePrice and branch override customPrice.
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'products', 'prd_huge'), {
+      id: 'prd_huge',
+      orgId: 'org_a',
+      name: 'Huge',
+      description: '',
+      basePrice: 1000001,
+      categoryId: 'cat_1',
+      isAvailable: true,
+      isVisibleInStore: true,
+      optionGroupIds: [],
+      addonGroupIds: [],
+      createdAt: new Date().toISOString(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'branchOverrides', 'br_1__prd_1'), {
+      id: 'br_1__prd_1',
+      orgId: 'org_a',
+      branchId: 'br_1',
+      productId: 'prd_1',
+      isAvailable: true,
+      customPrice: 1000001,
+      updatedAt: new Date().toISOString(),
+    })
+  );
+  // Deterministic override id shape is accepted at a sane price.
+  await assertSucceeds(
+    setDoc(doc(mgrADb, 'organizations', 'org_a', 'branchOverrides', 'br_1__prd_1'), {
+      id: 'br_1__prd_1',
+      orgId: 'org_a',
+      branchId: 'br_1',
+      productId: 'prd_1',
+      isAvailable: true,
+      customPrice: 20,
+      updatedAt: new Date().toISOString(),
+    })
+  );
+
+  // Tenant isolation unchanged: manager of org_a cannot write org_b catalog.
+  await assertFails(
+    setDoc(doc(mgrADb, 'organizations', 'org_b', 'optionGroups', 'opt_cross'), {
+      id: 'opt_cross',
+      orgId: 'org_b',
+      name: 'Cross',
+      required: false,
+      minSelect: 0,
+      maxSelect: 1,
+      choices: [{ id: 'c1', label: 'X', priceDelta: 1 }],
+    })
+  );
+});

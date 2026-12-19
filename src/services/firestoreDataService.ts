@@ -16,17 +16,25 @@ import {
 } from 'firebase/firestore';
 import {
   Branch,
+  BranchProductOverride,
   Category,
+  Offer,
   Organization,
   Product,
+  ProductAddonGroup,
+  ProductAddonItem,
+  ProductOptionChoice,
+  ProductOptionGroup,
   StoreProfile,
   StoreThemePalette,
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
+import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
 
 /**
  * Firestore is the source of truth for organizations, stores, branches,
- * categories and products. Every serializer below emits exactly the key set
+ * categories, products, option groups, add-on groups, branch overrides
+ * and offers. Every serializer below emits exactly the key set
  * allowed by firestore.rules (hasOnly) — do not add fields here without
  * updating the rules and their tests in the same change.
  *
@@ -173,6 +181,125 @@ export function productFromFirestore(id: string, orgId: string, data: DocumentDa
   };
 }
 
+const asChoiceArray = (v: unknown): ProductOptionChoice[] =>
+  Array.isArray(v)
+    ? v
+        .filter((x): x is Raw => Boolean(x) && typeof x === 'object')
+        .map((c) => ({
+          id: asString(c.id),
+          label: asString(c.label),
+          priceDelta: asNumber(c.priceDelta),
+        }))
+        .filter((c) => c.id && c.label)
+    : [];
+
+const asAddonItemArray = (v: unknown): ProductAddonItem[] =>
+  Array.isArray(v)
+    ? v
+        .filter((x): x is Raw => Boolean(x) && typeof x === 'object')
+        .map((i) => ({ id: asString(i.id), label: asString(i.label), price: asNumber(i.price) }))
+        .filter((i) => i.id && i.label)
+    : [];
+
+const clampSelectBound = (n: number): number => Math.max(0, Math.min(50, Math.floor(n)));
+
+export function optionGroupFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): ProductOptionGroup {
+  const d = data as Raw;
+  const required = asBool(d.required);
+  // Legacy documents predate minSelect/maxSelect: a required group was a
+  // mandatory single choice, an optional one an optional single choice.
+  const bounds = optionGroupBounds({
+    required,
+    minSelect: typeof d.minSelect === 'number' ? d.minSelect : (undefined as unknown as number),
+    maxSelect: typeof d.maxSelect === 'number' ? d.maxSelect : (undefined as unknown as number),
+  });
+  let minSelect = clampSelectBound(bounds.minSelect);
+  const maxSelect = clampSelectBound(bounds.maxSelect);
+  if (maxSelect > 0 && minSelect > maxSelect) minSelect = maxSelect;
+  return {
+    id,
+    orgId,
+    name: asString(d.name),
+    required: required || minSelect > 0,
+    minSelect,
+    maxSelect,
+    choices: asChoiceArray(d.choices),
+  };
+}
+
+export function addonGroupFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): ProductAddonGroup {
+  const d = data as Raw;
+  // Legacy documents predate minSelect: no minimum was enforced.
+  const bounds = addonGroupBounds({
+    minSelect: typeof d.minSelect === 'number' ? d.minSelect : (undefined as unknown as number),
+    maxSelect: typeof d.maxSelect === 'number' ? d.maxSelect : (undefined as unknown as number),
+  });
+  let minSelect = clampSelectBound(bounds.minSelect);
+  const maxSelect = clampSelectBound(bounds.maxSelect);
+  if (maxSelect > 0 && minSelect > maxSelect) minSelect = maxSelect;
+  return {
+    id,
+    orgId,
+    name: asString(d.name),
+    minSelect,
+    maxSelect,
+    items: asAddonItemArray(d.items),
+  };
+}
+
+export function branchOverrideFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): BranchProductOverride {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    branchId: asString(d.branchId),
+    productId: asString(d.productId),
+    isAvailable: asBool(d.isAvailable, true),
+    customPrice:
+      typeof d.customPrice === 'number' && Number.isFinite(d.customPrice) ? d.customPrice : null,
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
+export function offerFromFirestore(id: string, orgId: string, data: DocumentData): Offer {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    title: asString(d.title),
+    description: asString(d.description),
+    discountType:
+      d.discountType === 'fixed' || d.discountType === 'special_price'
+        ? d.discountType
+        : 'percentage',
+    discountValue: asNumber(d.discountValue),
+    // Legacy offers discounted the base price only, implicitly.
+    discountScope: d.discountScope === 'base_and_options' ? 'base_and_options' : 'base_only',
+    scopeType:
+      d.scopeType === 'product' || d.scopeType === 'products_group'
+        ? d.scopeType
+        : 'all_products',
+    productIds: asStringArray(d.productIds),
+    branchIds: asStringArray(d.branchIds),
+    startDate: asString(d.startDate),
+    endDate: asString(d.endDate),
+    isActive: asBool(d.isActive),
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
 // ---------------------------------------------------------------- serializers
 export function organizationToFirestore(
   org: Organization,
@@ -247,6 +374,45 @@ export function categoryToFirestore(category: Category): Record<string, unknown>
   };
 }
 
+/** Upper bound mirrored in firestore.rules for every catalog price. */
+export const MAX_CATALOG_PRICE = 1_000_000;
+
+const roundMoney = (n: number): number => Number(n.toFixed(2));
+
+function validMoney(value: number, label: string, min = 0): number {
+  if (!Number.isFinite(value) || value < min || value > MAX_CATALOG_PRICE) {
+    throw new Error(`${label} يجب أن يكون رقماً بين ${min} و ${MAX_CATALOG_PRICE}.`);
+  }
+  return roundMoney(value);
+}
+
+function validSelectBounds(
+  bounds: { minSelect: number; maxSelect: number },
+  itemCount: number,
+  label: string
+): { minSelect: number; maxSelect: number } {
+  const { minSelect, maxSelect } = bounds;
+  if (
+    !Number.isInteger(minSelect) ||
+    !Number.isInteger(maxSelect) ||
+    minSelect < 0 ||
+    minSelect > 50 ||
+    maxSelect < 0 ||
+    maxSelect > 50
+  ) {
+    throw new Error(`حدود الاختيار في "${label}" يجب أن تكون أعداداً صحيحة بين 0 و 50.`);
+  }
+  if (maxSelect > 0 && minSelect > maxSelect) {
+    throw new Error(`الحد الأدنى للاختيار في "${label}" أكبر من الحد الأقصى.`);
+  }
+  if (minSelect > itemCount) {
+    throw new Error(
+      `الحد الأدنى للاختيار في "${label}" (${minSelect}) أكبر من عدد العناصر المتاحة (${itemCount}).`
+    );
+  }
+  return bounds;
+}
+
 export function productToFirestore(product: Product): Record<string, unknown> {
   return {
     id: product.id,
@@ -254,13 +420,114 @@ export function productToFirestore(product: Product): Record<string, unknown> {
     name: product.name,
     description: product.description,
     imageDataUrl: product.imageDataUrl,
-    basePrice: product.basePrice,
+    basePrice: validMoney(product.basePrice, 'السعر الأساسي للمنتج'),
     categoryId: product.categoryId,
     isAvailable: product.isAvailable,
     isVisibleInStore: product.isVisibleInStore,
     optionGroupIds: product.optionGroupIds.slice(0, 30),
     addonGroupIds: product.addonGroupIds.slice(0, 30),
     createdAt: product.createdAt,
+  };
+}
+
+export function optionGroupToFirestore(group: ProductOptionGroup): Record<string, unknown> {
+  const name = group.name.trim();
+  if (!name) throw new Error('اسم مجموعة الخيارات مطلوب.');
+  const choices = group.choices.filter((c) => c.id && c.label.trim());
+  if (choices.length === 0 || choices.length > 50) {
+    throw new Error(`مجموعة الخيارات "${name}" يجب أن تحتوي على 1 إلى 50 خياراً.`);
+  }
+  if (new Set(choices.map((c) => c.id)).size !== choices.length) {
+    throw new Error(`مجموعة الخيارات "${name}" تحتوي على معرّفات خيارات مكررة.`);
+  }
+  const bounds = validSelectBounds(optionGroupBounds(group), choices.length, name);
+  return {
+    id: group.id,
+    orgId: group.orgId,
+    name,
+    // required is derived from the minimum so the two never disagree.
+    required: bounds.minSelect > 0,
+    minSelect: bounds.minSelect,
+    maxSelect: bounds.maxSelect,
+    choices: choices.map((c) => ({
+      id: c.id,
+      label: c.label.trim(),
+      // A price delta may be negative (smaller size) within a sane bound.
+      priceDelta: validMoney(c.priceDelta, `فرق سعر "${c.label.trim()}"`, -MAX_CATALOG_PRICE),
+    })),
+  };
+}
+
+export function addonGroupToFirestore(group: ProductAddonGroup): Record<string, unknown> {
+  const name = group.name.trim();
+  if (!name) throw new Error('اسم مجموعة الإضافات مطلوب.');
+  const items = group.items.filter((i) => i.id && i.label.trim());
+  if (items.length === 0 || items.length > 50) {
+    throw new Error(`مجموعة الإضافات "${name}" يجب أن تحتوي على 1 إلى 50 إضافة.`);
+  }
+  if (new Set(items.map((i) => i.id)).size !== items.length) {
+    throw new Error(`مجموعة الإضافات "${name}" تحتوي على معرّفات إضافات مكررة.`);
+  }
+  const bounds = validSelectBounds(addonGroupBounds(group), items.length, name);
+  return {
+    id: group.id,
+    orgId: group.orgId,
+    name,
+    minSelect: bounds.minSelect,
+    maxSelect: bounds.maxSelect,
+    items: items.map((i) => ({
+      id: i.id,
+      label: i.label.trim(),
+      price: validMoney(i.price, `سعر الإضافة "${i.label.trim()}"`),
+    })),
+  };
+}
+
+export function branchOverrideToFirestore(
+  override: BranchProductOverride
+): Record<string, unknown> {
+  if (!override.branchId || !override.productId) {
+    throw new Error('تجاوز الفرع يتطلب معرّف فرع ومعرّف منتج.');
+  }
+  return {
+    id: override.id,
+    orgId: override.orgId,
+    branchId: override.branchId,
+    productId: override.productId,
+    isAvailable: override.isAvailable,
+    customPrice:
+      override.customPrice === null
+        ? null
+        : validMoney(override.customPrice, 'سعر الفرع الخاص'),
+    updatedAt: override.updatedAt,
+  };
+}
+
+export function offerToFirestore(offer: Offer): Record<string, unknown> {
+  const title = offer.title.trim();
+  if (!title) throw new Error('عنوان العرض مطلوب.');
+  if (offer.productIds.length > 200 || offer.branchIds.length > 50) {
+    throw new Error('العرض مرتبط بعدد منتجات أو فروع أكبر من الحد المسموح.');
+  }
+  const discountValue = validMoney(offer.discountValue, 'قيمة الخصم');
+  if (offer.discountType === 'percentage' && discountValue > 100) {
+    throw new Error('نسبة الخصم لا يمكن أن تتجاوز 100%.');
+  }
+  return {
+    id: offer.id,
+    orgId: offer.orgId,
+    title,
+    description: offer.description,
+    discountType: offer.discountType,
+    discountValue,
+    discountScope: offer.discountScope === 'base_and_options' ? 'base_and_options' : 'base_only',
+    scopeType: offer.scopeType,
+    productIds: [...offer.productIds],
+    branchIds: [...offer.branchIds],
+    startDate: offer.startDate,
+    endDate: offer.endDate,
+    isActive: offer.isActive,
+    createdAt: offer.createdAt,
   };
 }
 
@@ -431,6 +698,10 @@ export interface ResolvedStorefront {
   branches: Branch[];
   categories: Category[];
   products: Product[];
+  optionGroups: ProductOptionGroup[];
+  addonGroups: ProductAddonGroup[];
+  branchOverrides: BranchProductOverride[];
+  offers: Offer[];
 }
 
 /**
@@ -456,10 +727,22 @@ export async function fetchStorefrontBySlug(
   ]);
   if (!orgSnap.exists() || !storeSnap.exists()) return null;
 
-  const [branchesSnap, categoriesSnap, productsSnap] = await Promise.all([
+  const [
+    branchesSnap,
+    categoriesSnap,
+    productsSnap,
+    optionGroupsSnap,
+    addonGroupsSnap,
+    branchOverridesSnap,
+    offersSnap,
+  ] = await Promise.all([
     getDocs(collection(db, 'organizations', organizationId, 'branches')),
     getDocs(collection(db, 'organizations', organizationId, 'categories')),
     getDocs(collection(db, 'organizations', organizationId, 'products')),
+    getDocs(collection(db, 'organizations', organizationId, 'optionGroups')),
+    getDocs(collection(db, 'organizations', organizationId, 'addonGroups')),
+    getDocs(collection(db, 'organizations', organizationId, 'branchOverrides')),
+    getDocs(collection(db, 'organizations', organizationId, 'offers')),
   ]);
 
   return {
@@ -470,6 +753,16 @@ export async function fetchStorefrontBySlug(
       categoryFromFirestore(d.id, organizationId, d.data())
     ),
     products: productsSnap.docs.map((d) => productFromFirestore(d.id, organizationId, d.data())),
+    optionGroups: optionGroupsSnap.docs.map((d) =>
+      optionGroupFromFirestore(d.id, organizationId, d.data())
+    ),
+    addonGroups: addonGroupsSnap.docs.map((d) =>
+      addonGroupFromFirestore(d.id, organizationId, d.data())
+    ),
+    branchOverrides: branchOverridesSnap.docs.map((d) =>
+      branchOverrideFromFirestore(d.id, organizationId, d.data())
+    ),
+    offers: offersSnap.docs.map((d) => offerFromFirestore(d.id, organizationId, d.data())),
   };
 }
 
@@ -525,6 +818,121 @@ export async function deleteProductDoc(orgId: string, productId: string): Promis
   await deleteDoc(doc(db, 'organizations', orgId, 'products', productId));
 }
 
+/**
+ * Commits writes/deletes in batches of at most 450 operations (the
+ * Firestore limit is 500). Chunks commit sequentially; if a later chunk
+ * fails, earlier chunks have landed — callers that need all-or-nothing
+ * must stay within one chunk, which catalog syncs of realistic size do.
+ */
+async function commitChunked(plan: {
+  writes: FirestoreWritePlanEntry[];
+  deletes?: string[][];
+}): Promise<void> {
+  const db = requireDb();
+  const ops: Array<{ path: string[]; data?: Record<string, unknown> }> = [
+    ...plan.writes.map((w) => ({ path: w.path, data: w.data })),
+    ...(plan.deletes ?? []).map((path) => ({ path })),
+  ];
+  for (let i = 0; i < ops.length; i += 450) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + 450)) {
+      const ref = doc(db, op.path[0], ...op.path.slice(1));
+      if (op.data) batch.set(ref, op.data);
+      else batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+export async function saveOptionGroupDoc(group: ProductOptionGroup): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', group.orgId, 'optionGroups', group.id),
+    optionGroupToFirestore(group)
+  );
+}
+
+export async function saveAddonGroupDoc(group: ProductAddonGroup): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', group.orgId, 'addonGroups', group.id),
+    addonGroupToFirestore(group)
+  );
+}
+
+/**
+ * Deletes an option/add-on group together with the product documents
+ * that had its reference removed, in the same batch(es), so no product
+ * is left pointing at a deleted group.
+ */
+export async function deleteOptionGroupDoc(
+  orgId: string,
+  groupId: string,
+  updatedProducts: Product[] = []
+): Promise<void> {
+  await commitChunked({
+    writes: updatedProducts.map((p) => ({
+      path: ['organizations', orgId, 'products', p.id],
+      data: productToFirestore(p),
+    })),
+    deletes: [['organizations', orgId, 'optionGroups', groupId]],
+  });
+}
+
+export async function deleteAddonGroupDoc(
+  orgId: string,
+  groupId: string,
+  updatedProducts: Product[] = []
+): Promise<void> {
+  await commitChunked({
+    writes: updatedProducts.map((p) => ({
+      path: ['organizations', orgId, 'products', p.id],
+      data: productToFirestore(p),
+    })),
+    deletes: [['organizations', orgId, 'addonGroups', groupId]],
+  });
+}
+
+export async function saveBranchOverrideDoc(
+  override: BranchProductOverride
+): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', override.orgId, 'branchOverrides', override.id),
+    branchOverrideToFirestore(override)
+  );
+}
+
+export async function deleteBranchOverrideDoc(
+  orgId: string,
+  overrideId: string
+): Promise<void> {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'organizations', orgId, 'branchOverrides', overrideId));
+}
+
+/** Batch-saves branch overrides (chunked at 450 writes per batch). */
+export async function saveBranchOverrideDocs(
+  overrides: BranchProductOverride[]
+): Promise<void> {
+  await commitChunked({
+    writes: overrides.map((o) => ({
+      path: ['organizations', o.orgId, 'branchOverrides', o.id],
+      data: branchOverrideToFirestore(o),
+    })),
+  });
+}
+
+export async function saveOfferDoc(offer: Offer): Promise<void> {
+  const db = requireDb();
+  await setDoc(doc(db, 'organizations', offer.orgId, 'offers', offer.id), offerToFirestore(offer));
+}
+
+export async function deleteOfferDoc(orgId: string, offerId: string): Promise<void> {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'organizations', orgId, 'offers', offerId));
+}
+
 // ---------------------------------------------------------------- subscriptions
 export type Unsubscribe = () => void;
 type ErrorHandler = (error: Error) => void;
@@ -565,7 +973,15 @@ export function subscribeOrganization(
 
 function subscribeSubcollection<T>(
   orgId: string,
-  sub: 'stores' | 'branches' | 'categories' | 'products',
+  sub:
+    | 'stores'
+    | 'branches'
+    | 'categories'
+    | 'products'
+    | 'optionGroups'
+    | 'addonGroups'
+    | 'branchOverrides'
+    | 'offers',
   convert: (id: string, orgId: string, data: DocumentData) => T,
   onData: (items: T[]) => void,
   onError: ErrorHandler
@@ -601,3 +1017,28 @@ export const subscribeProducts = (
   onData: (items: Product[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'products', productFromFirestore, onData, onError);
+
+export const subscribeOptionGroups = (
+  orgId: string,
+  onData: (items: ProductOptionGroup[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'optionGroups', optionGroupFromFirestore, onData, onError);
+
+export const subscribeAddonGroups = (
+  orgId: string,
+  onData: (items: ProductAddonGroup[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'addonGroups', addonGroupFromFirestore, onData, onError);
+
+export const subscribeBranchOverrides = (
+  orgId: string,
+  onData: (items: BranchProductOverride[]) => void,
+  onError: ErrorHandler
+) =>
+  subscribeSubcollection(orgId, 'branchOverrides', branchOverrideFromFirestore, onData, onError);
+
+export const subscribeOffers = (
+  orgId: string,
+  onData: (items: Offer[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'offers', offerFromFirestore, onData, onError);

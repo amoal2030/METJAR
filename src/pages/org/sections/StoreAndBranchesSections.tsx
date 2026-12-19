@@ -797,6 +797,9 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
   });
   const products = db.products.filter((p) => p.orgId === org.id);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
+  // Branch price edits are drafts until blur/Enter, so typing never
+  // writes to Firestore on every keystroke.
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
 
   const currentBranchId = branches.some((b) => b.id === selectedBranchId)
     ? selectedBranchId
@@ -834,11 +837,14 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
           <button
             type="button"
             onClick={() => {
-              const count = syncAllProductsToBranch(org.id, currentBranchId);
-              showToast(
-                t(language, `تمت مزامنة ${count} منتج مع الفرع المحدد.`, `Synced ${count} products to selected branch.`),
-                'success'
-              );
+              void syncAllProductsToBranch(org.id, currentBranchId)
+                .then((count) =>
+                  showToast(
+                    t(language, `تمت مزامنة ${count} منتج مع الفرع المحدد.`, `Synced ${count} products to selected branch.`),
+                    'success'
+                  )
+                )
+                .catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error'));
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold hover:border-[#C9A227]"
           >
@@ -850,11 +856,14 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
             <button
               type="button"
               onClick={() => {
-                const count = syncAllProductsToAllBranches(org.id);
-                showToast(
-                  t(language, `تمت مزامنة ${count} سجل عبر جميع الفروع.`, `Synced ${count} product-branch entries.`),
-                  'success'
-                );
+                void syncAllProductsToAllBranches(org.id)
+                  .then((count) =>
+                    showToast(
+                      t(language, `تمت مزامنة ${count} سجل عبر جميع الفروع.`, `Synced ${count} product-branch entries.`),
+                      'success'
+                    )
+                  )
+                  .catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error'));
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold"
             >
@@ -900,7 +909,52 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
                 (o) => o.orgId === org.id && o.branchId === currentBranchId && o.productId === prod.id
               );
               const isAvail = override ? override.isAvailable : prod.isAvailable;
-              const customPriceValue = override?.customPrice !== null && override?.customPrice !== undefined ? String(override.customPrice) : '';
+              const savedPriceValue = override?.customPrice !== null && override?.customPrice !== undefined ? String(override.customPrice) : '';
+              const draftKey = `${currentBranchId}:${prod.id}`;
+              const customPriceValue = priceDrafts[draftKey] ?? savedPriceValue;
+              const commitPriceDraft = () => {
+                const draft = priceDrafts[draftKey];
+                if (draft === undefined || draft === savedPriceValue) {
+                  if (draft !== undefined) {
+                    setPriceDrafts((prev) => {
+                      const next = { ...prev };
+                      delete next[draftKey];
+                      return next;
+                    });
+                  }
+                  return;
+                }
+                const parsed = draft.trim() === '' ? null : Number(draft);
+                if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) {
+                  showToast(t(language, 'سعر الفرع يجب أن يكون رقماً غير سالب.', 'Branch price must be a non-negative number.'), 'error');
+                  setPriceDrafts((prev) => {
+                    const next = { ...prev };
+                    delete next[draftKey];
+                    return next;
+                  });
+                  return;
+                }
+                void upsertBranchOverride(org.id, currentBranchId, prod.id, {
+                  isAvailable: isAvail,
+                  customPrice: parsed,
+                })
+                  .then(() => {
+                    setPriceDrafts((prev) => {
+                      const next = { ...prev };
+                      delete next[draftKey];
+                      return next;
+                    });
+                  })
+                  .catch((err) => {
+                    // Revert the draft to the last saved value on failure.
+                    setPriceDrafts((prev) => {
+                      const next = { ...prev };
+                      delete next[draftKey];
+                      return next;
+                    });
+                    showToast(err instanceof Error ? err.message : 'Error', 'error');
+                  });
+              };
 
               return (
                 <tr key={prod.id}>
@@ -915,12 +969,15 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
                       step="0.5"
                       placeholder={t(language, 'الافتراضي', 'Default')}
                       value={customPriceValue}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        upsertBranchOverride(org.id, currentBranchId, prod.id, {
-                          isAvailable: isAvail,
-                          customPrice: raw === '' ? null : Number(raw),
-                        });
+                      onChange={(e) =>
+                        setPriceDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))
+                      }
+                      onBlur={commitPriceDraft}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          (e.target as HTMLInputElement).blur();
+                        }
                       }}
                       className="w-32 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-2.5 py-1.5 text-xs font-mono-num"
                     />
@@ -928,12 +985,14 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
                   <td className="py-3 px-4">
                     <button
                       type="button"
-                      onClick={() =>
-                        upsertBranchOverride(org.id, currentBranchId, prod.id, {
+                      onClick={() => {
+                        void upsertBranchOverride(org.id, currentBranchId, prod.id, {
                           isAvailable: !isAvail,
                           customPrice: override?.customPrice ?? null,
-                        })
-                      }
+                        }).catch((err) =>
+                          showToast(err instanceof Error ? err.message : 'Error', 'error')
+                        );
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                         isAvail
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'

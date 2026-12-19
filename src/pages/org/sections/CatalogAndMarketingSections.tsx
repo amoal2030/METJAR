@@ -20,6 +20,7 @@ import {
   BannerTargetType,
   Category,
   Offer,
+  OfferDiscountScope,
   OfferDiscountType,
   OfferScopeType,
   Organization,
@@ -197,41 +198,84 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
   // Option group builder state
   const [optName, setOptName] = useState('');
   const [optRequired, setOptRequired] = useState(true);
+  const [optMinSelect, setOptMinSelect] = useState('1');
+  const [optMaxSelect, setOptMaxSelect] = useState('1');
   const [optChoices, setOptChoices] = useState<ProductOptionChoice[]>([
     { id: generateId('ch'), label: '', priceDelta: 0 },
   ]);
 
   // Addon group builder state
   const [addName, setAddName] = useState('');
+  const [addMinSelect, setAddMinSelect] = useState('0');
   const [addMaxSelect, setAddMaxSelect] = useState('3');
   const [addItems, setAddItems] = useState<ProductAddonItem[]>([
     { id: generateId('ad'), label: '', price: 0 },
   ]);
 
-  const handleSaveOptionGroup = (e: React.FormEvent) => {
+  const handleSaveOptionGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     const validChoices = optChoices.filter((c) => c.label.trim());
     if (!optName.trim() || validChoices.length === 0) {
       showToast(t(language, 'أدخل اسم المجموعة وخياراً واحداً على الأقل.', 'Enter group name and at least one choice.'), 'error');
       return;
     }
-    saveOptionGroup(org.id, { name: optName, required: optRequired, choices: validChoices });
-    setOptName('');
-    setOptChoices([{ id: generateId('ch'), label: '', priceDelta: 0 }]);
-    showToast(t(language, 'تم حفظ مجموعة الخيارات.', 'Option group saved.'), 'success');
+    const minSelect = Number(optMinSelect);
+    const maxSelect = Number(optMaxSelect);
+    if (
+      !Number.isInteger(minSelect) || !Number.isInteger(maxSelect) ||
+      minSelect < 0 || minSelect > 50 || maxSelect < 0 || maxSelect > 50 ||
+      (maxSelect > 0 && minSelect > maxSelect) || minSelect > validChoices.length
+    ) {
+      showToast(
+        t(language, 'حدود الاختيار غير صالحة: الأدنى لا يتجاوز الأقصى ولا عدد الخيارات، و0 في الأقصى يعني بلا حد.', 'Invalid selection bounds: min must not exceed max or the choice count; max 0 means unlimited.'),
+        'error'
+      );
+      return;
+    }
+    try {
+      await saveOptionGroup(org.id, {
+        name: optName,
+        required: minSelect > 0,
+        minSelect,
+        maxSelect,
+        choices: validChoices,
+      });
+      setOptName('');
+      setOptChoices([{ id: generateId('ch'), label: '', priceDelta: 0 }]);
+      showToast(t(language, 'تم حفظ مجموعة الخيارات.', 'Option group saved.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
   };
 
-  const handleSaveAddonGroup = (e: React.FormEvent) => {
+  const handleSaveAddonGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     const validItems = addItems.filter((i) => i.label.trim());
     if (!addName.trim() || validItems.length === 0) {
       showToast(t(language, 'أدخل اسم مجموعة الإضافات وإضافة واحدة على الأقل.', 'Enter addon group name and at least one item.'), 'error');
       return;
     }
-    saveAddonGroup(org.id, { name: addName, maxSelect: Number(addMaxSelect) || 1, items: validItems });
-    setAddName('');
-    setAddItems([{ id: generateId('ad'), label: '', price: 0 }]);
-    showToast(t(language, 'تم حفظ مجموعة الإضافات.', 'Addon group saved.'), 'success');
+    const minSelect = Number(addMinSelect);
+    const maxSelect = Number(addMaxSelect);
+    if (
+      !Number.isInteger(minSelect) || !Number.isInteger(maxSelect) ||
+      minSelect < 0 || minSelect > 50 || maxSelect < 0 || maxSelect > 50 ||
+      (maxSelect > 0 && minSelect > maxSelect) || minSelect > validItems.length
+    ) {
+      showToast(
+        t(language, 'حدود الاختيار غير صالحة: الأدنى لا يتجاوز الأقصى ولا عدد الإضافات، و0 في الأقصى يعني بلا حد.', 'Invalid selection bounds: min must not exceed max or the item count; max 0 means unlimited.'),
+        'error'
+      );
+      return;
+    }
+    try {
+      await saveAddonGroup(org.id, { name: addName, minSelect, maxSelect, items: validItems });
+      setAddName('');
+      setAddItems([{ id: generateId('ad'), label: '', price: 0 }]);
+      showToast(t(language, 'تم حفظ مجموعة الإضافات.', 'Addon group saved.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
   };
 
   return (
@@ -249,9 +293,43 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input type="checkbox" checked={optRequired} onChange={(e) => setOptRequired(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={optRequired}
+                onChange={(e) => {
+                  setOptRequired(e.target.checked);
+                  setOptMinSelect(e.target.checked ? '1' : '0');
+                }}
+              />
               <span>{t(language, 'اختيار إجباري للعميل', 'Required choice')}</span>
             </label>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'أدنى عدد للاختيار', 'Min Select')}</label>
+              <input
+                type="number"
+                min="0"
+                max="50"
+                value={optMinSelect}
+                onChange={(e) => {
+                  setOptMinSelect(e.target.value);
+                  setOptRequired(Number(e.target.value) > 0);
+                }}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'أقصى عدد للاختيار (0 = بلا حد)', 'Max Select (0 = unlimited)')}</label>
+              <input
+                type="number"
+                min="0"
+                max="50"
+                value={optMaxSelect}
+                onChange={(e) => setOptMaxSelect(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
           </div>
           <div className="space-y-2">
             {optChoices.map((ch, idx) => (
@@ -299,13 +377,18 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
             <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
               <div>
                 <div className="font-bold text-sm">
-                  {g.name} · <span className="text-xs font-normal text-stone-500">{g.required ? t(language, 'إجباري', 'Required') : t(language, 'اختياري', 'Optional')}</span>
+                  {g.name} · <span className="text-xs font-normal text-stone-500">{g.required ? t(language, 'إجباري', 'Required') : t(language, 'اختياري', 'Optional')} · {t(language, `اختيار ${g.minSelect}–${g.maxSelect > 0 ? g.maxSelect : '∞'}`, `Select ${g.minSelect}–${g.maxSelect > 0 ? g.maxSelect : '∞'}`)}</span>
                 </div>
                 <div className="text-xs text-stone-500 mt-1">
                   {g.choices.map((c) => `${c.label} (+${c.priceDelta})`).join(' · ')}
                 </div>
               </div>
-              <button type="button" onClick={() => deleteOptionGroup(org.id, g.id)} className="text-rose-500 p-1">
+              <button
+                type="button"
+                onClick={() => { void deleteOptionGroup(org.id, g.id).then(() => showToast(t(language, 'تم حذف مجموعة الخيارات.', 'Option group deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                className="text-rose-500 p-1"
+                aria-label="Delete option group"
+              >
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
@@ -325,14 +408,30 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               onChange={(e) => setAddName(e.target.value)}
               className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
-            <input
-              type="number"
-              min="1"
-              placeholder={t(language, 'أقصى عدد للاختيار', 'Max Select')}
-              value={addMaxSelect}
-              onChange={(e) => setAddMaxSelect(e.target.value)}
-              className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
-            />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'أدنى عدد للاختيار', 'Min Select')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={addMinSelect}
+                  onChange={(e) => setAddMinSelect(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'أقصى عدد (0 = بلا حد)', 'Max Select (0 = unlimited)')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={addMaxSelect}
+                  onChange={(e) => setAddMaxSelect(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+                />
+              </div>
+            </div>
           </div>
           <div className="space-y-2">
             {addItems.map((it, idx) => (
@@ -381,13 +480,18 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
             <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
               <div>
                 <div className="font-bold text-sm">
-                  {g.name} · <span className="text-xs font-normal text-stone-500">{t(language, `حد أقصى ${g.maxSelect}`, `Max ${g.maxSelect}`)}</span>
+                  {g.name} · <span className="text-xs font-normal text-stone-500">{t(language, `اختيار ${g.minSelect}–${g.maxSelect > 0 ? g.maxSelect : '∞'}`, `Select ${g.minSelect}–${g.maxSelect > 0 ? g.maxSelect : '∞'}`)}</span>
                 </div>
                 <div className="text-xs text-stone-500 mt-1">
                   {g.items.map((i) => `${i.label} (+${i.price})`).join(' · ')}
                 </div>
               </div>
-              <button type="button" onClick={() => deleteAddonGroup(org.id, g.id)} className="text-rose-500 p-1">
+              <button
+                type="button"
+                onClick={() => { void deleteAddonGroup(org.id, g.id).then(() => showToast(t(language, 'تم حذف مجموعة الإضافات.', 'Addon group deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                className="text-rose-500 p-1"
+                aria-label="Delete addon group"
+              >
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
@@ -702,6 +806,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [discountType, setDiscountType] = useState<OfferDiscountType>('percentage');
+  const [discountScope, setDiscountScope] = useState<OfferDiscountScope>('base_only');
   const [discountValue, setDiscountValue] = useState('15');
   const [scopeType, setScopeType] = useState<OfferScopeType>('all_products');
   const [productIds, setProductIds] = useState<string[]>([]);
@@ -709,24 +814,30 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    saveOffer(org.id, {
-      title,
-      description,
-      discountType,
-      discountValue: Number(discountValue) || 0,
-      scopeType,
-      productIds,
-      branchIds,
-      startDate,
-      endDate,
-      isActive: true,
-    });
-    showToast(t(language, 'تم إنشاء العرض وتسجيله في السجل.', 'Offer saved and logged.'), 'success');
-    setModalOpen(false);
-    setTitle('');
-    setDescription('');
+    try {
+      await saveOffer(org.id, {
+        title,
+        description,
+        discountType,
+        discountValue: Number(discountValue) || 0,
+        discountScope,
+        scopeType,
+        productIds,
+        branchIds,
+        startDate,
+        endDate,
+        isActive: true,
+      });
+      showToast(t(language, 'تم إنشاء العرض وتسجيله في السجل.', 'Offer saved and logged.'), 'success');
+      setModalOpen(false);
+      setTitle('');
+      setDescription('');
+      setDiscountScope('base_only');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
   };
 
   return (
@@ -779,6 +890,11 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   {' · '}
                   {offer.branchIds.length === 0 ? t(language, 'كل الفروع', 'All Branches') : `${offer.branchIds.length} ${t(language, 'فروع', 'branches')}`}
                 </div>
+                <div>
+                  {offer.discountScope === 'base_and_options'
+                    ? t(language, 'نطاق الخصم: السعر الأساسي + الخيارات والإضافات', 'Discount scope: base price + options & add-ons')
+                    : t(language, 'نطاق الخصم: السعر الأساسي فقط', 'Discount scope: base price only')}
+                </div>
                 <div className="font-mono-num text-[11px]">
                   {offer.startDate || t(language, 'فوري', 'Immediate')} → {offer.endDate || t(language, 'مفتوح', 'No end')}
                 </div>
@@ -786,12 +902,17 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => toggleOfferActive(org.id, offer.id)}
+                  onClick={() => { void toggleOfferActive(org.id, offer.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
                   className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                 >
                   {offer.isActive ? t(language, 'تعطيل', 'Disable') : t(language, 'تفعيل', 'Enable')}
                 </button>
-                <button type="button" onClick={() => deleteOffer(org.id, offer.id)} className="p-1.5 text-rose-500">
+                <button
+                  type="button"
+                  onClick={() => { void deleteOffer(org.id, offer.id).then(() => showToast(t(language, 'تم حذف العرض.', 'Offer deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                  className="p-1.5 text-rose-500"
+                  aria-label="Delete offer"
+                >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -846,6 +967,22 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
               />
             </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق الخصم', 'Discount Scope')}</label>
+            <select
+              value={discountScope}
+              onChange={(e) => setDiscountScope(e.target.value as OfferDiscountScope)}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+            >
+              <option value="base_only">{t(language, 'السعر الأساسي فقط (الخيارات والإضافات بسعرها الكامل)', 'Base price only (options & add-ons at full price)')}</option>
+              <option value="base_and_options">{t(language, 'السعر الأساسي + الخيارات والإضافات', 'Base price + options & add-ons')}</option>
+            </select>
+            <p className="text-[11px] text-stone-500 mt-1">
+              {discountScope === 'base_and_options'
+                ? t(language, 'يُطبق الخصم على إجمالي الوحدة شاملاً الخيارات والإضافات، والسعر الخاص سقف للإجمالي.', 'Discount applies to the unit total including options & add-ons; a special price caps that total.')
+                : t(language, 'يُخصم من السعر الأساسي فقط، وتُحسب الخيارات والإضافات بسعرها الكامل.', 'Only the base price is discounted; options & add-ons are charged in full.')}
+            </p>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, 'نطاق المنتجات', 'Product Scope')}</label>

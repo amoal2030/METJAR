@@ -274,6 +274,7 @@ test('11. Orders enforce arithmetic consistency & org/branch state while documen
       description: '',
       discountType: 'percentage',
       discountValue: 25,
+      discountScope: 'base_only',
       scopeType: 'all_products',
       productIds: [],
       branchIds: [],

@@ -1,4 +1,5 @@
 import { MetjarDatabaseState } from '../types/metjar';
+import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
 
 const DB_STORAGE_KEY = 'metjar_catalog_cache_v2';
 
@@ -47,6 +48,18 @@ export function loadDatabaseState(): MetjarDatabaseState {
     return {
       ...createEmptyDatabaseState(),
       ...parsed,
+      // Normalize catalog slices cached before minSelect/maxSelect and
+      // discountScope existed, with the same legacy defaults the
+      // Firestore converters apply.
+      optionGroups: (parsed.optionGroups ?? []).map((g) => {
+        const bounds = optionGroupBounds(g);
+        return { ...g, required: bounds.minSelect > 0, ...bounds };
+      }),
+      addonGroups: (parsed.addonGroups ?? []).map((g) => ({ ...g, ...addonGroupBounds(g) })),
+      offers: (parsed.offers ?? []).map((o) => ({
+        ...o,
+        discountScope: o.discountScope === 'base_and_options' ? o.discountScope : 'base_only',
+      })),
       // Never load accounts or privileged role assignments from localStorage!
       accounts: [],
       platformSettings: {

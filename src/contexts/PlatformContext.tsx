@@ -50,23 +50,40 @@ import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import {
   Unsubscribe,
   createOrganizationWithStore,
+  deleteAddonGroupDoc,
   deleteBranchDoc,
   deleteCategoryDoc,
+  deleteOfferDoc,
+  deleteOptionGroupDoc,
   deleteProductDoc,
+  saveAddonGroupDoc,
   saveBranchDoc,
+  saveBranchOverrideDoc,
+  saveBranchOverrideDocs,
   saveCategoryDoc,
+  saveOfferDoc,
+  saveOptionGroupDoc,
   saveProductDoc,
   saveStoreDoc,
   saveStoreProfileDocs,
+  subscribeAddonGroups,
+  subscribeBranchOverrides,
   subscribeBranches,
   subscribeCategories,
+  subscribeOffers,
+  subscribeOptionGroups,
   subscribeOrganization,
   subscribeOrganizations,
   subscribeProducts,
   subscribeStores,
   updateOrganizationDoc,
 } from '../services/firestoreDataService';
-import { CartSelectionInput, verifyAndBuildOrderPricing } from '../services/pricingEngine';
+import {
+  CartSelectionInput,
+  addonGroupBounds,
+  optionGroupBounds,
+  verifyAndBuildOrderPricing,
+} from '../services/pricingEngine';
 import { slugify } from '../utils/i18n';
 import { playNewOrderChime } from '../utils/soundAlert';
 
@@ -136,29 +153,29 @@ interface PlatformContextValue {
   // Branches & Branch Sync
   saveBranch: (orgId: string, branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Branch>;
   deleteBranch: (orgId: string, branchId: string) => Promise<void>;
-  syncAllProductsToBranch: (orgId: string, branchId: string) => number;
-  syncAllProductsToAllBranches: (orgId: string) => number;
+  syncAllProductsToBranch: (orgId: string, branchId: string) => Promise<number>;
+  syncAllProductsToAllBranches: (orgId: string) => Promise<number>;
   upsertBranchOverride: (
     orgId: string,
     branchId: string,
     productId: string,
     updates: { isAvailable: boolean; customPrice: number | null }
-  ) => void;
+  ) => Promise<BranchProductOverride>;
 
   // Categories, Options, Addons, Products
   saveCategory: (orgId: string, category: Omit<Category, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Category>;
   deleteCategory: (orgId: string, categoryId: string) => Promise<void>;
-  saveOptionGroup: (orgId: string, group: Omit<ProductOptionGroup, 'id' | 'orgId'> & { id?: string }) => ProductOptionGroup;
-  deleteOptionGroup: (orgId: string, groupId: string) => void;
-  saveAddonGroup: (orgId: string, group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }) => ProductAddonGroup;
-  deleteAddonGroup: (orgId: string, groupId: string) => void;
+  saveOptionGroup: (orgId: string, group: Omit<ProductOptionGroup, 'id' | 'orgId'> & { id?: string }) => Promise<ProductOptionGroup>;
+  deleteOptionGroup: (orgId: string, groupId: string) => Promise<void>;
+  saveAddonGroup: (orgId: string, group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }) => Promise<ProductAddonGroup>;
+  deleteAddonGroup: (orgId: string, groupId: string) => Promise<void>;
   saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
   deleteProduct: (orgId: string, productId: string) => Promise<void>;
 
   // Offers & Banners
-  saveOffer: (orgId: string, offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Offer;
-  toggleOfferActive: (orgId: string, offerId: string) => void;
-  deleteOffer: (orgId: string, offerId: string) => void;
+  saveOffer: (orgId: string, offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Offer>;
+  toggleOfferActive: (orgId: string, offerId: string) => Promise<void>;
+  deleteOffer: (orgId: string, offerId: string) => Promise<void>;
   saveBanner: (orgId: string, banner: Omit<Banner, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Banner;
   toggleBannerActive: (orgId: string, bannerId: string) => void;
   deleteBanner: (orgId: string, bannerId: string) => void;
@@ -245,7 +262,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [refreshInvitations]);
 
   // Firestore is the source of truth for organizations/stores/branches/
-  // categories/products. localStorage only caches the last snapshot for a
+  // categories/products/option groups/add-on groups/branch overrides/
+  // offers. localStorage only caches the last snapshot for a
   // fast first paint; every slice below is replaced by live snapshots and
   // pruned to organizations that actually exist in Firestore.
   useEffect(() => {
@@ -265,6 +283,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] })), onError),
         subscribeProducts(orgId, (items) =>
           setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeOptionGroups(orgId, (items) =>
+          setDb((prev) => ({ ...prev, optionGroups: [...items, ...prev.optionGroups.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeAddonGroups(orgId, (items) =>
+          setDb((prev) => ({ ...prev, addonGroups: [...items, ...prev.addonGroups.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeBranchOverrides(orgId, (items) =>
+          setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeOffers(orgId, (items) =>
+          setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] })), onError),
       ]);
     };
 
@@ -277,6 +303,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         branches: prev.branches.filter((x) => ids.has(x.orgId)),
         categories: prev.categories.filter((x) => ids.has(x.orgId)),
         products: prev.products.filter((x) => ids.has(x.orgId)),
+        optionGroups: prev.optionGroups.filter((x) => ids.has(x.orgId)),
+        addonGroups: prev.addonGroups.filter((x) => ids.has(x.orgId)),
+        branchOverrides: prev.branchOverrides.filter((x) => ids.has(x.orgId)),
+        offers: prev.offers.filter((x) => ids.has(x.orgId)),
       }));
       orgs.forEach((o) => ensureOrgSubs(o.id));
       for (const [id, fns] of orgSubs) {
@@ -707,87 +737,90 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const syncAllProductsToBranch = (orgId: string, branchId: string): number => {
+  // Deterministic override id so repeated upserts/syncs converge on one
+  // document per branch+product instead of accumulating duplicates.
+  // An existing override keeps its current id (legacy random ids included).
+  const branchOverrideId = (branchId: string, productId: string) =>
+    `${branchId}__${productId}`;
+
+  const syncAllProductsToBranch = async (orgId: string, branchId: string): Promise<number> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('inventory.manage')) {
       throw new Error('لا تملك صلاحية إدارة المخزون ومزامنة الفروع.');
     }
-    let count = 0;
-    setDb((prev) => {
-      const orgProducts = prev.products.filter((p) => p.orgId === orgId);
-      const existingKeys = new Set(
-        prev.branchOverrides
-          .filter((o) => o.orgId === orgId && o.branchId === branchId)
-          .map((o) => o.productId)
-      );
-      const now = new Date().toISOString();
-      const additions: BranchProductOverride[] = [];
-      for (const product of orgProducts) {
-        if (!existingKeys.has(product.id)) {
-          additions.push({
-            id: generateId('bpo'),
-            orgId,
-            branchId,
-            productId: product.id,
-            isAvailable: product.isAvailable,
-            customPrice: null,
-            updatedAt: now,
-          });
-        }
-      }
-      count = orgProducts.length;
-      const updated = prev.branchOverrides.map((o) =>
-        o.orgId === orgId && o.branchId === branchId
-          ? { ...o, isAvailable: true, customPrice: null, updatedAt: now }
-          : o
+    const orgProducts = db.products.filter((p) => p.orgId === orgId);
+    const now = new Date().toISOString();
+    const nextOverrides: BranchProductOverride[] = orgProducts.map((product) => {
+      const existing = db.branchOverrides.find(
+        (o) => o.orgId === orgId && o.branchId === branchId && o.productId === product.id
       );
       return {
-        ...prev,
-        branchOverrides: [...additions, ...updated],
-        auditLogs: [appendAudit(prev, orgId, 'org.branch_synced_all', branchId), ...prev.auditLogs],
+        id: existing?.id ?? branchOverrideId(branchId, product.id),
+        orgId,
+        branchId,
+        productId: product.id,
+        // Existing overrides are re-enabled at the base price; brand-new
+        // ones mirror the product's own availability (previous behavior).
+        isAvailable: existing ? true : product.isAvailable,
+        customPrice: null,
+        updatedAt: now,
       };
     });
-    return count;
+    // Firestore first: no local success if the batch is rejected.
+    await saveBranchOverrideDocs(nextOverrides);
+    setDb((prev) => ({
+      ...prev,
+      branchOverrides: [
+        ...nextOverrides,
+        ...prev.branchOverrides.filter((o) => !(o.orgId === orgId && o.branchId === branchId)),
+      ],
+      auditLogs: [appendAudit(prev, orgId, 'org.branch_synced_all', branchId), ...prev.auditLogs],
+    }));
+    return orgProducts.length;
   };
 
-  const syncAllProductsToAllBranches = (orgId: string): number => {
+  const syncAllProductsToAllBranches = async (orgId: string): Promise<number> => {
     requireRole(['organization_manager'], orgId);
-    let syncedPairs = 0;
-    setDb((prev) => {
-      const orgBranches = prev.branches.filter((b) => b.orgId === orgId);
-      const orgProducts = prev.products.filter((p) => p.orgId === orgId);
-      const now = new Date().toISOString();
-      const keptOtherOrgOverrides = prev.branchOverrides.filter((o) => o.orgId !== orgId);
-      const rebuilt: BranchProductOverride[] = [];
-      for (const br of orgBranches) {
-        for (const pr of orgProducts) {
-          rebuilt.push({
-            id: generateId('bpo'),
-            orgId,
-            branchId: br.id,
-            productId: pr.id,
-            isAvailable: pr.isAvailable,
-            customPrice: null,
-            updatedAt: now,
-          });
-          syncedPairs += 1;
-        }
+    const orgBranches = db.branches.filter((b) => b.orgId === orgId);
+    const orgProducts = db.products.filter((p) => p.orgId === orgId);
+    const now = new Date().toISOString();
+    const rebuilt: BranchProductOverride[] = [];
+    for (const br of orgBranches) {
+      for (const pr of orgProducts) {
+        const existing = db.branchOverrides.find(
+          (o) => o.orgId === orgId && o.branchId === br.id && o.productId === pr.id
+        );
+        rebuilt.push({
+          // Preserve an existing document id; never orphan the old doc
+          // by minting a fresh random id on every sync.
+          id: existing?.id ?? branchOverrideId(br.id, pr.id),
+          orgId,
+          branchId: br.id,
+          productId: pr.id,
+          isAvailable: pr.isAvailable,
+          customPrice: null,
+          updatedAt: now,
+        });
       }
-      return {
-        ...prev,
-        branchOverrides: [...rebuilt, ...keptOtherOrgOverrides],
-        auditLogs: [appendAudit(prev, orgId, 'org.all_branches_synced', `${syncedPairs} items`), ...prev.auditLogs],
-      };
-    });
-    return syncedPairs;
+    }
+    await saveBranchOverrideDocs(rebuilt);
+    setDb((prev) => ({
+      ...prev,
+      branchOverrides: [...rebuilt, ...prev.branchOverrides.filter((o) => o.orgId !== orgId)],
+      auditLogs: [
+        appendAudit(prev, orgId, 'org.all_branches_synced', `${rebuilt.length} items`),
+        ...prev.auditLogs,
+      ],
+    }));
+    return rebuilt.length;
   };
 
-  const upsertBranchOverride = (
+  const upsertBranchOverride = async (
     orgId: string,
     branchId: string,
     productId: string,
     updates: { isAvailable: boolean; customPrice: number | null }
-  ) => {
+  ): Promise<BranchProductOverride> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee') {
       if (!hasPermission('inventory.manage')) {
@@ -797,35 +830,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         throw new Error('لا يمكنك تعديل فرع غير مرتبط بحسابك.');
       }
     }
-    const now = new Date().toISOString();
-    setDb((prev) => {
-      const existing = prev.branchOverrides.find(
-        (o) => o.orgId === orgId && o.branchId === branchId && o.productId === productId
-      );
-      if (existing) {
-        return {
-          ...prev,
-          branchOverrides: prev.branchOverrides.map((o) =>
-            o.id === existing.id
-              ? { ...o, isAvailable: updates.isAvailable, customPrice: updates.customPrice, updatedAt: now }
-              : o
-          ),
-        };
-      }
-      const created: BranchProductOverride = {
-        id: generateId('bpo'),
-        orgId,
-        branchId,
-        productId,
-        isAvailable: updates.isAvailable,
-        customPrice: updates.customPrice,
-        updatedAt: now,
-      };
-      return {
-        ...prev,
-        branchOverrides: [created, ...prev.branchOverrides],
-      };
-    });
+    const existing = db.branchOverrides.find(
+      (o) => o.orgId === orgId && o.branchId === branchId && o.productId === productId
+    );
+    const saved: BranchProductOverride = {
+      id: existing?.id ?? branchOverrideId(branchId, productId),
+      orgId,
+      branchId,
+      productId,
+      isAvailable: updates.isAvailable,
+      customPrice:
+        updates.customPrice === null
+          ? null
+          : Number(Math.max(0, updates.customPrice).toFixed(2)),
+      updatedAt: new Date().toISOString(),
+    };
+    await saveBranchOverrideDoc(saved);
+    setDb((prev) => ({
+      ...prev,
+      branchOverrides: prev.branchOverrides.some((o) => o.id === saved.id && o.orgId === orgId)
+        ? prev.branchOverrides.map((o) => (o.id === saved.id && o.orgId === orgId ? saved : o))
+        : [saved, ...prev.branchOverrides],
+    }));
+    return saved;
   };
 
   const saveCategory = async (
@@ -870,21 +897,31 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const saveOptionGroup = (
+  const saveOptionGroup = async (
     orgId: string,
     group: Omit<ProductOptionGroup, 'id' | 'orgId'> & { id?: string }
-  ): ProductOptionGroup => {
+  ): Promise<ProductOptionGroup> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية إدارة خيارات المنتجات.');
     }
+    const bounds = optionGroupBounds(group);
     const saved: ProductOptionGroup = {
       id: group.id || generateId('opt'),
       orgId,
       name: group.name.trim(),
-      required: group.required,
-      choices: group.choices,
+      required: bounds.minSelect > 0,
+      minSelect: bounds.minSelect,
+      maxSelect: bounds.maxSelect,
+      choices: group.choices.map((c) => ({
+        ...c,
+        label: c.label.trim(),
+        priceDelta: Number(c.priceDelta.toFixed(2)),
+      })),
     };
+    // Firestore first (serializer validates bounds/prices); only then
+    // reflect locally, so a rejected write never looks saved.
+    await saveOptionGroupDoc(saved);
     setDb((prev) => {
       const exists = prev.optionGroups.some((g) => g.id === saved.id && g.orgId === orgId);
       return {
@@ -897,11 +934,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return saved;
   };
 
-  const deleteOptionGroup = (orgId: string, groupId: string) => {
+  const deleteOptionGroup = async (orgId: string, groupId: string) => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية حذف خيارات المنتجات.');
     }
+    // Remove the reference from every linked product and write those
+    // products in the same batch as the group deletion.
+    const updatedProducts = db.products
+      .filter((p) => p.orgId === orgId && p.optionGroupIds.includes(groupId))
+      .map((p) => ({ ...p, optionGroupIds: p.optionGroupIds.filter((id) => id !== groupId) }));
+    await deleteOptionGroupDoc(orgId, groupId, updatedProducts);
     setDb((prev) => ({
       ...prev,
       optionGroups: prev.optionGroups.filter((g) => !(g.id === groupId && g.orgId === orgId)),
@@ -911,21 +954,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const saveAddonGroup = (
+  const saveAddonGroup = async (
     orgId: string,
     group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }
-  ): ProductAddonGroup => {
+  ): Promise<ProductAddonGroup> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية إدارة الإضافات.');
     }
+    const bounds = addonGroupBounds(group);
     const saved: ProductAddonGroup = {
       id: group.id || generateId('add'),
       orgId,
       name: group.name.trim(),
-      maxSelect: group.maxSelect,
-      items: group.items,
+      minSelect: bounds.minSelect,
+      maxSelect: bounds.maxSelect,
+      items: group.items.map((i) => ({
+        ...i,
+        label: i.label.trim(),
+        price: Number(Math.max(0, i.price).toFixed(2)),
+      })),
     };
+    await saveAddonGroupDoc(saved);
     setDb((prev) => {
       const exists = prev.addonGroups.some((g) => g.id === saved.id && g.orgId === orgId);
       return {
@@ -938,11 +988,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return saved;
   };
 
-  const deleteAddonGroup = (orgId: string, groupId: string) => {
+  const deleteAddonGroup = async (orgId: string, groupId: string) => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية حذف الإضافات.');
     }
+    const updatedProducts = db.products
+      .filter((p) => p.orgId === orgId && p.addonGroupIds.includes(groupId))
+      .map((p) => ({ ...p, addonGroupIds: p.addonGroupIds.filter((id) => id !== groupId) }));
+    await deleteAddonGroupDoc(orgId, groupId, updatedProducts);
     setDb((prev) => ({
       ...prev,
       addonGroups: prev.addonGroups.filter((g) => !(g.id === groupId && g.orgId === orgId)),
@@ -1004,11 +1058,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const saveOffer = (
+  // NOTE: offers themselves are persisted in Firestore; offerHistory is
+  // still local-only (cache) in this slice and must move to the
+  // offerHistory subcollection in a later stage.
+  const makeOfferHistoryEntry = (
+    entry: Omit<OfferHistoryEntry, 'id' | 'timestamp' | 'actorName'>
+  ): OfferHistoryEntry => ({
+    ...entry,
+    id: generateId('oh'),
+    actorName: session?.name ?? 'Admin',
+    timestamp: new Date().toISOString(),
+  });
+
+  const saveOffer = async (
     orgId: string,
     offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }
-  ): Offer => {
+  ): Promise<Offer> => {
     requireRole(['organization_manager'], orgId);
+    const existing = offer.id
+      ? db.offers.find((o) => o.id === offer.id && o.orgId === orgId)
+      : undefined;
     const saved: Offer = {
       id: offer.id || generateId('ofr'),
       orgId,
@@ -1016,82 +1085,77 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       description: offer.description.trim(),
       discountType: offer.discountType,
       discountValue: Number(Math.max(0, offer.discountValue).toFixed(2)),
+      discountScope: offer.discountScope === 'base_and_options' ? 'base_and_options' : 'base_only',
       scopeType: offer.scopeType,
       productIds: offer.productIds,
       branchIds: offer.branchIds,
       startDate: offer.startDate,
       endDate: offer.endDate,
       isActive: offer.isActive,
-      createdAt: new Date().toISOString(),
+      // Rules require createdAt to stay unchanged on update.
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    setDb((prev) => {
-      const exists = prev.offers.some((o) => o.id === saved.id && o.orgId === orgId);
-      const historyEntry: OfferHistoryEntry = {
-        id: generateId('oh'),
-        orgId,
-        offerId: saved.id,
-        offerTitle: saved.title,
-        action: exists ? 'updated' : 'created',
-        actorName: session?.name ?? 'Admin',
-        timestamp: new Date().toISOString(),
-        details: `${saved.discountType}: ${saved.discountValue} (${saved.startDate || '-'} → ${saved.endDate || '-'})`,
-      };
-      return {
-        ...prev,
-        offers: exists
-          ? prev.offers.map((o) => (o.id === saved.id && o.orgId === orgId ? { ...o, ...saved, createdAt: o.createdAt } : o))
-          : [saved, ...prev.offers],
-        offerHistory: [historyEntry, ...prev.offerHistory],
-      };
-    });
+    await saveOfferDoc(saved);
+    setDb((prev) => ({
+      ...prev,
+      offers: existing
+        ? prev.offers.map((o) => (o.id === saved.id && o.orgId === orgId ? saved : o))
+        : [saved, ...prev.offers],
+      offerHistory: [
+        makeOfferHistoryEntry({
+          orgId,
+          offerId: saved.id,
+          offerTitle: saved.title,
+          action: existing ? 'updated' : 'created',
+          details: `${saved.discountType}: ${saved.discountValue} (${saved.discountScope}) (${saved.startDate || '-'} → ${saved.endDate || '-'})`,
+        }),
+        ...prev.offerHistory,
+      ],
+    }));
     return saved;
   };
 
-  const toggleOfferActive = (orgId: string, offerId: string) => {
+  const toggleOfferActive = async (orgId: string, offerId: string) => {
     requireRole(['organization_manager'], orgId);
-    setDb((prev) => {
-      const target = prev.offers.find((o) => o.id === offerId && o.orgId === orgId);
-      if (!target) return prev;
-      const nextActive = !target.isActive;
-      const historyEntry: OfferHistoryEntry = {
-        id: generateId('oh'),
-        orgId,
-        offerId: target.id,
-        offerTitle: target.title,
-        action: nextActive ? 'activated' : 'deactivated',
-        actorName: session?.name ?? 'Admin',
-        timestamp: new Date().toISOString(),
-        details: nextActive ? 'تم تفعيل العرض' : 'تم تعطيل العرض',
-      };
-      return {
-        ...prev,
-        offers: prev.offers.map((o) => (o.id === offerId && o.orgId === orgId ? { ...o, isActive: nextActive } : o)),
-        offerHistory: [historyEntry, ...prev.offerHistory],
-      };
-    });
+    const target = db.offers.find((o) => o.id === offerId && o.orgId === orgId);
+    if (!target) throw new Error('العرض غير موجود.');
+    const updated: Offer = { ...target, isActive: !target.isActive };
+    await saveOfferDoc(updated);
+    setDb((prev) => ({
+      ...prev,
+      offers: prev.offers.map((o) => (o.id === offerId && o.orgId === orgId ? updated : o)),
+      offerHistory: [
+        makeOfferHistoryEntry({
+          orgId,
+          offerId: target.id,
+          offerTitle: target.title,
+          action: updated.isActive ? 'activated' : 'deactivated',
+          details: updated.isActive ? 'تم تفعيل العرض' : 'تم تعطيل العرض',
+        }),
+        ...prev.offerHistory,
+      ],
+    }));
   };
 
-  const deleteOffer = (orgId: string, offerId: string) => {
+  const deleteOffer = async (orgId: string, offerId: string) => {
     requireRole(['organization_manager'], orgId);
-    setDb((prev) => {
-      const target = prev.offers.find((o) => o.id === offerId && o.orgId === orgId);
-      if (!target) return prev;
-      const historyEntry: OfferHistoryEntry = {
-        id: generateId('oh'),
-        orgId,
-        offerId: target.id,
-        offerTitle: target.title,
-        action: 'deleted',
-        actorName: session?.name ?? 'Admin',
-        timestamp: new Date().toISOString(),
-        details: 'تم حذف العرض',
-      };
-      return {
-        ...prev,
-        offers: prev.offers.filter((o) => !(o.id === offerId && o.orgId === orgId)),
-        offerHistory: [historyEntry, ...prev.offerHistory],
-      };
-    });
+    const target = db.offers.find((o) => o.id === offerId && o.orgId === orgId);
+    if (!target) throw new Error('العرض غير موجود.');
+    await deleteOfferDoc(orgId, offerId);
+    setDb((prev) => ({
+      ...prev,
+      offers: prev.offers.filter((o) => !(o.id === offerId && o.orgId === orgId)),
+      offerHistory: [
+        makeOfferHistoryEntry({
+          orgId,
+          offerId: target.id,
+          offerTitle: target.title,
+          action: 'deleted',
+          details: 'تم حذف العرض',
+        }),
+        ...prev.offerHistory,
+      ],
+    }));
   };
 
   const saveBanner = (
