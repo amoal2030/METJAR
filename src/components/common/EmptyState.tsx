@@ -17,19 +17,19 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
 }) => {
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 px-6 py-12 text-center">
-      <div className="mx-auto w-12 h-12 rounded-xl bg-[#F4F7FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[#1764FF] mb-4">
+    <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white/70 dark:bg-stone-900/60 px-6 py-12 text-center">
+      <div className="mx-auto w-12 h-12 rounded-xl bg-[#FAF7F0] dark:bg-stone-800 border border-stone-200 dark:border-stone-700 flex items-center justify-center text-[#8A6508] dark:text-[#C9A227] mb-4">
         <Icon className="w-6 h-6" />
       </div>
-      <h3 className="text-base font-semibold text-[#10243A] dark:text-white">{title}</h3>
-      <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+      <h3 className="text-base font-semibold text-[#171512] dark:text-white">{title}</h3>
+      <p className="mt-1.5 text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto leading-relaxed">
         {description}
       </p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-sm font-medium transition-colors whitespace-nowrap"
+          className="mt-5 inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-medium transition-colors whitespace-nowrap"
         >
           {actionLabel}
         </button>

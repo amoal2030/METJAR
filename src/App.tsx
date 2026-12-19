@@ -6,11 +6,11 @@ import { LandingAndAuthPage } from './pages/LandingAndAuthPage';
 import { PlatformAdminDashboard } from './pages/platform/PlatformAdminDashboard';
 import { OrgDashboard } from './pages/org/OrgDashboard';
 import { CustomerStorefront } from './pages/storefront/CustomerStorefront';
-
-function extractStoreSlugFromPath(pathname: string): string | null {
-  const match = pathname.match(/^\/store\/([^/]+)\/?$/);
-  return match ? decodeURIComponent(match[1]) : null;
-}
+import {
+  appHomePath,
+  extractStoreSlugFromPath,
+  storefrontPath,
+} from './utils/storefrontRouting';
 
 const AppRouter: React.FC = () => {
   const { session, authReady } = usePlatform();
@@ -27,21 +27,22 @@ const AppRouter: React.FC = () => {
   }, []);
 
   const openStorefront = (slug: string) => {
-    const nextUrl = `/store/${encodeURIComponent(slug)}`;
-    window.history.pushState({}, '', nextUrl);
+    // Keep the deployed base (/METJAR/ on GitHub Pages) so the URL in the
+    // address bar is shareable and survives reload.
+    window.history.pushState({}, '', storefrontPath(slug));
     setActiveStoreSlug(slug);
   };
 
   const exitStorefront = () => {
-    window.history.pushState({}, '', '/');
+    window.history.pushState({}, '', appHomePath());
     setActiveStoreSlug(null);
   };
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F4F7FC] dark:bg-slate-950 flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="w-8 h-8 rounded-full border-3 border-[#1764FF] border-t-transparent animate-spin" />
-        <p className="text-xs font-semibold text-slate-500">جاري التحقق من جلسة المصادقة...</p>
+      <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <div className="w-8 h-8 rounded-full border-3 border-[#C9A227] border-t-transparent animate-spin" />
+        <p className="text-xs font-semibold text-stone-500">جاري التحقق من جلسة المصادقة...</p>
       </div>
     );
   }

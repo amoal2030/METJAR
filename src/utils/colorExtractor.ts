@@ -116,20 +116,20 @@ export async function extractPalettesFromLogo(imageDataUrl: string): Promise<Sto
           primary: rgbToHex(primaryDark),
           secondary: rgbToHex(accentBright),
           accent: rgbToHex(c3),
-          surface: '#F4F7FC',
+          surface: '#FAF7F0',
           acceptedFromLogo: false,
         };
 
         const proposal2: StoreThemePalette = {
           primary: rgbToHex(c1),
           secondary: rgbToHex(c2),
-          accent: '#08C99B',
-          surface: '#F8FAFC',
+          accent: '#C9A227',
+          surface: '#FAF7F0',
           acceptedFromLogo: false,
         };
 
         const proposal3: StoreThemePalette = {
-          primary: '#10243A',
+          primary: '#171512',
           secondary: rgbToHex(accentBright),
           accent: rgbToHex(lighten(accentBright, 0.2)),
           surface: '#FFFFFF',
@@ -149,24 +149,25 @@ export async function extractPalettesFromLogo(imageDataUrl: string): Promise<Sto
 function getFallbackPalettes(): StoreThemePalette[] {
   return [
     {
-      primary: '#10243A',
-      secondary: '#1764FF',
-      accent: '#08C99B',
-      surface: '#F4F7FC',
+      // METJAR identity: black / white / gold
+      primary: '#171512',
+      secondary: '#8A6508',
+      accent: '#C9A227',
+      surface: '#FAF7F0',
       acceptedFromLogo: false,
     },
     {
-      primary: '#1764FF',
-      secondary: '#10243A',
-      accent: '#08C99B',
-      surface: '#F8FAFC',
-      acceptedFromLogo: false,
-    },
-    {
-      primary: '#0F172A',
-      secondary: '#08C99B',
-      accent: '#1764FF',
+      primary: '#8A6508',
+      secondary: '#171512',
+      accent: '#C9A227',
       surface: '#FFFFFF',
+      acceptedFromLogo: false,
+    },
+    {
+      primary: '#24211C',
+      secondary: '#8A6508',
+      accent: '#C9A227',
+      surface: '#FAF7F0',
       acceptedFromLogo: false,
     },
   ];

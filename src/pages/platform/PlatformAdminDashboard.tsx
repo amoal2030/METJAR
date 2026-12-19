@@ -24,6 +24,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
 import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
 import { formatDateTime, t } from '../../utils/i18n';
+import { storefrontPath } from '../../utils/storefrontRouting';
 
 interface PlatformAdminDashboardProps {
   onOpenStorefront: (slug: string) => void;
@@ -146,7 +147,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
         <button
           type="button"
           onClick={() => setCreateModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t(language, 'إنشاء متجر', 'Create Store')}</span>
@@ -161,21 +162,21 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               value={db.organizations.length}
               sublabel={`${activeOrgsCount} ${t(language, 'نشطة', 'active')} · ${suspendedOrgsCount} ${t(language, 'موقوفة', 'suspended')}`}
               icon={Building2}
-              tone="navy"
+              tone="ink"
             />
             <StatCard
               label={t(language, 'عدد المتاجر', 'Storefronts')}
               value={db.stores.length}
               sublabel={t(language, 'لكل مؤسسة متجر مستقل', 'Independent storefront per org')}
               icon={Store}
-              tone="blue"
+              tone="gold"
             />
             <StatCard
               label={t(language, 'عدد الفروع', 'Total Branches')}
               value={db.branches.length}
               sublabel={t(language, 'عبر جميع المؤسسات', 'Across all organizations')}
               icon={GitBranch}
-              tone="turquoise"
+              tone="charcoal"
             />
             <StatCard
               label={t(language, 'عدد الطلبات', 'Total Orders')}
@@ -187,15 +188,15 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+            <div className="lg:col-span-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
               <div className="flex items-center justify-between gap-4 mb-4">
-                <h2 className="text-base font-bold text-[#10243A] dark:text-white">
+                <h2 className="text-base font-bold text-[#171512] dark:text-white">
                   {t(language, 'حالة المؤسسات والمتاجر', 'Organizations & Stores Status')}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(true)}
-                  className="text-xs font-semibold text-[#1764FF] hover:underline whitespace-nowrap"
+                  className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline whitespace-nowrap"
                 >
                   {t(language, '+ إنشاء متجر جديد', '+ Create New Store')}
                 </button>
@@ -217,7 +218,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                      <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400">
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المؤسسة / المتجر', 'Org / Store')}</th>
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'الفروع', 'Branches')}</th>
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المنتجات', 'Products')}</th>
@@ -225,16 +226,16 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         <th className="py-2.5 px-3 text-end font-semibold">{t(language, 'إجراء', 'Action')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                       {db.organizations.map((org) => {
                         const store = db.stores.find((s) => s.orgId === org.id);
                         const branchCount = db.branches.filter((b) => b.orgId === org.id).length;
                         const productCount = db.products.filter((p) => p.orgId === org.id).length;
                         return (
-                          <tr key={org.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <tr key={org.id} className="hover:bg-stone-50 dark:hover:bg-stone-800/40">
                             <td className="py-3 px-3">
-                              <div className="font-semibold text-[#10243A] dark:text-white">{org.name}</div>
-                              <div className="text-xs text-slate-500 font-mono-num">/store/{store?.slug}</div>
+                              <div className="font-semibold text-[#171512] dark:text-white">{org.name}</div>
+                              <div className="text-xs text-stone-500 font-mono-num">{store ? storefrontPath(store.slug) : '—'}</div>
                             </td>
                             <td className="py-3 px-3 tabular-nums">{branchCount}</td>
                             <td className="py-3 px-3 tabular-nums">{productCount}</td>
@@ -255,15 +256,15 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onOpenStorefront(store.slug)}
-                                    className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#1764FF] text-slate-700 dark:text-slate-200"
+                                    className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-medium hover:border-[#C9A227] text-stone-700 dark:text-stone-200"
                                   >
                                     {t(language, 'المتجر', 'Store')}
                                   </button>
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => toggleOrganizationStatus(org.id)}
-                                  className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-amber-500 text-slate-700 dark:text-slate-200"
+                                  onClick={() => { void toggleOrganizationStatus(org.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                                  className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-medium hover:border-amber-500 text-stone-700 dark:text-stone-200"
                                 >
                                   {org.status === 'active' ? t(language, 'تعطيل', 'Suspend') : t(language, 'تفعيل', 'Activate')}
                                 </button>
@@ -278,24 +279,24 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-              <h2 className="text-base font-bold text-[#10243A] dark:text-white">
+            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
+              <h2 className="text-base font-bold text-[#171512] dark:text-white">
                 {t(language, 'سجل تدقيق المنصة', 'Platform Audit Log')}
               </h2>
               {db.auditLogs.length === 0 ? (
-                <p className="text-xs text-slate-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit entries yet.')}</p>
+                <p className="text-xs text-stone-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit entries yet.')}</p>
               ) : (
                 <div className="space-y-3 max-h-[340px] overflow-y-auto">
                   {db.auditLogs.slice(0, 15).map((log) => (
                     <div
                       key={log.id}
-                      className="pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0 text-xs"
+                      className="pb-3 border-b border-stone-100 dark:border-stone-800 last:border-0 text-xs"
                     >
-                      <div className="font-semibold text-[#10243A] dark:text-slate-200">{log.action}</div>
-                      <div className="mt-0.5 text-slate-500 dark:text-slate-400">
+                      <div className="font-semibold text-[#171512] dark:text-stone-200">{log.action}</div>
+                      <div className="mt-0.5 text-stone-500 dark:text-stone-400">
                         {log.actorName} · {log.target}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                      <div className="mt-0.5 text-[11px] text-stone-400 tabular-nums">
                         {formatDateTime(log.timestamp, language)}
                       </div>
                     </div>
@@ -310,13 +311,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       {activeSection === 'organizations' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+            <h2 className="text-lg font-bold text-[#171512] dark:text-white">
               {t(language, 'إدارة المؤسسات والمتاجر', 'Organizations & Storefronts')}
             </h2>
             <button
               type="button"
               onClick={() => setCreateModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>{t(language, 'إنشاء متجر', 'Create Store')}</span>
@@ -352,13 +353,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 return (
                   <div
                     key={org.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+                    className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-base font-bold text-[#10243A] dark:text-white">{org.name}</h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          {org.businessType} · <span className="font-mono-num">/store/{store?.slug}</span>
+                        <h3 className="text-base font-bold text-[#171512] dark:text-white">{org.name}</h3>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          {org.businessType} · <span className="font-mono-num">{store ? storefrontPath(store.slug) : '—'}</span>
                         </p>
                       </div>
                       <span
@@ -372,22 +373,22 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3 py-3 border-y border-slate-100 dark:border-slate-800 text-center">
+                    <div className="grid grid-cols-3 gap-3 py-3 border-y border-stone-100 dark:border-stone-800 text-center">
                       <div>
-                        <div className="text-xs text-slate-500">{t(language, 'الفروع', 'Branches')}</div>
+                        <div className="text-xs text-stone-500">{t(language, 'الفروع', 'Branches')}</div>
                         <div className="text-base font-bold tabular-nums">{branchesCount}</div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">{t(language, 'المنتجات', 'Products')}</div>
+                        <div className="text-xs text-stone-500">{t(language, 'المنتجات', 'Products')}</div>
                         <div className="text-base font-bold tabular-nums">{productsCount}</div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">{t(language, 'الطلبات', 'Orders')}</div>
+                        <div className="text-xs text-stone-500">{t(language, 'الطلبات', 'Orders')}</div>
                         <div className="text-base font-bold tabular-nums">{ordersCount}</div>
                       </div>
                     </div>
 
-                    <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
+                    <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
                       <div>
                         {t(language, 'مدير المؤسسة:', 'Manager:')}{' '}
                         <span className="font-semibold">
@@ -405,7 +406,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenStorefront(store.slug)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>{t(language, 'زيارة المتجر', 'Open Storefront')}</span>
@@ -413,8 +414,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => toggleOrganizationStatus(org.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                        onClick={() => { void toggleOrganizationStatus(org.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
                       >
                         <Power className="w-3.5 h-3.5" />
                         <span>
@@ -434,8 +435,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
 
       {activeSection === 'managers' && (
         <div className="space-y-6">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-            <h2 className="text-lg font-bold text-[#10243A] dark:text-white mb-4">
+          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
+            <h2 className="text-lg font-bold text-[#171512] dark:text-white mb-4">
               {t(language, 'دعوات مديري المؤسسات المرسلة', 'Organization Manager Invitations')}
             </h2>
             {managerInvitations.length === 0 ? (
@@ -454,7 +455,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                    <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
                       <th className="py-2.5 px-3 text-start">{t(language, 'المدير المدعو', 'Invited Manager')}</th>
                       <th className="py-2.5 px-3 text-start">{t(language, 'البريد الإلكتروني', 'Email')}</th>
                       <th className="py-2.5 px-3 text-start">{t(language, 'المؤسسة', 'Organization')}</th>
@@ -462,7 +463,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                       <th className="py-2.5 px-3 text-end">{t(language, 'إجراء', 'Action')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                     {managerInvitations.map((inv) => (
                       <tr key={inv.id}>
                         <td className="py-3 px-3 font-semibold">{inv.invitedName}</td>
@@ -510,14 +511,14 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           </div>
 
           {orgManagers.length > 0 && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-              <h2 className="text-lg font-bold text-[#10243A] dark:text-white mb-4">
+            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
+              <h2 className="text-lg font-bold text-[#171512] dark:text-white mb-4">
                 {t(language, 'مديرو المؤسسات المفعلون', 'Active Organization Managers')}
               </h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                    <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
                       <th className="py-2.5 px-3 text-start">{t(language, 'المدير', 'Manager')}</th>
                       <th className="py-2.5 px-3 text-start">{t(language, 'البريد الإلكتروني', 'Email')}</th>
                       <th className="py-2.5 px-3 text-start">{t(language, 'المؤسسة', 'Organization')}</th>
@@ -525,7 +526,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                       <th className="py-2.5 px-3 text-end">{t(language, 'الإجراءات', 'Actions')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                     {orgManagers.map((acc) => {
                       const org = db.organizations.find((o) => o.id === acc.orgId);
                       return (
@@ -542,7 +543,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => toggleAccountActive(acc.id)}
-                              className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs hover:border-amber-500"
+                              className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs hover:border-amber-500"
                             >
                               {acc.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
                             </button>
@@ -559,18 +560,18 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       )}
 
       {activeSection === 'billing' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-          <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#171512] dark:text-white">
             {t(language, 'الاشتراكات والفوترة المستقبلية', 'Subscriptions & Billing Roadmap')}
           </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
+          <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed max-w-2xl">
             {t(
               language,
               'هذا القسم مهيأ لمتابعة خطط اشتراك المؤسسات وفواتير المنصة مستقبلاً. ملاحظة معمارية: مدفوعات العملاء تمر مباشرة عبر حساب Moyasar الخاص بكل مؤسسة وليس عبر حساب المنصة.',
               'Prepared for future platform SaaS subscriptions. Customer order payments go directly to each organization’s own Moyasar merchant account.'
             )}
           </p>
-          <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-600 dark:text-slate-300">
+          <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 p-4 text-xs text-stone-600 dark:text-stone-300">
             {t(
               language,
               `إجمالي المؤسسات المسجلة حالياً: ${db.organizations.length} مؤسسة (تعمل على وضع الإطلاق المبكر بدون بوابات فوترة مفعلة).`,
@@ -584,9 +585,9 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form
             onSubmit={handleSaveSettings}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
+            className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4"
           >
-            <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+            <h2 className="text-lg font-bold text-[#171512] dark:text-white">
               {t(language, 'الإعدادات العامة للمنصة', 'General Platform Settings')}
             </h2>
 
@@ -598,7 +599,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 type="text"
                 value={settingsDraft.platformName}
                 onChange={(e) => setSettingsDraft({ ...settingsDraft, platformName: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
               />
             </div>
 
@@ -610,7 +611,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 type="email"
                 value={settingsDraft.supportEmail}
                 onChange={(e) => setSettingsDraft({ ...settingsDraft, supportEmail: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
               />
             </div>
 
@@ -621,7 +622,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               <select
                 value={settingsDraft.defaultCurrency}
                 onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCurrency: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
               >
                 <option value="SAR">SAR - ريال سعودي</option>
                 <option value="AED">AED - درهم إماراتي</option>
@@ -637,54 +638,54 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, allowPublicStoreDirectory: e.target.checked })
                 }
-                className="rounded border-slate-300"
+                className="rounded border-stone-300"
               />
               <span>{t(language, 'إظهار دليل المتاجر النشطة في الصفحة الرئيسية', 'Show active stores directory on landing page')}</span>
             </label>
 
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-sm font-semibold transition-colors"
+              className="px-5 py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold transition-colors"
             >
               {t(language, 'حفظ الإعدادات', 'Save Settings')}
             </button>
           </form>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="w-5 h-5 text-[#1764FF]" />
-              <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+              <ShieldAlert className="w-5 h-5 text-[#8A6508] dark:text-[#C9A227]" />
+              <h2 className="text-lg font-bold text-[#171512] dark:text-white">
                 {t(language, 'حالة Firebase والبيئة', 'Firebase & Environment Status')}
               </h2>
             </div>
 
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 p-4 space-y-2 text-xs">
+            <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 p-4 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-500">Firebase Project ID</span>
+                <span className="text-stone-500">Firebase Project ID</span>
                 <span className="font-mono-num font-bold">{fbStatus.projectId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Registered Web App</span>
+                <span className="text-stone-500">Registered Web App</span>
                 <span className="font-mono-num font-bold">{fbStatus.webAppName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Runtime Mode</span>
-                <span className="font-semibold text-[#1764FF]">
+                <span className="text-stone-500">Runtime Mode</span>
+                <span className="font-semibold text-[#8A6508] dark:text-[#C9A227]">
                   {fbStatus.isConfigured ? 'Firebase Config Present' : 'Phase 1 Local Storage (Pending Approval)'}
                 </span>
               </div>
             </div>
 
             {!fbStatus.isConfigured && (
-              <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
-                <p className="font-semibold text-[#10243A] dark:text-slate-200">
+              <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
+                <p className="font-semibold text-[#171512] dark:text-stone-200">
                   {t(language, 'المتغيرات المطلوبة في المرحلة الثانية:', 'Required Env Vars for Phase 2:')}
                 </p>
                 <p className="font-mono-num break-all">{fbStatus.missingVars.join(', ')}</p>
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="pt-4 border-t border-stone-200 dark:border-stone-800">
               <button
                 type="button"
                 onClick={() => {
@@ -723,7 +724,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder={t(language, 'شركة المذاق الحديث', 'Modern Taste Co.')}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -736,7 +737,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 value={storeName}
                 onChange={(e) => setStoreName(e.target.value)}
                 placeholder={t(language, 'متجر المذاق', 'Almathaq Store')}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -751,7 +752,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 value={storeSlug}
                 onChange={(e) => setStoreSlug(e.target.value)}
                 placeholder="modern-taste"
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
               />
             </div>
             <div>
@@ -759,7 +760,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               <select
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               >
                 <option value="SAR">SAR</option>
                 <option value="AED">AED</option>
@@ -777,12 +778,12 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               type="text"
               value={businessType}
               onChange={(e) => setBusinessType(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
-            <h3 className="text-xs font-bold text-[#1764FF]">
+          <div className="pt-3 border-t border-stone-200 dark:border-stone-800 space-y-3">
+            <h3 className="text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
               {t(language, 'دعوة مدير المؤسسة عبر Firebase Auth', 'Organization Manager Invitation')}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -795,7 +796,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                   required
                   value={managerName}
                   onChange={(e) => setManagerName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                 />
               </div>
               <div>
@@ -807,11 +808,11 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                   required
                   value={managerEmail}
                   onChange={(e) => setManagerEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-stone-500">
               {t(
                 language,
                 'يتم إنشاء دعوة موثقة لمدير المؤسسة بحيث يضبط كلمة مروره بنفسه أو يسجل الدخول بـ Google بالبريد المؤكد نفسه.',
@@ -824,14 +825,14 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
             <button
               type="button"
               onClick={() => setCreateModalOpen(false)}
-              className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium"
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm font-medium"
             >
               {t(language, 'إلغاء', 'Cancel')}
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] disabled:opacity-50 text-white text-sm font-semibold"
+              className="px-5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold"
             >
               {t(language, 'إنشاء المتجر وإرسال الدعوة', 'Create Store & Issue Invite')}
             </button>

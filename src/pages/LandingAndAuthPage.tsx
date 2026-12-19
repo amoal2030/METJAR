@@ -28,6 +28,7 @@ import { BrandMark } from '../components/common/BrandMark';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { AuthPortalRole, RoleInvitation } from '../types/metjar';
 import { t } from '../utils/i18n';
+import { storefrontPath } from '../utils/storefrontRouting';
 
 interface LandingAndAuthPageProps {
   onOpenStorefront: (slug: string) => void;
@@ -257,26 +258,26 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F7FC] dark:bg-slate-950 text-[#10243A] dark:text-slate-100">
+    <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 text-[#171512] dark:text-stone-100">
       {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-stone-900/95 backdrop-blur border-b border-stone-200 dark:border-stone-800">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-8">
           <a
             href="#top"
-            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#10243A] dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#171512] dark:text-white whitespace-nowrap shrink-0"
           >
             <BrandMark size={30} />
             <span>{t(language, 'مِتجار | METJAR', 'METJAR')}</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a href="#capabilities" className="hover:text-[#1764FF] transition-colors whitespace-nowrap shrink-0">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-600 dark:text-stone-300">
+            <a href="#capabilities" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'القدرات', 'Capabilities')}
             </a>
-            <a href="#stores" className="hover:text-[#1764FF] transition-colors whitespace-nowrap shrink-0">
+            <a href="#stores" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'المتاجر', 'Storefronts')}
             </a>
-            <a href="#architecture" className="hover:text-[#1764FF] transition-colors whitespace-nowrap shrink-0">
+            <a href="#architecture" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'الأمان وFirebase', 'Security & Firebase')}
             </a>
           </nav>
@@ -284,7 +285,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           <div className="shrink-0">
             <a
               href="#auth-panel"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <span>{session ? t(language, 'حسابي', 'My Account') : t(language, 'تسجيل الدخول', 'Sign In')}</span>
             </a>
@@ -298,7 +299,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           <button
             type="button"
             onClick={toggleLanguage}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#1764FF] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-[#C9A227] transition-colors"
           >
             <Languages className="w-4 h-4" />
             <span>{language === 'ar' ? 'English (LTR)' : 'العربية (RTL)'}</span>
@@ -306,7 +307,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           <button
             type="button"
             onClick={toggleTheme}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#1764FF] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs font-medium text-stone-700 dark:text-stone-200 hover:border-[#C9A227] transition-colors"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             <span>{theme === 'dark' ? t(language, 'الوضع الفاتح', 'Light Mode') : t(language, 'الوضع الداكن', 'Dark Mode')}</span>
@@ -315,9 +316,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Editorial Hero Column */}
-          <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl bg-[#10243A] text-white p-7 sm:p-10 border border-[#10243A]">
+          <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl bg-[#171512] text-white p-7 sm:p-10 border border-[#171512]">
             <div>
-              <p className="text-xs font-semibold text-[#08C99B] tracking-wide">
+              <p className="text-xs font-semibold text-[#C9A227] tracking-wide">
                 {t(language, 'بنية تجارية متعددة المؤسسات والفروع · Firebase RBAC', 'Multi-Tenant Commerce Architecture · Firebase RBAC')}
               </p>
               <h1 className="mt-3 text-3xl sm:text-4xl lg:text-[40px] font-bold leading-tight text-balance">
@@ -327,7 +328,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   'METJAR platform for multi-organization storefronts, branches, and server-verified roles.'
                 )}
               </h1>
-              <p className="mt-4 text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
+              <p className="mt-4 text-sm sm:text-base text-stone-300 max-w-2xl leading-relaxed">
                 {t(
                   language,
                   'مصادقة Firebase Auth منفصلة لكل فئة: دخول سريع للعملاء عبر Google عند إتمام الطلب، ودخول موثق بالبريد أو Google للموظفين ومديري المؤسسات ومدير المنصة مع عزل كامل لكل مؤسسة.',
@@ -338,19 +339,19 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
             <div className="mt-8 pt-6 border-t border-white/12 grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <p className="text-xs text-slate-400">{t(language, 'المؤسسات', 'Organizations')}</p>
+                <p className="text-xs text-stone-400">{t(language, 'المؤسسات', 'Organizations')}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{db.organizations.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400">{t(language, 'المتاجر', 'Storefronts')}</p>
+                <p className="text-xs text-stone-400">{t(language, 'المتاجر', 'Storefronts')}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{db.stores.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400">{t(language, 'الفروع', 'Branches')}</p>
+                <p className="text-xs text-stone-400">{t(language, 'الفروع', 'Branches')}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{db.branches.length}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400">{t(language, 'الطلبات', 'Orders')}</p>
+                <p className="text-xs text-stone-400">{t(language, 'الطلبات', 'Orders')}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums">{db.orders.length}</p>
               </div>
             </div>
@@ -359,7 +360,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           {/* Auth Panel Column */}
           <div
             id="auth-panel"
-            className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col justify-between space-y-5"
+            className="lg:col-span-6 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 flex flex-col justify-between space-y-5"
           >
             {authError && (
               <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
@@ -377,30 +378,30 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
             {session ? (
               <div className="space-y-5">
-                <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-3 pb-4 border-b border-stone-200 dark:border-stone-800">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-[#08C99B]/15 text-[#08C99B] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#C9A227]/15 text-[#C9A227] flex items-center justify-center shrink-0">
                       <UserCheck className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#1764FF]">
+                      <div className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">
                         {t(language, 'جلسة عميل موثقة عبر Google', 'Authenticated Customer Session')}
                       </div>
                       <h2 className="text-base font-bold truncate">{session.name}</h2>
-                      <p className="text-xs text-slate-500 font-mono-num truncate">{session.email}</p>
+                      <p className="text-xs text-stone-500 font-mono-num truncate">{session.email}</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-rose-400 hover:text-rose-600 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:border-rose-400 hover:text-rose-600 transition-colors"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>{t(language, 'خروج', 'Sign Out')}</span>
                   </button>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   {t(
                     language,
                     'يمكنك الآن تصفح المتاجر أدناه وإتمام الطلبات ومتابعتها وعرض سجل طلباتك. حسابات العملاء تبقى بصلاحية عميل فقط ولا تتحول تلقائياً إلى موظف أو مدير.',
@@ -409,8 +410,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 </p>
 
                 {pendingInvitations.length > 0 && (
-                  <div className="rounded-xl border border-[#1764FF]/30 bg-[#1764FF]/5 p-4 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#1764FF]">
+                  <div className="rounded-xl border border-[#C9A227]/30 bg-[#C9A227]/5 p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
                       <Users className="w-4 h-4" />
                       <span>
                         {t(
@@ -423,13 +424,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                     {pendingInvitations.map((inv) => (
                       <div
                         key={inv.id}
-                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-3"
+                        className="rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-3 flex flex-wrap items-center justify-between gap-3"
                       >
                         <div className="text-xs">
-                          <div className="font-bold text-[#10243A] dark:text-white">
+                          <div className="font-bold text-[#171512] dark:text-white">
                             {inv.organizationName}
                           </div>
-                          <div className="text-slate-500 mt-0.5">
+                          <div className="text-stone-500 mt-0.5">
                             {inv.targetRole === 'organization_manager'
                               ? t(language, 'الدور: مدير مؤسسة', 'Role: Organization Manager')
                               : t(language, 'الدور: موظف فرع', 'Role: Employee')}
@@ -439,7 +440,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           type="button"
                           disabled={busy}
                           onClick={() => void handleAcceptInvite(inv)}
-                          className="px-3.5 py-2 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] text-white text-xs font-semibold transition-colors"
+                          className="px-3.5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold transition-colors"
                         >
                           {t(language, 'قبول الدعوة وتفعيل الدور', 'Accept & Activate Role')}
                         </button>
@@ -451,7 +452,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 {activeStores.length > 0 && (
                   <a
                     href="#stores"
-                    className="w-full py-2.5 px-4 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                    className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
                   >
                     <Store className="w-4 h-4" />
                     <span>{t(language, 'الانتقال إلى المتاجر النشطة', 'Browse Active Storefronts')}</span>
@@ -461,7 +462,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             ) : (
               <div className="space-y-5">
                 {/* 4 Role Portal Tabs */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#F4F7FC] dark:bg-slate-800">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#FAF7F0] dark:bg-stone-800">
                   {portalTabs.map((tab) => (
                     <button
                       key={tab.role}
@@ -469,8 +470,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       onClick={() => handlePortalSwitch(tab.role)}
                       className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                         portalRole === tab.role
-                          ? 'bg-white dark:bg-slate-900 text-[#10243A] dark:text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-[#10243A]'
+                          ? 'bg-white dark:bg-stone-900 text-[#171512] dark:text-white shadow-sm'
+                          : 'text-stone-600 dark:text-stone-300 hover:text-[#171512]'
                       }`}
                     >
                       {language === 'ar' ? tab.labelAr : tab.labelEn}
@@ -500,20 +501,20 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       value={linkConfirmPassword}
                       onChange={(e) => setLinkConfirmPassword(e.target.value)}
                       placeholder={t(language, 'أدخل كلمة المرور الحالية للحساب', 'Enter existing account password')}
-                      className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setPendingLink(null)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs"
+                        className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs"
                       >
                         {t(language, 'إلغاء', 'Cancel')}
                       </button>
                       <button
                         type="submit"
                         disabled={busy}
-                        className="px-4 py-1.5 rounded-lg bg-[#1764FF] text-white text-xs font-semibold"
+                        className="px-4 py-1.5 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold"
                       >
                         {t(language, 'تحقق واربط Google', 'Verify & Link')}
                       </button>
@@ -525,10 +526,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 {portalRole === 'customer' && (
                   <div className="space-y-4">
                     <div>
-                      <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+                      <h2 className="text-lg font-bold text-[#171512] dark:text-white">
                         {t(language, 'بوابة العملاء (Google فقط)', 'Customer Sign In (Google Only)')}
                       </h2>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      <p className="mt-1 text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
                         {t(
                           language,
                           'يمكن للعملاء تصفح جميع المتاجر والمنيو دون تسجيل دخول، وعند محاولة إتمام الطلب يُطلب تسجيل الدخول بحساب Google فقط لحفظ الطلبات ومتابعتها.',
@@ -541,13 +542,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       type="button"
                       disabled={busy || !firebaseReady}
                       onClick={() => void handleCustomerGoogleSignIn()}
-                      className="w-full py-3 px-4 rounded-xl bg-[#1764FF] hover:bg-[#1251D3] disabled:opacity-50 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 px-4 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold transition-colors flex items-center justify-center gap-2"
                     >
                       <ShieldCheck className="w-4 h-4" />
                       <span>{t(language, 'المتابعة باستخدام حساب Google', 'Continue with Google')}</span>
                     </button>
 
-                    <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 text-xs text-slate-600 dark:text-slate-400">
+                    <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 border border-stone-200 dark:border-stone-800 p-3 text-xs text-stone-600 dark:text-stone-400">
                       {t(
                         language,
                         'ملاحظة أمان: تسجيل دخول العملاء مقتصر على Google فقط ولا يمنح أي صلاحيات إدارية أو مؤسسية.',
@@ -562,12 +563,12 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+                        <h2 className="text-lg font-bold text-[#171512] dark:text-white">
                           {portalRole === 'employee'
                             ? t(language, 'بوابة الموظفين', 'Employee Portal')
                             : t(language, 'بوابة مديري المؤسسات', 'Organization Manager Portal')}
                         </h2>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
                           {portalRole === 'employee'
                             ? t(
                                 language,
@@ -586,7 +587,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         onClick={() =>
                           setStaffSubMode(staffSubMode === 'login' ? 'activate_invite' : 'login')
                         }
-                        className="text-xs font-semibold text-[#1764FF] hover:underline"
+                        className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
                       >
                         {staffSubMode === 'login'
                           ? t(language, 'تفعيل دعوة جديدة بالبريد', 'Activate Invitation')
@@ -607,7 +608,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                               value={loginEmail}
                               onChange={(e) => setLoginEmail(e.target.value)}
                               placeholder="name@company.com"
-                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
                             />
                           </div>
                           <div>
@@ -620,13 +621,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                               value={loginPassword}
                               onChange={(e) => setLoginPassword(e.target.value)}
                               placeholder="••••••••"
-                              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
                             />
                           </div>
                           <button
                             type="submit"
                             disabled={busy || !firebaseReady}
-                            className="w-full py-2.5 px-4 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                            className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                           >
                             <Lock className="w-4 h-4" />
                             <span>{t(language, 'تسجيل الدخول بالبريد', 'Sign In with Email')}</span>
@@ -634,8 +635,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         </form>
 
                         <div className="relative py-1">
-                          <div className="border-t border-slate-200 dark:border-slate-800" />
-                          <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-slate-900 px-2 text-[11px] text-slate-400">
+                          <div className="border-t border-stone-200 dark:border-stone-800" />
+                          <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-stone-900 px-2 text-[11px] text-stone-400">
                             {t(language, 'أو', 'OR')}
                           </span>
                         </div>
@@ -644,15 +645,15 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           type="button"
                           disabled={busy || !firebaseReady}
                           onClick={() => void handlePortalGoogleLogin()}
-                          className="w-full py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-[#1764FF] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                          className="w-full py-2.5 px-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 hover:border-[#C9A227] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                         >
-                          <ShieldCheck className="w-4 h-4 text-[#1764FF]" />
+                          <ShieldCheck className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
                           <span>{t(language, 'الدخول عبر Google', 'Sign In with Google')}</span>
                         </button>
                       </>
                     ) : (
                       <form onSubmit={(e) => void handleRegisterInvited(e)} className="space-y-3">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-stone-500 dark:text-stone-400">
                           {t(
                             language,
                             'سجّل بنفس البريد الإلكتروني المرسل في الدعوة، ثم أكّد بريدك الإلكتروني عبر الرابط المرسل لتفعيل الصلاحية.',
@@ -668,7 +669,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                             required
                             value={inviteName}
                             onChange={(e) => setInviteName(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
                           />
                         </div>
                         <div>
@@ -680,7 +681,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                             required
                             value={inviteEmail}
                             onChange={(e) => setInviteEmail(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
                           />
                         </div>
                         <div>
@@ -693,13 +694,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                             minLength={8}
                             value={invitePassword}
                             onChange={(e) => setInvitePassword(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm"
+                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
                           />
                         </div>
                         <button
                           type="submit"
                           disabled={busy || !firebaseReady}
-                          className="w-full py-2.5 px-4 rounded-lg bg-[#08C99B] hover:bg-[#07b38a] disabled:opacity-50 text-[#10243A] text-sm font-bold transition-colors"
+                          className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-bold transition-colors"
                         >
                           {t(language, 'إنشاء بيانات الدخول وإرسال رابط التحقق', 'Create Account & Send Verification')}
                         </button>
@@ -712,10 +713,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 {portalRole === 'platform_admin' && (
                   <div className="space-y-4">
                     <div>
-                      <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
+                      <h2 className="text-lg font-bold text-[#171512] dark:text-white">
                         {t(language, 'بوابة مدير المنصة', 'Platform Admin Portal')}
                       </h2>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
                         {t(
                           language,
                           'صلاحية مدير المنصة محمية بسجل platform_admins/{uid} في Firestore ولا يمكن إنشاؤها من الواجهة العامة.',
@@ -735,7 +736,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           value={loginEmail}
                           onChange={(e) => setLoginEmail(e.target.value)}
                           placeholder="admin@company.com"
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
                         />
                       </div>
                       <div>
@@ -748,13 +749,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
                           placeholder="••••••••"
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm"
+                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
                         />
                       </div>
                       <button
                         type="submit"
                         disabled={busy || !firebaseReady}
-                        className="w-full py-2.5 px-4 rounded-lg bg-[#10243A] hover:bg-[#1764FF] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                        className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                       >
                         <Lock className="w-4 h-4" />
                         <span>{t(language, 'دخول مدير المنصة بالبريد', 'Platform Admin Email Sign In')}</span>
@@ -765,9 +766,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       type="button"
                       disabled={busy || !firebaseReady}
                       onClick={() => void handlePortalGoogleLogin()}
-                      className="w-full py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-[#1764FF] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                      className="w-full py-2.5 px-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 hover:border-[#C9A227] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                     >
-                      <ShieldCheck className="w-4 h-4 text-[#1764FF]" />
+                      <ShieldCheck className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
                       <span>{t(language, 'دخول مدير المنصة عبر Google', 'Platform Admin Google Sign In')}</span>
                     </button>
                   </div>
@@ -782,8 +783,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                     <p className="leading-relaxed">
                       {t(
                         language,
-                        `لتفعيل الدخول الحقيقي على مشروع ${fbStatus.projectId} (${fbStatus.webAppName})، أضف متغيرات VITE_FIREBASE_* في إعدادات البيئة الآمنة وفعّل مزودي Google وEmail/Password من لوحة Firebase.`,
-                        `To enable live sign-in on ${fbStatus.projectId} (${fbStatus.webAppName}), add VITE_FIREBASE_* variables in secure environment settings and enable Google + Email/Password providers.`
+                        `لتفعيل الدخول الحقيقي، أضف متغيرات VITE_FIREBASE_* في إعدادات البيئة الآمنة وفعّل مزودي Google وEmail/Password من لوحة Firebase.`,
+                        `To enable live sign-in, add VITE_FIREBASE_* variables in secure environment settings and enable Google + Email/Password providers.`
                       )}
                     </p>
                   </div>
@@ -791,10 +792,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
+            <div className="pt-4 border-t border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400 flex items-center justify-between gap-2">
               <span>{t(language, 'مشروع Firebase المعتمد:', 'Target Firebase Project:')}</span>
-              <span className="font-mono-num font-semibold text-[#10243A] dark:text-slate-200">
-                {fbStatus.projectId} · {fbStatus.webAppName} · {fbStatus.isConfigured ? 'Firebase Ready' : 'Env Pending'}
+              <span className="font-mono-num font-semibold text-[#171512] dark:text-stone-200">
+                {fbStatus.isConfigured ? 'Firebase Ready' : 'Env Pending'}
               </span>
             </div>
           </div>
@@ -804,10 +805,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       {/* Capabilities Grid */}
       <section id="capabilities" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <div className="mb-6">
-          <h2 className="text-xl sm:text-2xl font-bold text-[#10243A] dark:text-white">
+          <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
             {t(language, 'القدرات الأساسية في مِتجار', 'Core Capabilities')}
           </h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
             {t(
               language,
               'كل مؤسسة تعمل داخل مساحة بيانات معزولة مع تحكم كامل في الفروع والهوية والطلبات.',
@@ -850,15 +851,15 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             return (
               <div
                 key={feat.titleEn}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+                className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5"
               >
-                <div className="w-10 h-10 rounded-lg bg-[#1764FF]/10 text-[#1764FF] flex items-center justify-center mb-4">
+                <div className="w-10 h-10 rounded-lg bg-[#C9A227]/10 text-[#8A6508] dark:text-[#C9A227] flex items-center justify-center mb-4">
                   <Icon className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-[#10243A] dark:text-white">
+                <h3 className="text-base font-bold text-[#171512] dark:text-white">
                   {language === 'ar' ? feat.titleAr : feat.titleEn}
                 </h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
                   {language === 'ar' ? feat.descAr : feat.descEn}
                 </p>
               </div>
@@ -871,10 +872,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       <section id="stores" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#10243A] dark:text-white">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
               {t(language, 'واجهات المتاجر النشطة', 'Active Storefronts')}
             </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
               {t(
                 language,
                 'تصفح المتاجر والمنيو بحرية كزائر، وعند إتمام الطلب يطلب تسجيل الدخول بحساب Google.',
@@ -885,12 +886,12 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         </div>
 
         {activeStores.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
-            <Store className="w-8 h-8 text-slate-400 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-[#10243A] dark:text-white">
+          <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 p-8 text-center">
+            <Store className="w-8 h-8 text-stone-400 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-[#171512] dark:text-white">
               {t(language, 'لا توجد متاجر منشأة بعد', 'No stores created yet')}
             </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
               {t(
                 language,
                 'التزاماً بسياسة البدء النظيف: يبدأ النظام فارغاً حتى ينشئ مدير المنصة أول مؤسسة ومتجر.',
@@ -906,7 +907,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
               return (
                 <div
                   key={store.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4"
+                  className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 flex flex-col justify-between gap-4"
                 >
                   <div className="flex items-start gap-3.5">
                     {store.logoDataUrl ? (
@@ -914,7 +915,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         src={store.logoDataUrl}
                         alt={store.name}
                         referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-xl object-contain border border-slate-200 dark:border-slate-700 bg-white p-1 shrink-0"
+                        className="w-12 h-12 rounded-xl object-contain border border-stone-200 dark:border-stone-700 bg-white p-1 shrink-0"
                       />
                     ) : (
                       <div
@@ -925,13 +926,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       </div>
                     )}
                     <div className="min-w-0">
-                      <h3 className="text-base font-bold text-[#10243A] dark:text-white truncate">
+                      <h3 className="text-base font-bold text-[#171512] dark:text-white truncate">
                         {store.name}
                       </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-num truncate">
-                        /store/{store.slug}
+                      <p className="text-xs text-stone-500 dark:text-stone-400 font-mono-num truncate">
+                        {storefrontPath(store.slug)}
                       </p>
-                      <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+                      <p className="mt-2 text-xs text-stone-600 dark:text-stone-400">
                         {orgBranches.length} {t(language, 'فرع متاح', 'open branches')} · {orgProducts.length}{' '}
                         {t(language, 'منتج', 'products')}
                       </p>
@@ -940,7 +941,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   <button
                     type="button"
                     onClick={() => onOpenStorefront(store.slug)}
-                    className="w-full py-2.5 px-4 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-2"
                   >
                     <span>{t(language, 'فتح واجهة المتجر', 'Open Storefront')}</span>
                     <DirArrow className="w-4 h-4" />
@@ -954,13 +955,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
       {/* Architecture & Firebase Status */}
       <section id="architecture" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10 pb-16">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-3">
+        <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-[#10243A] dark:text-white">
-                {t(language, 'حالة الربط والأمان على مشروع maneom-matkar', 'Firebase Auth & Security Architecture')}
+              <h2 className="text-lg font-bold text-[#171512] dark:text-white">
+                {t(language, 'حالة الربط والأمان', 'Firebase Auth & Security Architecture')}
               </h2>
-              <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+              <p className="mt-1 text-xs sm:text-sm text-stone-600 dark:text-stone-400">
                 {t(
                   language,
                   'تم إعداد قواعد Firestore Security Rules وهيكل البيانات للأدوار الأربعة بدون استخدام localStorage للأدوار وبدون نشر تلقائي.',
@@ -968,8 +969,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 )}
               </p>
             </div>
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#10243A] dark:text-slate-200">
-              <CheckCircle2 className="w-4 h-4 text-[#08C99B]" />
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#171512] dark:text-stone-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{fbStatus.isConfigured ? t(language, 'إعدادات البيئة متوفرة', 'Env Configured') : t(language, 'بانتظار إعدادات البيئة اليدوية', 'Awaiting Manual Env Setup')}</span>
             </div>
           </div>

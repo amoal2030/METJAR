@@ -10,8 +10,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx --test src/tests/authAndRules.test.ts",
-    "test:rules": "firebase emulators:exec --only firestore \"tsx --test src/tests/firestore.rules.test.ts\""
+    "test": "tsx --test src/tests/authAndRules.test.ts src/tests/firestoreDataService.test.ts src/tests/storefrontRouting.test.ts",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-metjar \"tsx --test src/tests/firestore.rules.test.ts\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -36,6 +36,7 @@
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "eslint": "^10.16.0",
+    "firebase-tools": "^16.0.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"

@@ -15,7 +15,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ size = 32 }) => {
       aria-hidden="true"
       className="shrink-0"
     >
-      <rect width="36" height="36" rx="9" fill="#10243A" />
+      <rect width="36" height="36" rx="9" fill="#171512" />
       <path
         d="M9 24.5V12.5L14.5 18L18 13.5L21.5 18L27 12.5V24.5"
         stroke="#FFFFFF"
@@ -23,8 +23,8 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ size = 32 }) => {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path d="M9 27.5H27" stroke="#08C99B" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="18" cy="9.5" r="2" fill="#1764FF" />
+      <path d="M9 27.5H27" stroke="#C9A227" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="18" cy="9.5" r="2" fill="#C9A227" />
     </svg>
   );
 };

@@ -46,20 +46,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             role="status"
             className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-lg transition-all ${
               toast.type === 'success'
-                ? 'bg-white dark:bg-[#10243A] border-[#08C99B]/40 text-[#10243A] dark:text-slate-100'
+                ? 'bg-white dark:bg-[#171512] border-emerald-500/40 text-[#171512] dark:text-stone-100'
                 : toast.type === 'error'
-                  ? 'bg-white dark:bg-[#10243A] border-rose-500/40 text-rose-700 dark:text-rose-300'
-                  : 'bg-white dark:bg-[#10243A] border-[#1764FF]/40 text-[#10243A] dark:text-slate-100'
+                  ? 'bg-white dark:bg-[#171512] border-rose-500/40 text-rose-700 dark:text-rose-300'
+                  : 'bg-white dark:bg-[#171512] border-[#C9A227]/40 text-[#171512] dark:text-stone-100'
             }`}
           >
-            {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-[#08C99B] shrink-0 mt-0.5" />}
+            {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />}
             {toast.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />}
-            {toast.type === 'info' && <Info className="w-5 h-5 text-[#1764FF] shrink-0 mt-0.5" />}
+            {toast.type === 'info' && <Info className="w-5 h-5 text-[#8A6508] dark:text-[#C9A227] shrink-0 mt-0.5" />}
             <span className="flex-1 leading-relaxed font-medium">{toast.message}</span>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded"
+              className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 p-0.5 rounded"
               aria-label="Close notification"
             >
               <X className="w-4 h-4" />

@@ -116,15 +116,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   if (!store || !org || org.status !== 'active') {
     return (
-      <div className="min-h-screen bg-[#F4F7FC] dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 flex flex-col items-center justify-center p-6 text-center">
         <h1 className="text-xl font-bold mb-2">{t(language, 'المتجر غير متاح حالياً', 'Storefront Unavailable')}</h1>
-        <p className="text-sm text-slate-500 mb-6">
+        <p className="text-sm text-stone-500 mb-6">
           {t(language, 'تأكد من صحة رابط المتجر أو حالة تفعيل المؤسسة.', 'Please check the store URL or organization status.')}
         </p>
         <button
           type="button"
           onClick={onExitStorefront}
-          className="px-5 py-2.5 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="px-5 py-2.5 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           {t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
         </button>
@@ -348,8 +348,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   return (
     <div
-      className="min-h-screen text-[#10243A] dark:text-slate-100"
-      style={{ backgroundColor: theme === 'dark' ? '#020617' : palette.surface }}
+      className="min-h-screen text-[#171512] dark:text-stone-100"
+      style={{ backgroundColor: theme === 'dark' ? '#0C0A09' : palette.surface }}
     >
       {/* Top 3-Zone Storefront Header */}
       <header
@@ -412,7 +412,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               type="button"
               onClick={() => setCartOpen(true)}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap"
-              style={{ backgroundColor: palette.accent, color: '#10243A' }}
+              style={{ backgroundColor: palette.accent, color: '#171512' }}
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="tabular-nums">{cart.reduce((s, c) => s + c.quantity, 0)}</span>
@@ -423,9 +423,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
       <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-8">
         {/* Branch Selector & Search Bar */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <section className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500">
               <MapPin className="w-4 h-4" style={{ color: palette.secondary }} />
               <span>{t(language, 'الفرع المختار:', 'Selected Branch:')}</span>
             </div>
@@ -440,7 +440,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   setSelectedBranchId(e.target.value);
                   setCart([]);
                 }}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs sm:text-sm font-semibold"
+                className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs sm:text-sm font-semibold"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -452,13 +452,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
 
           <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <Search className="w-4 h-4 text-stone-400 absolute top-1/2 -translate-y-1/2 start-3" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t(language, 'ابحث عن منتج...', 'Search products...')}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F4F7FC] dark:bg-slate-950 ps-9 pe-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-[#FAF7F0] dark:bg-stone-950 ps-9 pe-3 py-2 text-sm"
             />
           </div>
         </section>
@@ -471,7 +471,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 key={banner.id}
                 type="button"
                 onClick={() => handleBannerClick(banner)}
-                className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 text-start min-h-[160px] flex items-end"
+                className="group relative rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 text-start min-h-[160px] flex items-end"
                 style={{ backgroundColor: palette.secondary }}
               >
                 {banner.imageDataUrl && (
@@ -485,7 +485,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <div className="relative z-10 w-full p-5 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
                   <h2 className="text-lg font-bold">{banner.title}</h2>
                   {banner.description && (
-                    <p className="text-xs text-slate-200 mt-1">{banner.description}</p>
+                    <p className="text-xs text-stone-200 mt-1">{banner.description}</p>
                   )}
                 </div>
               </button>
@@ -504,10 +504,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {activeOffers.map((offer) => (
                 <div
                   key={offer.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
+                  className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4"
                 >
                   <div className="font-bold text-sm">{offer.title}</div>
-                  {offer.description && <p className="text-xs text-slate-500 mt-1">{offer.description}</p>}
+                  {offer.description && <p className="text-xs text-stone-500 mt-1">{offer.description}</p>}
                 </div>
               ))}
             </div>
@@ -523,7 +523,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
                 selectedCategoryId === 'all'
                   ? 'text-white'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                  : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800'
               }`}
               style={selectedCategoryId === 'all' ? { backgroundColor: palette.primary } : undefined}
             >
@@ -537,7 +537,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
                   selectedCategoryId === cat.id
                     ? 'text-white'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800'
+                    : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800'
                 }`}
                 style={selectedCategoryId === cat.id ? { backgroundColor: palette.primary } : undefined}
               >
@@ -565,17 +565,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <div
                   key={product.id}
                   onClick={() => openProductDetail(product)}
-                  className="cursor-pointer rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden hover:-translate-y-0.5 transition-transform flex flex-col"
+                  className="cursor-pointer rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden hover:-translate-y-0.5 transition-transform flex flex-col"
                 >
                   {product.imageDataUrl ? (
                     <img
                       src={product.imageDataUrl}
                       alt={product.name}
                       referrerPolicy="no-referrer"
-                      className="w-full h-52 object-cover bg-slate-100"
+                      className="w-full h-52 object-cover bg-stone-100"
                     />
                   ) : (
-                    <div className="w-full h-52 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                    <div className="w-full h-52 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-stone-400">
                       <Package className="w-10 h-10" />
                     </div>
                   )}
@@ -588,16 +588,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       )}
                       <h3 className="text-base font-bold">{product.name}</h3>
                       {product.description && (
-                        <p className="mt-1 text-xs text-slate-500 line-clamp-2">{product.description}</p>
+                        <p className="mt-1 text-xs text-stone-500 line-clamp-2">{product.description}</p>
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 dark:border-stone-800">
                       <div className="font-mono-num">
                         <span className="text-base font-bold" style={{ color: palette.primary }}>
                           {formatCurrency(pricing.discountedPrice, org.currency, language)}
                         </span>
                         {pricing.discountPerUnit > 0 && (
-                          <span className="ms-2 text-xs text-slate-400 line-through">
+                          <span className="ms-2 text-xs text-stone-400 line-through">
                             {formatCurrency(pricing.effectiveBasePrice, org.currency, language)}
                           </span>
                         )}
@@ -649,8 +649,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         key={ch.id}
                         className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer ${
                           modalOptions[grp.id] === ch.id
-                            ? 'border-[#1764FF] bg-[#1764FF]/5 font-semibold'
-                            : 'border-slate-200 dark:border-slate-700'
+                            ? 'border-[#C9A227] bg-[#C9A227]/5 font-semibold'
+                            : 'border-stone-200 dark:border-stone-700'
                         }`}
                       >
                         <span className="flex items-center gap-2">
@@ -662,7 +662,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           />
                           <span>{ch.label}</span>
                         </span>
-                        <span className="font-mono-num text-slate-500">
+                        <span className="font-mono-num text-stone-500">
                           +{formatCurrency(ch.priceDelta, org.currency, language)}
                         </span>
                       </label>
@@ -689,8 +689,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             key={it.id}
                             className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer ${
                               checked
-                                ? 'border-[#08C99B] bg-[#08C99B]/10 font-semibold'
-                                : 'border-slate-200 dark:border-slate-700'
+                                ? 'border-[#C9A227] bg-[#C9A227]/10 font-semibold'
+                                : 'border-stone-200 dark:border-stone-700'
                             }`}
                           >
                             <span className="flex items-center gap-2">
@@ -715,7 +715,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               />
                               <span>{it.label}</span>
                             </span>
-                            <span className="font-mono-num text-slate-500">
+                            <span className="font-mono-num text-stone-500">
                               +{formatCurrency(it.price, org.currency, language)}
                             </span>
                           </label>
@@ -726,12 +726,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 );
               })}
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pt-3 border-t border-stone-200 dark:border-stone-800">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setModalQty(Math.max(1, modalQty - 1))}
-                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                  className="p-2 rounded-lg border border-stone-200 dark:border-stone-700"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -739,7 +739,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <button
                   type="button"
                   onClick={() => setModalQty(modalQty + 1)}
-                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                  className="p-2 rounded-lg border border-stone-200 dark:border-stone-700"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -760,10 +760,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       {/* Cart & Checkout Drawer */}
       {cartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full flex flex-col shadow-2xl">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="w-full max-w-md bg-white dark:bg-stone-900 h-full flex flex-col shadow-2xl">
+            <div className="px-5 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
               <h2 className="text-base font-bold">{t(language, 'سلة المشتريات وإتمام الطلب', 'Cart & Checkout')}</h2>
-              <button type="button" onClick={() => setCartOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+              <button type="button" onClick={() => setCartOpen(false)} className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -779,11 +779,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <>
                   <div className="space-y-3">
                     {cart.map((item) => (
-                      <div key={item.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex items-start justify-between gap-3">
+                      <div key={item.id} className="rounded-xl border border-stone-200 dark:border-stone-800 p-3 flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="font-bold text-sm">{item.quantity}× {item.productName}</div>
-                          {item.summaryText && <div className="text-[11px] text-slate-500 mt-0.5">{item.summaryText}</div>}
-                          <div className="text-xs font-mono-num font-semibold mt-1 text-[#1764FF]">
+                          {item.summaryText && <div className="text-[11px] text-stone-500 mt-0.5">{item.summaryText}</div>}
+                          <div className="text-xs font-mono-num font-semibold mt-1 text-[#8A6508] dark:text-[#C9A227]">
                             {formatCurrency(item.unitEstimatedPrice * item.quantity, org.currency, language)}
                           </div>
                         </div>
@@ -798,16 +798,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     ))}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+                  <div className="pt-3 border-t border-stone-200 dark:border-stone-800">
                     {!session ? (
-                      <div className="rounded-xl border border-[#1764FF]/30 bg-[#1764FF]/5 p-4 space-y-3">
+                      <div className="rounded-xl border border-[#C9A227]/30 bg-[#C9A227]/5 p-4 space-y-3">
                         <div className="flex items-start gap-2.5 text-xs">
-                          <ShieldCheck className="w-4 h-4 text-[#1764FF] shrink-0 mt-0.5" />
+                          <ShieldCheck className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227] shrink-0 mt-0.5" />
                           <div>
-                            <div className="font-bold text-[#10243A] dark:text-white">
+                            <div className="font-bold text-[#171512] dark:text-white">
                               {t(language, 'سجّل الدخول بحساب Google لإتمام الطلب', 'Sign in with Google to Complete Order')}
                             </div>
-                            <p className="text-slate-600 dark:text-slate-400 mt-1">
+                            <p className="text-stone-600 dark:text-stone-400 mt-1">
                               {t(
                                 language,
                                 'تصفح المتجر متاح للجميع، وإتمام الطلب ومتابعته يتطلب تسجيل الدخول بحساب Google فقط.',
@@ -820,7 +820,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           type="button"
                           disabled={authBusy || !firebaseReady}
                           onClick={() => void handleCustomerGoogleLogin()}
-                          className="w-full py-2.5 px-4 rounded-lg bg-[#1764FF] hover:bg-[#1251D3] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2"
+                          className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-xs font-semibold flex items-center justify-center gap-2"
                         >
                           <ShieldCheck className="w-4 h-4" />
                           <span>{t(language, 'تسجيل الدخول باستخدام Google', 'Continue with Google')}</span>
@@ -841,7 +841,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           <button
                             type="button"
                             onClick={() => void logout()}
-                            className="text-slate-500 hover:text-rose-600 shrink-0"
+                            className="text-stone-500 hover:text-rose-600 shrink-0"
                             title={t(language, 'تسجيل الخروج', 'Sign Out')}
                           >
                             <LogOut className="w-3.5 h-3.5" />
@@ -856,8 +856,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               onClick={() => setFulfillmentType('pickup')}
                               className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
                                 fulfillmentType === 'pickup'
-                                  ? 'border-[#1764FF] bg-[#1764FF]/10 text-[#1764FF]'
-                                  : 'border-slate-200 dark:border-slate-700'
+                                  ? 'border-[#C9A227] bg-[#C9A227]/10 text-[#8A6508] dark:text-[#C9A227]'
+                                  : 'border-stone-200 dark:border-stone-700'
                               }`}
                             >
                               {t(language, 'استلام من الفرع', 'Branch Pickup')}
@@ -869,8 +869,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               onClick={() => setFulfillmentType('delivery')}
                               className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
                                 fulfillmentType === 'delivery'
-                                  ? 'border-[#1764FF] bg-[#1764FF]/10 text-[#1764FF]'
-                                  : 'border-slate-200 dark:border-slate-700'
+                                  ? 'border-[#C9A227] bg-[#C9A227]/10 text-[#8A6508] dark:text-[#C9A227]'
+                                  : 'border-stone-200 dark:border-stone-700'
                               }`}
                             >
                               {t(language, 'توصيل للعنوان', 'Delivery')}
@@ -884,7 +884,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           placeholder={t(language, 'الاسم الكامل *', 'Full Name *')}
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                         />
                         <input
                           type="tel"
@@ -892,7 +892,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           placeholder={t(language, 'رقم الجوال *', 'Phone Number *')}
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
                         />
                         {fulfillmentType === 'delivery' && (
                           <input
@@ -901,7 +901,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             placeholder={t(language, 'عنوان التوصيل بالتفصيل *', 'Delivery Address *')}
                             value={customerAddress}
                             onChange={(e) => setCustomerAddress(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                           />
                         )}
                         <input
@@ -909,10 +909,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           placeholder={t(language, 'ملاحظات على الطلب (اختياري)', 'Order Notes (optional)')}
                           value={orderNotes}
                           onChange={(e) => setOrderNotes(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                         />
 
-                        <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 p-3 text-xs space-y-1">
+                        <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 p-3 text-xs space-y-1">
                           <div className="flex justify-between">
                             <span>{t(language, 'المجموع الفرعي', 'Subtotal')}</span>
                             <span className="font-mono-num">{formatCurrency(cartSubtotalEstimate, org.currency, language)}</span>
@@ -921,7 +921,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             <span>{t(language, 'رسوم التوصيل', 'Delivery Fee')}</span>
                             <span className="font-mono-num">{formatCurrency(deliveryEstimate, org.currency, language)}</span>
                           </div>
-                          <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200 dark:border-slate-800">
+                          <div className="flex justify-between font-bold text-sm pt-1 border-t border-stone-200 dark:border-stone-800">
                             <span>{t(language, 'الإجمالي المتوقع', 'Estimated Total')}</span>
                             <span className="font-mono-num">{formatCurrency(cartSubtotalEstimate + deliveryEstimate, org.currency, language)}</span>
                           </div>
@@ -934,7 +934,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
 
             {cart.length > 0 && (
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800">
+              <div className="p-4 border-t border-stone-200 dark:border-stone-800">
                 {session ? (
                   <button
                     type="submit"
@@ -949,7 +949,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     type="button"
                     disabled={authBusy || !firebaseReady}
                     onClick={() => void handleCustomerGoogleLogin()}
-                    className="w-full py-3 rounded-xl bg-[#1764FF] disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2"
+                    className="w-full py-3 rounded-xl bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-bold flex items-center justify-center gap-2"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     <span>{t(language, 'تسجيل الدخول عبر Google لإتمام الطلب', 'Sign in with Google to Order')}</span>
@@ -969,8 +969,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       >
         <div className="space-y-4">
           {!session ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 p-4 space-y-3 text-center">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 p-4 space-y-3 text-center">
+              <p className="text-xs text-stone-600 dark:text-stone-300">
                 {t(
                   language,
                   'سجّل الدخول بحساب Google لعرض سجل طلباتك الخاصة ومتابعة حالتها.',
@@ -981,7 +981,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 type="button"
                 disabled={authBusy || !firebaseReady}
                 onClick={() => void handleCustomerGoogleLogin()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] disabled:opacity-50 text-white text-xs font-semibold"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-xs font-semibold"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{t(language, 'الدخول عبر Google', 'Sign in with Google')}</span>
@@ -995,44 +995,44 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   value={trackingQuery}
                   onChange={(e) => setTrackingQuery(e.target.value)}
                   placeholder={t(language, 'أدخل رقم الطلب (MJ-1001) أو رقم الجوال', 'Enter order number or phone')}
-                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                  className="flex-1 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
                 />
               </div>
 
               {trackedOrder ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                <div className="rounded-xl border border-stone-200 dark:border-stone-800 p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-mono-num font-bold text-base">{trackedOrder.orderNumber}</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1764FF]">
-                      <CheckCircle2 className="w-4 h-4 text-[#08C99B]" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       {ORDER_STATUS_LABELS[trackedOrder.status][language]}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-stone-500">
                     {trackedOrder.branchName} · {formatCurrency(trackedOrder.grandTotal, org.currency, language)}
                   </div>
-                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="space-y-2 pt-2 border-t border-stone-100 dark:border-stone-800">
                     {trackedOrder.timeline.map((step, i) => (
                       <div key={i} className="text-xs flex justify-between gap-2">
                         <span className="font-semibold">{ORDER_STATUS_LABELS[step.status][language]}</span>
-                        <span className="text-slate-400 tabular-nums">{formatDateTime(step.timestamp, language)}</span>
+                        <span className="text-stone-400 tabular-nums">{formatDateTime(step.timestamp, language)}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-stone-500">
                   {t(language, 'أدخل رقم الطلب أو اختر من سجل طلباتك أدناه.', 'Enter an order number or pick from your order history below.')}
                 </p>
               )}
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#10243A] dark:text-white">
-                  <History className="w-4 h-4 text-[#1764FF]" />
+              <div className="pt-3 border-t border-stone-200 dark:border-stone-800 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#171512] dark:text-white">
+                  <History className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
                   <span>{t(language, 'سجل طلباتي في هذا المتجر', 'My Order History')}</span>
                 </div>
                 {myOrders.length === 0 ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-stone-500">
                     {t(language, 'لا توجد طلبات مسجلة لحسابك في هذا المتجر بعد.', 'No orders placed by your account in this store yet.')}
                   </p>
                 ) : (
@@ -1042,14 +1042,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         key={ord.id}
                         type="button"
                         onClick={() => setTrackingQuery(ord.orderNumber)}
-                        className="w-full text-start p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-[#1764FF] flex items-center justify-between gap-2 text-xs"
+                        className="w-full text-start p-3 rounded-lg border border-stone-200 dark:border-stone-800 hover:border-[#C9A227] flex items-center justify-between gap-2 text-xs"
                       >
                         <div>
                           <div className="font-mono-num font-bold">{ord.orderNumber}</div>
-                          <div className="text-slate-500">{ord.branchName} · {formatDateTime(ord.createdAt, language)}</div>
+                          <div className="text-stone-500">{ord.branchName} · {formatDateTime(ord.createdAt, language)}</div>
                         </div>
                         <div className="text-end">
-                          <div className="font-semibold text-[#1764FF]">{ORDER_STATUS_LABELS[ord.status][language]}</div>
+                          <div className="font-semibold text-[#8A6508] dark:text-[#C9A227]">{ORDER_STATUS_LABELS[ord.status][language]}</div>
                           <div className="font-mono-num font-bold">{formatCurrency(ord.grandTotal, org.currency, language)}</div>
                         </div>
                       </button>

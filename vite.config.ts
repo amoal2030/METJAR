@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages serves this repo under /METJAR/; the deploy workflow
+    // sets VITE_BASE_PATH so built asset URLs resolve under that subpath.
     base: process.env.VITE_BASE_PATH || '/',
     plugins: [
       react(),
@@ -25,6 +27,25 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+      // GitHub Pages has no SPA rewrites: it serves 404.html for unknown
+      // paths such as /METJAR/store/<slug>. Emitting the app shell as
+      // 404.html lets direct loads, reloads, and shared storefront links
+      // boot the SPA, which then resolves the slug from the pathname.
+      // Asset URLs are base-prefixed, so they resolve from deep paths too.
+      {
+        name: 'spa-fallback-404',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const indexHtml = path.join(distDir, 'index.html');
+          if (fs.existsSync(indexHtml)) {
+            fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
           }
         },
       },

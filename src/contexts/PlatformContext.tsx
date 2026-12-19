@@ -47,6 +47,24 @@ import {
   subscribeFirebaseAuthSession,
 } from '../services/authService';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
+import {
+  Unsubscribe,
+  createOrganizationWithStore,
+  deleteBranchDoc,
+  deleteCategoryDoc,
+  deleteProductDoc,
+  saveBranchDoc,
+  saveCategoryDoc,
+  saveProductDoc,
+  saveStoreDoc,
+  subscribeBranches,
+  subscribeCategories,
+  subscribeOrganization,
+  subscribeOrganizations,
+  subscribeProducts,
+  subscribeStores,
+  updateOrganizationDoc,
+} from '../services/firestoreDataService';
 import { CartSelectionInput, verifyAndBuildOrderPricing } from '../services/pricingEngine';
 import { slugify } from '../utils/i18n';
 import { playNewOrderChime } from '../utils/soundAlert';
@@ -105,18 +123,18 @@ interface PlatformContextValue {
 
   // Platform Admin Actions
   createStoreWithOrganization: (input: CreateStoreInput) => Promise<{ org: Organization; store: StoreProfile; invitation: RoleInvitation }>;
-  toggleOrganizationStatus: (orgId: string) => void;
+  toggleOrganizationStatus: (orgId: string) => Promise<void>;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
   toggleAccountActive: (accountId: string) => void;
 
   // Organization & Store Profile Actions
-  updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => void;
-  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>) => void;
-  setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => void;
+  updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
+  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>) => Promise<void>;
+  setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => Promise<void>;
 
   // Branches & Branch Sync
-  saveBranch: (orgId: string, branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Branch;
-  deleteBranch: (orgId: string, branchId: string) => void;
+  saveBranch: (orgId: string, branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Branch>;
+  deleteBranch: (orgId: string, branchId: string) => Promise<void>;
   syncAllProductsToBranch: (orgId: string, branchId: string) => number;
   syncAllProductsToAllBranches: (orgId: string) => number;
   upsertBranchOverride: (
@@ -127,14 +145,14 @@ interface PlatformContextValue {
   ) => void;
 
   // Categories, Options, Addons, Products
-  saveCategory: (orgId: string, category: Omit<Category, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Category;
-  deleteCategory: (orgId: string, categoryId: string) => void;
+  saveCategory: (orgId: string, category: Omit<Category, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Category>;
+  deleteCategory: (orgId: string, categoryId: string) => Promise<void>;
   saveOptionGroup: (orgId: string, group: Omit<ProductOptionGroup, 'id' | 'orgId'> & { id?: string }) => ProductOptionGroup;
   deleteOptionGroup: (orgId: string, groupId: string) => void;
   saveAddonGroup: (orgId: string, group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }) => ProductAddonGroup;
   deleteAddonGroup: (orgId: string, groupId: string) => void;
-  saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Product;
-  deleteProduct: (orgId: string, productId: string) => void;
+  saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
+  deleteProduct: (orgId: string, productId: string) => Promise<void>;
 
   // Offers & Banners
   saveOffer: (orgId: string, offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Offer;
@@ -177,10 +195,10 @@ interface PlatformContextValue {
 const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 const DEFAULT_PALETTE: StoreThemePalette = {
-  primary: '#10243A',
-  secondary: '#1764FF',
-  accent: '#08C99B',
-  surface: '#F4F7FC',
+  primary: '#171512',
+  secondary: '#8A6508',
+  accent: '#C9A227',
+  surface: '#FAF7F0',
   acceptedFromLogo: false,
 };
 
@@ -224,6 +242,69 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     return unsubscribe;
   }, [refreshInvitations]);
+
+  // Firestore is the source of truth for organizations/stores/branches/
+  // categories/products. localStorage only caches the last snapshot for a
+  // fast first paint; every slice below is replaced by live snapshots and
+  // pruned to organizations that actually exist in Firestore.
+  useEffect(() => {
+    if (!firebaseReady) return;
+    const onError = (error: Error) =>
+      console.error('[METJAR] Firestore subscription error:', error.message);
+    const orgSubs = new Map<string, Unsubscribe[]>();
+
+    const ensureOrgSubs = (orgId: string) => {
+      if (orgSubs.has(orgId)) return;
+      orgSubs.set(orgId, [
+        subscribeStores(orgId, (items) =>
+          setDb((prev) => ({ ...prev, stores: [...items, ...prev.stores.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeBranches(orgId, (items) =>
+          setDb((prev) => ({ ...prev, branches: [...items, ...prev.branches.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeCategories(orgId, (items) =>
+          setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeProducts(orgId, (items) =>
+          setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] })), onError),
+      ]);
+    };
+
+    const handleOrgs = (orgs: Organization[]) => {
+      const ids = new Set(orgs.map((o) => o.id));
+      setDb((prev) => ({
+        ...prev,
+        organizations: orgs,
+        stores: prev.stores.filter((x) => ids.has(x.orgId)),
+        branches: prev.branches.filter((x) => ids.has(x.orgId)),
+        categories: prev.categories.filter((x) => ids.has(x.orgId)),
+        products: prev.products.filter((x) => ids.has(x.orgId)),
+      }));
+      orgs.forEach((o) => ensureOrgSubs(o.id));
+      for (const [id, fns] of orgSubs) {
+        if (!ids.has(id)) {
+          fns.forEach((f) => f());
+          orgSubs.delete(id);
+        }
+      }
+    };
+
+    let orgUnsub: Unsubscribe | undefined;
+    try {
+      if (session?.role === 'platform_admin') {
+        orgUnsub = subscribeOrganizations('all', handleOrgs, onError);
+      } else if (session?.orgId) {
+        orgUnsub = subscribeOrganization(session.orgId, (org) => handleOrgs(org ? [org] : []), onError);
+      } else {
+        // Public storefront/directory: rules only allow listing active orgs.
+        orgUnsub = subscribeOrganizations('active', handleOrgs, onError);
+      }
+    } catch (error) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
+    return () => {
+      orgUnsub?.();
+      orgSubs.forEach((fns) => fns.forEach((f) => f()));
+      orgSubs.clear();
+    };
+  }, [firebaseReady, session?.role, session?.orgId]);
 
   const appendAudit = (
     prev: MetjarDatabaseState,
@@ -325,6 +406,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createStoreWithOrganization = async (input: CreateStoreInput) => {
     requireRole(['platform_admin']);
+    if (!firebaseReady) {
+      // No local-only fallback: a store that only exists in this browser
+      // must never be reported as created.
+      throw new Error('إعدادات Firebase غير مكتملة؛ لا يمكن إنشاء مؤسسة دون حفظها فعلياً في Firestore.');
+    }
     const cleanEmail = input.managerEmail.trim().toLowerCase();
     if (!input.orgName.trim() || !input.storeName.trim() || !input.managerName.trim() || !cleanEmail) {
       throw new Error('جميع الحقول الأساسية مطلوبة لإنشاء المتجر والمؤسسة.');
@@ -337,22 +423,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const orgId = generateId('org');
     const storeId = generateId('str');
+    // Predetermined so organization.managerId can reference the pending
+    // manager invitation until it is accepted.
+    const inviteId = generateId('inv');
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-    let inviteId = generateId('inv');
-    if (firebaseReady) {
-      inviteId = await createFirestoreInvitation({
-        organizationId: orgId,
-        organizationName: input.orgName.trim(),
-        invitedEmail: cleanEmail,
-        invitedName: input.managerName.trim(),
-        targetRole: 'organization_manager',
-        branchIds: [],
-        permissions: [],
-        actorName: session?.name ?? 'Platform Admin',
-      });
-    }
 
     const org: Organization = {
       id: orgId,
@@ -381,6 +456,39 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updatedAt: now,
     };
 
+    // 1) Organization + store first, atomically. The invitation rule
+    //    requires exists(organizations/{id}), which cannot see writes from
+    //    the same uncommitted batch, so the invitation cannot go first or
+    //    in the same batch.
+    await createOrganizationWithStore(org, store);
+
+    // 2) Only now issue the manager invitation against the existing org.
+    try {
+      await createFirestoreInvitation({
+        organizationId: orgId,
+        organizationName: org.name,
+        invitedEmail: cleanEmail,
+        invitedName: input.managerName.trim(),
+        targetRole: 'organization_manager',
+        branchIds: [],
+        permissions: [],
+        actorName: session?.name ?? 'Platform Admin',
+        inviteId,
+      });
+    } catch (error) {
+      // The org/store DO exist now (and will arrive via subscription);
+      // surface the partial failure honestly instead of claiming success.
+      setDb((prev) => ({
+        ...prev,
+        organizations: [org, ...prev.organizations.filter((o) => o.id !== orgId)],
+        stores: [store, ...prev.stores.filter((st) => st.id !== storeId)],
+      }));
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `تم إنشاء المؤسسة والمتجر فعلياً (${orgId}) لكن فشل إصدار دعوة المدير: ${reason}`
+      );
+    }
+
     const invitation: RoleInvitation = {
       id: inviteId,
       organizationId: orgId,
@@ -399,8 +507,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setDb((prev) => ({
       ...prev,
-      organizations: [org, ...prev.organizations],
-      stores: [store, ...prev.stores],
+      organizations: [org, ...prev.organizations.filter((o) => o.id !== orgId)],
+      stores: [store, ...prev.stores.filter((st) => st.id !== storeId)],
       invitations: [invitation, ...prev.invitations],
       auditLogs: [
         appendAudit(prev, orgId, 'platform.store_created_with_manager_invite', `${store.name} (${cleanEmail})`),
@@ -411,23 +519,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { org, store, invitation };
   };
 
-  const toggleOrganizationStatus = (orgId: string) => {
+  const toggleOrganizationStatus = async (orgId: string) => {
     requireRole(['platform_admin']);
-    setDb((prev) => {
-      const target = prev.organizations.find((o) => o.id === orgId);
-      if (!target) return prev;
-      const nextStatus = target.status === 'active' ? 'suspended' : 'active';
-      return {
-        ...prev,
-        organizations: prev.organizations.map((o) =>
-          o.id === orgId ? { ...o, status: nextStatus } : o
-        ),
-        auditLogs: [
-          appendAudit(prev, orgId, 'platform.org_status_changed', `${target.name} -> ${nextStatus}`),
-          ...prev.auditLogs,
-        ],
-      };
-    });
+    const target = db.organizations.find((o) => o.id === orgId);
+    if (!target) throw new Error('المؤسسة غير موجودة.');
+    const updated: Organization = {
+      ...target,
+      status: target.status === 'active' ? 'suspended' : 'active',
+    };
+    await updateOrganizationDoc(updated);
+    setDb((prev) => ({
+      ...prev,
+      organizations: prev.organizations.map((o) => (o.id === orgId ? updated : o)),
+      auditLogs: [
+        appendAudit(prev, orgId, 'platform.org_status_changed', `${target.name} -> ${updated.status}`),
+        ...prev.auditLogs,
+      ],
+    }));
   };
 
   const updatePlatformSettings = (settings: Partial<PlatformSettings>) => {
@@ -448,7 +556,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const updateStoreProfile = (
+  const updateStoreProfile = async (
     orgId: string,
     updates: Partial<
       Pick<
@@ -458,66 +566,80 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     >
   ) => {
     requireRole(['organization_manager'], orgId);
-    setDb((prev) => {
-      const nextSlug = updates.slug ? slugify(updates.slug) : undefined;
-      if (nextSlug && prev.stores.some((s) => s.slug === nextSlug && s.orgId !== orgId)) {
-        throw new Error('معرّف الرابط (Slug) مستخدم من متجر آخر.');
+    const current = db.stores.find((st) => st.orgId === orgId);
+    if (!current) throw new Error('المتجر غير موجود.');
+    const nextSlug = updates.slug ? slugify(updates.slug) : undefined;
+    if (nextSlug && db.stores.some((st) => st.slug === nextSlug && st.orgId !== orgId)) {
+      throw new Error('معرّف الرابط (Slug) مستخدم من متجر آخر.');
+    }
+    const updated: StoreProfile = {
+      ...current,
+      ...updates,
+      slug: nextSlug ?? current.slug,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveStoreDoc(updated);
+    let updatedOrg: Organization | null = null;
+    if (nextSlug && nextSlug !== current.slug) {
+      const org = db.organizations.find((o) => o.id === orgId);
+      if (org) {
+        updatedOrg = { ...org, slug: nextSlug };
+        await updateOrganizationDoc(updatedOrg);
       }
-      return {
-        ...prev,
-        stores: prev.stores.map((s) =>
-          s.orgId === orgId
-            ? {
-                ...s,
-                ...updates,
-                slug: nextSlug ?? s.slug,
-                updatedAt: new Date().toISOString(),
-              }
-            : s
-        ),
-        organizations: nextSlug
-          ? prev.organizations.map((o) => (o.id === orgId ? { ...o, slug: nextSlug } : o))
-          : prev.organizations,
-        auditLogs: [appendAudit(prev, orgId, 'org.store_profile_updated', orgId), ...prev.auditLogs],
-      };
-    });
+    }
+    setDb((prev) => ({
+      ...prev,
+      stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
+      organizations: updatedOrg
+        ? prev.organizations.map((o) => (o.id === orgId ? updatedOrg! : o))
+        : prev.organizations,
+      auditLogs: [appendAudit(prev, orgId, 'org.store_profile_updated', orgId), ...prev.auditLogs],
+    }));
   };
 
-  const updateOrganizationSettings = (
+  const updateOrganizationSettings = async (
     orgId: string,
     updates: Partial<Pick<Organization, 'name' | 'businessType' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>
   ) => {
     requireRole(['organization_manager'], orgId);
+    const current = db.organizations.find((o) => o.id === orgId);
+    if (!current) throw new Error('المؤسسة غير موجودة.');
+    const updated: Organization = { ...current, ...updates };
+    await updateOrganizationDoc(updated);
     setDb((prev) => ({
       ...prev,
-      organizations: prev.organizations.map((o) => (o.id === orgId ? { ...o, ...updates } : o)),
+      organizations: prev.organizations.map((o) => (o.id === orgId ? updated : o)),
       auditLogs: [appendAudit(prev, orgId, 'org.settings_updated', orgId), ...prev.auditLogs],
     }));
   };
 
-  const setMoyasarDeferredStatus = (orgId: string, accountLabel: string) => {
+  const setMoyasarDeferredStatus = async (orgId: string, accountLabel: string) => {
     requireRole(['organization_manager'], orgId);
+    const current = db.stores.find((st) => st.orgId === orgId);
+    if (!current) throw new Error('المتجر غير موجود.');
+    // Deferred only: no real payment integration in this stage.
+    const updated: StoreProfile = {
+      ...current,
+      moyasarStatus: 'deferred',
+      moyasarAccountLabel: accountLabel.trim() || undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveStoreDoc(updated);
     setDb((prev) => ({
       ...prev,
-      stores: prev.stores.map((s) =>
-        s.orgId === orgId
-          ? {
-              ...s,
-              moyasarStatus: 'deferred',
-              moyasarAccountLabel: accountLabel.trim() || undefined,
-              updatedAt: new Date().toISOString(),
-            }
-          : s
-      ),
+      stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
       auditLogs: [appendAudit(prev, orgId, 'org.moyasar_deferred_configured', accountLabel || orgId), ...prev.auditLogs],
     }));
   };
 
-  const saveBranch = (
+  const saveBranch = async (
     orgId: string,
     branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }
-  ): Branch => {
+  ): Promise<Branch> => {
     requireRole(['organization_manager'], orgId);
+    const existing = branch.id
+      ? db.branches.find((b) => b.id === branch.id && b.orgId === orgId)
+      : undefined;
     const saved: Branch = {
       id: branch.id || generateId('br'),
       orgId,
@@ -529,23 +651,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       supportsPickup: branch.supportsPickup,
       supportsDelivery: branch.supportsDelivery,
       deliveryFee: Number(Math.max(0, branch.deliveryFee).toFixed(2)),
-      createdAt: new Date().toISOString(),
+      // Rules require createdAt to stay unchanged on update.
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    setDb((prev) => {
-      const exists = prev.branches.some((b) => b.id === saved.id && b.orgId === orgId);
-      return {
-        ...prev,
-        branches: exists
-          ? prev.branches.map((b) => (b.id === saved.id && b.orgId === orgId ? { ...b, ...saved, createdAt: b.createdAt } : b))
-          : [saved, ...prev.branches],
-        auditLogs: [appendAudit(prev, orgId, exists ? 'org.branch_updated' : 'org.branch_created', saved.name), ...prev.auditLogs],
-      };
-    });
+    await saveBranchDoc(saved);
+    setDb((prev) => ({
+      ...prev,
+      branches: existing
+        ? prev.branches.map((b) => (b.id === saved.id ? saved : b))
+        : [saved, ...prev.branches],
+      auditLogs: [appendAudit(prev, orgId, existing ? 'org.branch_updated' : 'org.branch_created', saved.name), ...prev.auditLogs],
+    }));
     return saved;
   };
 
-  const deleteBranch = (orgId: string, branchId: string) => {
+  const deleteBranch = async (orgId: string, branchId: string) => {
     requireRole(['organization_manager'], orgId);
+    await deleteBranchDoc(orgId, branchId);
     setDb((prev) => ({
       ...prev,
       branches: prev.branches.filter((b) => !(b.id === branchId && b.orgId === orgId)),
@@ -675,14 +797,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const saveCategory = (
+  const saveCategory = async (
     orgId: string,
     category: Omit<Category, 'id' | 'orgId' | 'createdAt'> & { id?: string }
-  ): Category => {
+  ): Promise<Category> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية إدارة التصنيفات والمنتجات.');
     }
+    const existing = category.id
+      ? db.categories.find((c) => c.id === category.id && c.orgId === orgId)
+      : undefined;
     const saved: Category = {
       id: category.id || generateId('cat'),
       orgId,
@@ -690,25 +815,24 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       description: category.description.trim(),
       sortOrder: category.sortOrder,
       isVisible: category.isVisible,
-      createdAt: new Date().toISOString(),
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    setDb((prev) => {
-      const exists = prev.categories.some((c) => c.id === saved.id && c.orgId === orgId);
-      return {
-        ...prev,
-        categories: exists
-          ? prev.categories.map((c) => (c.id === saved.id && c.orgId === orgId ? { ...c, ...saved, createdAt: c.createdAt } : c))
-          : [saved, ...prev.categories],
-      };
-    });
+    await saveCategoryDoc(saved);
+    setDb((prev) => ({
+      ...prev,
+      categories: existing
+        ? prev.categories.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...prev.categories],
+    }));
     return saved;
   };
 
-  const deleteCategory = (orgId: string, categoryId: string) => {
+  const deleteCategory = async (orgId: string, categoryId: string) => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية حذف التصنيفات.');
     }
+    await deleteCategoryDoc(orgId, categoryId);
     setDb((prev) => ({
       ...prev,
       categories: prev.categories.filter((c) => !(c.id === categoryId && c.orgId === orgId)),
@@ -797,14 +921,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const saveProduct = (
+  const saveProduct = async (
     orgId: string,
     product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }
-  ): Product => {
+  ): Promise<Product> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية إدارة المنتجات.');
     }
+    if (!product.categoryId) {
+      throw new Error('اختر تصنيفاً للمنتج أولاً.');
+    }
+    const existing = product.id
+      ? db.products.find((pr) => pr.id === product.id && pr.orgId === orgId)
+      : undefined;
     const saved: Product = {
       id: product.id || generateId('prd'),
       orgId,
@@ -817,29 +947,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isVisibleInStore: product.isVisibleInStore,
       optionGroupIds: product.optionGroupIds,
       addonGroupIds: product.addonGroupIds,
-      createdAt: new Date().toISOString(),
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    setDb((prev) => {
-      const exists = prev.products.some((p) => p.id === saved.id && p.orgId === orgId);
-      return {
-        ...prev,
-        products: exists
-          ? prev.products.map((p) => (p.id === saved.id && p.orgId === orgId ? { ...p, ...saved, createdAt: p.createdAt } : p))
-          : [saved, ...prev.products],
-        auditLogs: [appendAudit(prev, orgId, exists ? 'org.product_updated' : 'org.product_created', saved.name), ...prev.auditLogs],
-      };
-    });
+    await saveProductDoc(saved);
+    setDb((prev) => ({
+      ...prev,
+      products: existing
+        ? prev.products.map((pr) => (pr.id === saved.id ? saved : pr))
+        : [saved, ...prev.products],
+      auditLogs: [appendAudit(prev, orgId, existing ? 'org.product_updated' : 'org.product_created', saved.name), ...prev.auditLogs],
+    }));
     return saved;
   };
 
-  const deleteProduct = (orgId: string, productId: string) => {
+  const deleteProduct = async (orgId: string, productId: string) => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية حذف المنتجات.');
     }
+    await deleteProductDoc(orgId, productId);
     setDb((prev) => ({
       ...prev,
-      products: prev.products.filter((p) => !(p.id === productId && p.orgId === orgId)),
+      products: prev.products.filter((pr) => !(pr.id === productId && pr.orgId === orgId)),
       branchOverrides: prev.branchOverrides.filter((o) => !(o.productId === productId && o.orgId === orgId)),
     }));
   };
@@ -1293,7 +1422,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetCatalogCache = () => {
-    setDb(createEmptyDatabaseState());
+    // Clears local-only slices; Firestore-backed slices stay, as live
+    // subscriptions are their source of truth and would not re-emit.
+    setDb((prev) => ({
+      ...createEmptyDatabaseState(),
+      platformSettings: prev.platformSettings,
+      organizations: prev.organizations,
+      stores: prev.stores,
+      branches: prev.branches,
+      categories: prev.categories,
+      products: prev.products,
+    }));
   };
 
   return (

@@ -23,6 +23,7 @@ import { DashboardLayout, NavItem } from '../../layouts/DashboardLayout';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { t } from '../../utils/i18n';
+import { storefrontPath } from '../../utils/storefrontRouting';
 import {
   BranchSyncSection,
   BranchesSection,
@@ -110,7 +111,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({ onOpenStorefront }) 
   return (
     <DashboardLayout
       title={org.name}
-      subtitle={`${store.name} · /store/${store.slug}`}
+      subtitle={`${store.name} · ${storefrontPath(store.slug)}`}
       navItems={navItems}
       activeSection={currentSection}
       onSelectSection={setActiveSection}

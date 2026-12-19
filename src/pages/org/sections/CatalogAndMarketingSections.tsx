@@ -52,10 +52,10 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      saveCategory(org.id, {
+      await saveCategory(org.id, {
         id: editing?.id,
         name,
         description,
@@ -74,14 +74,14 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'التصنيفات', 'Categories')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(language, 'ابدأ بإضافة تصنيفات متجرك الخاصة لتنظيم المنتجات.', 'Create custom store categories to organize your catalog.')}
           </p>
         </div>
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
           <span>{t(language, 'إضافة تصنيف', 'Add Category')}</span>
@@ -99,27 +99,27 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {categories.map((cat) => (
-            <div key={cat.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+            <div key={cat.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="font-bold">{cat.name}</h3>
-                <span className={`text-xs font-semibold ${cat.isVisible ? 'text-emerald-600' : 'text-slate-400'}`}>
+                <span className={`text-xs font-semibold ${cat.isVisible ? 'text-emerald-600' : 'text-stone-400'}`}>
                   {cat.isVisible ? t(language, 'ظاهر', 'Visible') : t(language, 'مخفي', 'Hidden')}
                 </span>
               </div>
-              <p className="text-xs text-slate-500">{cat.description || '-'}</p>
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 text-xs">
-                <span className="text-slate-400 tabular-nums">#{cat.sortOrder}</span>
+              <p className="text-xs text-stone-500">{cat.description || '-'}</p>
+              <div className="pt-2 flex items-center justify-between border-t border-stone-100 dark:border-stone-800 text-xs">
+                <span className="text-stone-400 tabular-nums">#{cat.sortOrder}</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openModal(cat)}
-                    className="px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 font-semibold"
+                    className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 font-semibold"
                   >
                     {t(language, 'تعديل', 'Edit')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteCategory(org.id, cat.id)}
+                    onClick={() => { void deleteCategory(org.id, cat.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
                     className="p-1 text-rose-500"
                     aria-label="Delete category"
                   >
@@ -145,7 +145,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -154,7 +154,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -164,7 +164,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
                 type="number"
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
               />
             </div>
             <label className="flex items-center gap-2 text-sm pt-5 cursor-pointer">
@@ -173,10 +173,10 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
             </label>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
               {t(language, 'حفظ', 'Save')}
             </button>
           </div>
@@ -238,7 +238,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Option Groups (Sizes / Variants) */}
       <div className="space-y-4">
-        <form onSubmit={handleSaveOptionGroup} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <form onSubmit={handleSaveOptionGroup} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
           <h2 className="text-base font-bold">{t(language, 'مجموعات الخيارات (مثل: الحجم / النوع)', 'Option Groups (Sizes / Variants)')}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
@@ -246,7 +246,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               placeholder={t(language, 'اسم المجموعة (مثلاً: الحجم)', 'Group Name (e.g. Size)')}
               value={optName}
               onChange={(e) => setOptName(e.target.value)}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input type="checkbox" checked={optRequired} onChange={(e) => setOptRequired(e.target.checked)} />
@@ -265,7 +265,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
                     next[idx] = { ...ch, label: e.target.value };
                     setOptChoices(next);
                   }}
-                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                  className="flex-1 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-1.5 text-xs"
                 />
                 <input
                   type="number"
@@ -277,31 +277,31 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
                     next[idx] = { ...ch, priceDelta: Number(e.target.value) || 0 };
                     setOptChoices(next);
                   }}
-                  className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono-num"
+                  className="w-24 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-2.5 py-1.5 text-xs font-mono-num"
                 />
               </div>
             ))}
             <button
               type="button"
               onClick={() => setOptChoices([...optChoices, { id: generateId('ch'), label: '', priceDelta: 0 }])}
-              className="text-xs font-semibold text-[#1764FF] hover:underline"
+              className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
             >
               {t(language, '+ إضافة خيار فرعي', '+ Add choice')}
             </button>
           </div>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-[#1764FF] text-white text-xs font-semibold">
+          <button type="submit" className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold">
             {t(language, 'حفظ مجموعة الخيارات', 'Save Option Group')}
           </button>
         </form>
 
         <div className="space-y-2">
           {optionGroups.map((g) => (
-            <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3">
+            <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
               <div>
                 <div className="font-bold text-sm">
-                  {g.name} · <span className="text-xs font-normal text-slate-500">{g.required ? t(language, 'إجباري', 'Required') : t(language, 'اختياري', 'Optional')}</span>
+                  {g.name} · <span className="text-xs font-normal text-stone-500">{g.required ? t(language, 'إجباري', 'Required') : t(language, 'اختياري', 'Optional')}</span>
                 </div>
-                <div className="text-xs text-slate-500 mt-1">
+                <div className="text-xs text-stone-500 mt-1">
                   {g.choices.map((c) => `${c.label} (+${c.priceDelta})`).join(' · ')}
                 </div>
               </div>
@@ -315,7 +315,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
 
       {/* Addon Groups */}
       <div className="space-y-4">
-        <form onSubmit={handleSaveAddonGroup} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <form onSubmit={handleSaveAddonGroup} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
           <h2 className="text-base font-bold">{t(language, 'مجموعات الإضافات المدفوعة والاختيارية', 'Product Addon Groups')}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
@@ -323,7 +323,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               placeholder={t(language, 'اسم المجموعة (مثلاً: إضافات)', 'Group Name')}
               value={addName}
               onChange={(e) => setAddName(e.target.value)}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
             <input
               type="number"
@@ -331,7 +331,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               placeholder={t(language, 'أقصى عدد للاختيار', 'Max Select')}
               value={addMaxSelect}
               onChange={(e) => setAddMaxSelect(e.target.value)}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+              className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
             />
           </div>
           <div className="space-y-2">
@@ -346,7 +346,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
                     next[idx] = { ...it, label: e.target.value };
                     setAddItems(next);
                   }}
-                  className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                  className="flex-1 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-1.5 text-xs"
                 />
                 <input
                   type="number"
@@ -359,31 +359,31 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
                     next[idx] = { ...it, price: Number(e.target.value) || 0 };
                     setAddItems(next);
                   }}
-                  className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono-num"
+                  className="w-24 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-2.5 py-1.5 text-xs font-mono-num"
                 />
               </div>
             ))}
             <button
               type="button"
               onClick={() => setAddItems([...addItems, { id: generateId('ad'), label: '', price: 0 }])}
-              className="text-xs font-semibold text-[#1764FF] hover:underline"
+              className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
             >
               {t(language, '+ إضافة عنصر جديد', '+ Add item')}
             </button>
           </div>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-[#08C99B] text-[#10243A] text-xs font-bold">
+          <button type="submit" className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-bold">
             {t(language, 'حفظ مجموعة الإضافات', 'Save Addon Group')}
           </button>
         </form>
 
         <div className="space-y-2">
           {addonGroups.map((g) => (
-            <div key={g.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-start justify-between gap-3">
+            <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
               <div>
                 <div className="font-bold text-sm">
-                  {g.name} · <span className="text-xs font-normal text-slate-500">{t(language, `حد أقصى ${g.maxSelect}`, `Max ${g.maxSelect}`)}</span>
+                  {g.name} · <span className="text-xs font-normal text-stone-500">{t(language, `حد أقصى ${g.maxSelect}`, `Max ${g.maxSelect}`)}</span>
                 </div>
-                <div className="text-xs text-slate-500 mt-1">
+                <div className="text-xs text-stone-500 mt-1">
                   {g.items.map((i) => `${i.label} (+${i.price})`).join(' · ')}
                 </div>
               </div>
@@ -442,10 +442,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      saveProduct(org.id, {
+      await saveProduct(org.id, {
         id: editing?.id,
         name,
         description,
@@ -469,14 +469,14 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'إدارة المنتجات', 'Products Catalog')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(language, 'أضف منتجات مؤسستك واربطها بالتصنيفات والخيارات والإضافات.', 'Add organization products with categories, options, and addons.')}
           </p>
         </div>
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
           <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
@@ -496,43 +496,43 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           {products.map((prod) => {
             const cat = categories.find((c) => c.id === prod.categoryId);
             return (
-              <div key={prod.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col">
+              <div key={prod.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col">
                 {prod.imageDataUrl ? (
                   <img
                     src={prod.imageDataUrl}
                     alt={prod.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-44 object-cover bg-slate-100"
+                    className="w-full h-44 object-cover bg-stone-100"
                   />
                 ) : (
-                  <div className="w-full h-44 bg-[#F4F7FC] dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                  <div className="w-full h-44 bg-[#FAF7F0] dark:bg-stone-800 flex items-center justify-center text-stone-400">
                     <Package className="w-10 h-10" />
                   </div>
                 )}
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-stone-500">
                       {cat?.name ?? t(language, 'بدون تصنيف', 'Uncategorized')} ·{' '}
                       {prod.isAvailable ? t(language, 'متوفر', 'Available') : t(language, 'غير متوفر', 'Unavailable')}
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
-                    <p className="mt-1 text-xs text-slate-500 line-clamp-2">{prod.description}</p>
+                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{prod.description}</p>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
-                    <span className="font-mono-num font-bold text-[#1764FF]">
+                  <div className="flex items-center justify-between pt-3 border-t border-stone-100 dark:border-stone-800">
+                    <span className="font-mono-num font-bold text-[#8A6508] dark:text-[#C9A227]">
                       {formatCurrency(prod.basePrice, org.currency, language)}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openModal(prod)}
-                        className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                        className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                       >
                         {t(language, 'تعديل', 'Edit')}
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteProduct(org.id, prod.id)}
+                        onClick={() => { void deleteProduct(org.id, prod.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
                         className="p-1 text-rose-500"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -561,7 +561,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -573,7 +573,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 step="0.5"
                 value={basePrice}
                 onChange={(e) => setBasePrice(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
               />
             </div>
           </div>
@@ -583,7 +583,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             >
               <option value="">{t(language, 'بدون تصنيف', 'None')}</option>
               {categories.map((c) => (
@@ -600,7 +600,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
 
@@ -610,10 +610,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 src={imageDataUrl}
                 alt="preview"
                 referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-lg object-cover border border-slate-200"
+                className="w-16 h-16 rounded-lg object-cover border border-stone-200"
               />
             )}
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />
               <span>{t(language, 'رفع صورة المنتج', 'Upload Product Image')}</span>
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
@@ -625,7 +625,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               <label className="block text-xs font-semibold mb-1.5">{t(language, 'خيارات المنتج المرتبطة', 'Linked Option Groups')}</label>
               <div className="flex flex-wrap gap-2">
                 {optionGroups.map((g) => (
-                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedOptions.includes(g.id)}
@@ -647,7 +647,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               <label className="block text-xs font-semibold mb-1.5">{t(language, 'إضافات المنتج المرتبطة', 'Linked Addon Groups')}</label>
               <div className="flex flex-wrap gap-2">
                 {addonGroups.map((g) => (
-                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedAddons.includes(g.id)}
@@ -676,10 +676,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
               {t(language, 'حفظ المنتج', 'Save Product')}
             </button>
           </div>
@@ -734,14 +734,14 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'العروض والخصومات', 'Offers & Discounts')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(language, 'خصم بنسبة أو مبلغ ثابت أو سعر خاص، مع حساب الخصم والتحقق منه موثوقاً في التسعير.', 'Percentage, fixed, or special price offers enforced canonically at checkout.')}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
           <span>{t(language, 'إضافة عرض', 'Create Offer')}</span>
@@ -759,17 +759,17 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {offers.map((offer: Offer) => (
-            <div key={offer.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div key={offer.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="font-bold">{offer.title}</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">{offer.description || '-'}</p>
+                  <p className="text-xs text-stone-500 mt-0.5">{offer.description || '-'}</p>
                 </div>
-                <span className={`text-xs font-semibold ${offer.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                <span className={`text-xs font-semibold ${offer.isActive ? 'text-emerald-600' : 'text-stone-400'}`}>
                   {offer.isActive ? t(language, 'مفعل', 'Active') : t(language, 'معطل', 'Inactive')}
                 </span>
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
+              <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
                 <div>
                   {offer.discountType === 'percentage'
                     ? `${offer.discountValue}%`
@@ -783,11 +783,11 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   {offer.startDate || t(language, 'فوري', 'Immediate')} → {offer.endDate || t(language, 'مفتوح', 'No end')}
                 </div>
               </div>
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => toggleOfferActive(org.id, offer.id)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                 >
                   {offer.isActive ? t(language, 'تعطيل', 'Disable') : t(language, 'تفعيل', 'Enable')}
                 </button>
@@ -809,7 +809,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -818,7 +818,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -827,7 +827,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               <select
                 value={discountType}
                 onChange={(e) => setDiscountType(e.target.value as OfferDiscountType)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               >
                 <option value="percentage">{t(language, 'نسبة مئوية %', 'Percentage %')}</option>
                 <option value="fixed">{t(language, 'مبلغ ثابت', 'Fixed Amount')}</option>
@@ -843,7 +843,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 step="0.5"
                 value={discountValue}
                 onChange={(e) => setDiscountValue(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
               />
             </div>
           </div>
@@ -852,7 +852,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
             <select
               value={scopeType}
               onChange={(e) => setScopeType(e.target.value as OfferScopeType)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             >
               <option value="all_products">{t(language, 'جميع المنتجات', 'All Products')}</option>
               <option value="products_group">{t(language, 'مجموعة منتجات محددة', 'Selected Products')}</option>
@@ -861,7 +861,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
           {scopeType !== 'all_products' && products.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {products.map((p) => (
-                <label key={p.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <label key={p.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={productIds.includes(p.id)}
@@ -879,7 +879,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               <label className="block text-xs font-medium mb-1">{t(language, 'الفروع (اتركه فارغاً لكل الفروع)', 'Branches (empty = all)')}</label>
               <div className="flex flex-wrap gap-2">
                 {branches.map((b) => (
-                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={branchIds.includes(b.id)}
@@ -900,7 +900,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -909,15 +909,15 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
               {t(language, 'حفظ العرض', 'Save Offer')}
             </button>
           </div>
@@ -943,10 +943,10 @@ export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) =
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+    <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+          <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
             <th className="py-3 px-4 text-start">{t(language, 'العرض', 'Offer')}</th>
             <th className="py-3 px-4 text-start">{t(language, 'الإجراء', 'Action')}</th>
             <th className="py-3 px-4 text-start">{t(language, 'التفاصيل', 'Details')}</th>
@@ -954,14 +954,14 @@ export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) =
             <th className="py-3 px-4 text-start">{t(language, 'التاريخ', 'Timestamp')}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
           {history.map((h) => (
             <tr key={h.id}>
               <td className="py-3 px-4 font-semibold">{h.offerTitle}</td>
-              <td className="py-3 px-4 text-xs font-semibold text-[#1764FF]">{h.action}</td>
-              <td className="py-3 px-4 text-xs text-slate-500">{h.details}</td>
+              <td className="py-3 px-4 text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">{h.action}</td>
+              <td className="py-3 px-4 text-xs text-stone-500">{h.details}</td>
               <td className="py-3 px-4 text-xs">{h.actorName}</td>
-              <td className="py-3 px-4 text-xs tabular-nums text-slate-500">{formatDateTime(h.timestamp, language)}</td>
+              <td className="py-3 px-4 text-xs tabular-nums text-stone-500">{formatDateTime(h.timestamp, language)}</td>
             </tr>
           ))}
         </tbody>
@@ -1033,14 +1033,14 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'الإعلانات والبنرات', 'Ads & Banners')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(language, 'بنرات ترويجية أعلى واجهة المتجر يمكن توجيهها إلى منتج أو تصنيف أو عرض أو فرع.', 'Promotional storefront banners linked to products, categories, offers, or branches.')}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
           <span>{t(language, 'إضافة إعلان', 'Add Banner')}</span>
@@ -1058,27 +1058,27 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {banners.map((b: Banner) => (
-            <div key={b.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div key={b.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
               {b.imageDataUrl ? (
                 <img src={b.imageDataUrl} alt={b.title} referrerPolicy="no-referrer" className="w-full h-36 object-cover" />
               ) : (
-                <div className="w-full h-36 bg-[#10243A] text-white flex items-center justify-center font-bold px-4 text-center">
+                <div className="w-full h-36 bg-[#171512] text-white flex items-center justify-center font-bold px-4 text-center">
                   {b.title}
                 </div>
               )}
               <div className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-bold text-sm">{b.title}</h3>
-                  <span className={`text-xs font-semibold ${b.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  <span className={`text-xs font-semibold ${b.isActive ? 'text-emerald-600' : 'text-stone-400'}`}>
                     {b.isActive ? t(language, 'نشط', 'Active') : t(language, 'معطل', 'Inactive')}
                   </span>
                 </div>
-                {b.description && <p className="text-xs text-slate-500">{b.description}</p>}
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {b.description && <p className="text-xs text-stone-500">{b.description}</p>}
+                <div className="flex items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
                   <button
                     type="button"
                     onClick={() => toggleBannerActive(org.id, b.id)}
-                    className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                    className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                   >
                     {b.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
                   </button>
@@ -1101,7 +1101,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -1110,7 +1110,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -1122,7 +1122,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   setTargetType(e.target.value as BannerTargetType);
                   setTargetId('');
                 }}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               >
                 <option value="none">{t(language, 'بدون رابط', 'None')}</option>
                 <option value="product">{t(language, 'منتج', 'Product')}</option>
@@ -1137,7 +1137,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 <select
                   value={targetId}
                   onChange={(e) => setTargetId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                 >
                   <option value="">{t(language, 'اختر...', 'Select...')}</option>
                   {targetChoices.map((ch) => (
@@ -1150,7 +1150,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
             )}
           </div>
           <div>
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />
               <span>{t(language, 'رفع صورة البنر', 'Upload Banner Image')}</span>
               <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
@@ -1159,18 +1159,18 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ البداية', 'Start Date')}</label>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ النهاية', 'End Date')}</label>
-              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
             </div>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
               {t(language, 'حفظ الإعلان', 'Save Banner')}
             </button>
           </div>

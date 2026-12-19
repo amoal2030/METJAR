@@ -489,13 +489,17 @@ export async function createFirestoreInvitation(params: {
   branchIds: string[];
   permissions: StaffPermissionKey[];
   actorName: string;
+  /** Predetermined id, so organization.managerId can reference the pending invite. */
+  inviteId?: string;
 }): Promise<string> {
   const services = getFirebaseServices();
   const user = services?.auth.currentUser;
   if (!services || !user) {
     throw new Error('يجب تسجيل الدخول بحساب Firebase مفعل لإنشاء دعوة.');
   }
-  const inviteRef = doc(collection(services.db, 'invitations'));
+  const inviteRef = params.inviteId
+    ? doc(services.db, 'invitations', params.inviteId)
+    : doc(collection(services.db, 'invitations'));
   const expiresAt = Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
   try {
     await setDoc(inviteRef, {

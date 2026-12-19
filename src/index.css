@@ -1,42 +1,45 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * METJAR visual identity — black, white, and gold (محمد's final decision).
+ * Gold has two working shades for accessible contrast:
+ *   --metjar-gold       bright gold for fills, borders, and accents on dark
+ *                       surfaces; pair it with black text, never white.
+ *   --metjar-gold-dark  deep gold for small text/links on light surfaces
+ *                       (5.3:1 on white) and for hover fills under white text.
+ */
+@theme {
+  --color-metjar-black: #171512;
+  --color-metjar-charcoal: #24211c;
+  --color-metjar-gold: #c9a227;
+  --color-metjar-gold-dark: #8a6508;
+  --color-metjar-gold-hover: #a67f1a;
+  --color-metjar-ivory: #faf7f0;
+  --color-metjar-surface: #ffffff;
+  --color-metjar-border: #e8e0cf;
+  --color-metjar-muted: #6b6252;
+}
+
 @layer base {
   :root {
-    --metjar-navy: #10243A;
-    --metjar-blue: #1764FF;
-    --metjar-turquoise: #08C99B;
-    --metjar-bg: #F4F7FC;
-    --metjar-surface: #FFFFFF;
+    --metjar-black: #171512;
+    --metjar-charcoal: #24211c;
+    --metjar-gold: #c9a227;
+    --metjar-gold-dark: #8a6508;
+    --metjar-gold-hover: #a67f1a;
+    --metjar-bg: #faf7f0;
+    --metjar-surface: #ffffff;
+    --metjar-border: #e8e0cf;
+    --metjar-muted: #6b6252;
+    --metjar-radius-card: 1.125rem;
+    --metjar-shadow-soft: 0 8px 28px rgb(23 21 18 / 0.055);
+    --metjar-shadow-hover: 0 14px 36px rgb(23 21 18 / 0.10);
+    color-scheme: light;
   }
 
   html {
     font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  }
-
-  .font-mono-num {
-    font-family: "IBM Plex Mono", "IBM Plex Sans Arabic", monospace;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
-}
-
-
-/* METJAR visual foundation — Phase 1 */
-@layer base {
-  :root {
-    color-scheme: light;
-    --metjar-radius-card: 1.125rem;
-    --metjar-shadow-soft: 0 8px 28px rgb(16 36 58 / 0.055);
-    --metjar-shadow-hover: 0 14px 36px rgb(16 36 58 / 0.10);
-    --metjar-border: #E7ECF3;
-    --metjar-muted: #718096;
-  }
-
-  html {
     scroll-behavior: smooth;
     background: var(--metjar-bg);
   }
@@ -45,9 +48,9 @@
     min-width: 320px;
     min-height: 100vh;
     background:
-      radial-gradient(ellipse at 8% 0%, rgb(23 100 255 / 0.045), transparent 34rem),
+      radial-gradient(ellipse at 8% 0%, rgb(201 162 39 / 0.07), transparent 34rem),
       var(--metjar-bg);
-    color: var(--metjar-navy);
+    color: var(--metjar-black);
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
@@ -62,13 +65,22 @@
 
   button:focus-visible, a:focus-visible, input:focus-visible,
   select:focus-visible, textarea:focus-visible {
-    outline: 3px solid rgb(23 100 255 / 0.24);
+    outline: 3px solid rgb(138 101 8 / 0.35);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: rgb(23 100 255 / 0.16);
-    color: var(--metjar-navy);
+    background: rgb(201 162 39 / 0.28);
+    color: var(--metjar-black);
+  }
+
+  .font-mono-num {
+    font-family: "IBM Plex Mono", "IBM Plex Sans Arabic", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -83,7 +95,7 @@
 
   main [class*="rounded-xl"][class*="border"]:hover,
   main [class*="rounded-2xl"][class*="border"]:hover {
-    border-color: #D8E2F0;
+    border-color: #d9cba3;
   }
 
   main input:not([type="checkbox"]):not([type="radio"]),
@@ -96,8 +108,8 @@
   main input:not([type="checkbox"]):not([type="radio"]):focus,
   main select:focus,
   main textarea:focus {
-    border-color: var(--metjar-blue);
-    box-shadow: 0 0 0 3px rgb(23 100 255 / 0.10);
+    border-color: var(--metjar-gold-dark);
+    box-shadow: 0 0 0 3px rgb(201 162 39 / 0.18);
     outline: none;
   }
 
@@ -112,24 +124,24 @@
 
 .dark {
   color-scheme: dark;
-  --metjar-border: #26364A;
+  --metjar-border: #44403c;
   --metjar-shadow-soft: 0 8px 28px rgb(0 0 0 / 0.16);
 }
 
 .dark body {
   background:
-    radial-gradient(ellipse at 8% 0%, rgb(23 100 255 / 0.09), transparent 34rem),
-    #020817;
+    radial-gradient(ellipse at 8% 0%, rgb(201 162 39 / 0.10), transparent 34rem),
+    #0c0a09;
 }
 
 .dark main [class*="rounded-xl"][class*="border"],
 .dark main [class*="rounded-2xl"][class*="border"] {
-  border-color: #26364A;
+  border-color: #44403c;
 }
 
 .dark main [class*="rounded-xl"][class*="border"]:hover,
 .dark main [class*="rounded-2xl"][class*="border"]:hover {
-  border-color: #3B506B;
+  border-color: #78716c;
 }
 
 @layer utilities {
@@ -139,7 +151,7 @@
 
   .metjar-glass {
     background: rgb(255 255 255 / 0.82);
-    border: 1px solid rgb(231 236 243 / 0.9);
+    border: 1px solid rgb(232 224 207 / 0.9);
     box-shadow: var(--metjar-shadow-soft);
     backdrop-filter: blur(14px);
   }

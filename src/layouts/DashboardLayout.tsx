@@ -98,7 +98,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#0B1B32] text-white border-e border-white/5 shadow-2xl">
+    <div className="flex flex-col h-full bg-[#171512] text-white border-e border-white/5 shadow-2xl">
       <div className="px-5 py-6 border-b border-white/10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <BrandMark size={34} />
@@ -106,13 +106,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <div className="text-base font-bold tracking-tight truncate">
               {t(language, 'مِتجار', 'METJAR')}
             </div>
-            <div className="text-xs text-slate-300 truncate">{roleLabel}</div>
+            <div className="text-xs text-stone-300 truncate">{roleLabel}</div>
           </div>
         </div>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10"
+          className="lg:hidden p-1.5 rounded-lg text-stone-300 hover:text-white hover:bg-white/10"
           aria-label="Close navigation"
         >
           <X className="w-5 h-5" />
@@ -129,7 +129,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           return (
             <React.Fragment key={item.id}>
               {showGroupHeader && (
-                <div className="px-3 pt-4 pb-1.5 text-[11px] font-semibold text-slate-400 tracking-wide">
+                <div className="px-3 pt-4 pb-1.5 text-[11px] font-semibold text-stone-400 tracking-wide">
                   {language === 'ar' ? item.groupAr : item.groupEn}
                 </div>
               )}
@@ -141,8 +141,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 }}
                 className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-white text-[#10243A] shadow-lg shadow-black/10 ring-1 ring-white/15'
-                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    ? 'bg-white text-[#171512] shadow-lg shadow-black/10 ring-1 ring-[#C9A227]/50'
+                    : 'text-stone-300 hover:bg-white/8 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -154,7 +154,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
                   <span
                     className={`text-xs tabular-nums px-1.5 py-0.5 rounded font-semibold ${
-                      isActive ? 'bg-white/20 text-white' : 'bg-[#08C99B]/20 text-[#08C99B]'
+                      isActive ? 'bg-[#C9A227]/25 text-[#8A6508]' : 'bg-[#C9A227]/20 text-[#C9A227]'
                     }`}
                   >
                     {item.badgeCount}
@@ -171,7 +171,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <button
             type="button"
             onClick={() => onOpenStorefront(storeSlug)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#08C99B] hover:bg-[#07b38a] text-[#10243A] text-xs font-bold transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-bold transition-colors whitespace-nowrap"
           >
             <ExternalLink className="w-4 h-4 shrink-0" />
             <span>{t(language, 'معاينة واجهة المتجر', 'Open Storefront')}</span>
@@ -192,13 +192,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         <div className="flex items-center justify-between gap-2 px-1 pt-1">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white truncate">{session?.name}</p>
-            <p className="text-[11px] text-slate-400 truncate">{session?.email}</p>
+            <p className="text-[11px] text-stone-400 truncate">{session?.email}</p>
           </div>
           <button
             type="button"
             onClick={() => void logout()}
             title={t(language, 'تسجيل الخروج', 'Sign Out')}
-            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            className="p-2 rounded-lg text-stone-300 hover:text-white hover:bg-white/10 transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -208,7 +208,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F4F7FC] dark:bg-slate-950 text-[#10243A] dark:text-slate-100 metjar-dashboard">
+    <div className="min-h-screen flex bg-[#FAF7F0] dark:bg-stone-950 text-[#171512] dark:text-stone-100 metjar-dashboard">
       <aside className="hidden lg:block w-[280px] shrink-0 sticky top-0 h-screen">
         {renderSidebarContent()}
       </aside>
@@ -223,23 +223,23 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-7 py-4 shadow-[0_4px_24px_rgba(16,36,58,0.035)]">
+        <header className="sticky top-0 z-30 bg-white/85 dark:bg-stone-900/85 backdrop-blur-xl border-b border-stone-200/80 dark:border-stone-800 px-4 sm:px-7 py-4 shadow-[0_4px_24px_rgba(23,21,18,0.035)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                className="lg:hidden p-2 rounded-lg border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300"
                 aria-label="Open menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
               <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold text-[#10243A] dark:text-white truncate">
+                <h1 className="text-base sm:text-lg font-bold text-[#171512] dark:text-white truncate">
                   {title}
                 </h1>
                 {subtitle && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{subtitle}</p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 truncate">{subtitle}</p>
                 )}
               </div>
             </div>
@@ -249,7 +249,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <button
                 type="button"
                 onClick={toggleLanguage}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
               >
                 <Languages className="w-4 h-4" />
                 <span>{language === 'ar' ? 'EN' : 'AR'}</span>
@@ -257,7 +257,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-lg border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
                 aria-label={t(language, 'تبديل المظهر', 'Toggle Theme')}
               >
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -279,16 +279,16 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         subtitle={session?.email}
       >
         <div className="space-y-4">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 p-4 space-y-2 text-xs">
+          <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold">{t(language, 'تسجيل الدخول عبر Google', 'Google Provider')}</span>
-              <span className={hasGoogle ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
+              <span className={hasGoogle ? 'text-emerald-600 font-bold' : 'text-stone-400'}>
                 {hasGoogle ? t(language, 'مربوط', 'Linked') : t(language, 'غير مربوط', 'Not Linked')}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="font-semibold">{t(language, 'البريد وكلمة المرور', 'Email / Password')}</span>
-              <span className={hasPassword ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
+              <span className={hasPassword ? 'text-emerald-600 font-bold' : 'text-stone-400'}>
                 {hasPassword ? t(language, 'مربوط', 'Linked') : t(language, 'غير مربوط', 'Not Linked')}
               </span>
             </div>
@@ -299,7 +299,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               type="button"
               disabled={linkingBusy}
               onClick={() => void handleLinkGoogle()}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+              className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{t(language, 'ربط حساب Google بهذا الحساب', 'Link Google Account')}</span>
@@ -307,7 +307,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           )}
 
           {!hasPassword && (
-            <form onSubmit={(e) => void handleLinkPassword(e)} className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <form onSubmit={(e) => void handleLinkPassword(e)} className="space-y-3 pt-2 border-t border-stone-200 dark:border-stone-800">
               <label className="block text-xs font-medium">
                 {t(language, 'إضافة كلمة مرور للدخول بالبريد (8 أحرف فأكثر)', 'Add Email/Password credential (min 8 chars)')}
               </label>
@@ -317,12 +317,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 required
                 value={linkPassword}
                 onChange={(e) => setLinkPassword(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
               <button
                 type="submit"
                 disabled={linkingBusy}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#1764FF] text-white text-xs font-semibold"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold"
               >
                 {t(language, 'تفعيل الدخول بكلمة المرور', 'Link Email/Password')}
               </button>

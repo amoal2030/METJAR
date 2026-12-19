@@ -6,7 +6,7 @@ interface StatCardProps {
   value: string | number;
   sublabel?: string;
   icon?: LucideIcon;
-  tone?: 'navy' | 'blue' | 'turquoise' | 'amber';
+  tone?: 'ink' | 'gold' | 'charcoal' | 'amber';
 }
 
 export const StatCard: React.FC<StatCardProps> = ({
@@ -14,24 +14,24 @@ export const StatCard: React.FC<StatCardProps> = ({
   value,
   sublabel,
   icon: Icon,
-  tone = 'blue',
+  tone = 'gold',
 }) => {
   const toneClasses = {
-    navy: 'text-[#10243A] dark:text-slate-100 bg-[#10243A]/8 dark:bg-slate-800',
-    blue: 'text-[#1764FF] bg-[#1764FF]/10',
-    turquoise: 'text-[#08C99B] bg-[#08C99B]/12',
+    ink: 'text-[#171512] dark:text-stone-100 bg-[#171512]/8 dark:bg-stone-800',
+    gold: 'text-[#8A6508] dark:text-[#C9A227] bg-[#C9A227]/10',
+    charcoal: 'text-[#C9A227] bg-[#171512] dark:bg-stone-800',
     amber: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
   }[tone];
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-start justify-between gap-4">
+    <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">{label}</p>
-        <p className="mt-2 text-2xl font-bold text-[#10243A] dark:text-white tabular-nums tracking-tight">
+        <p className="text-xs font-medium text-stone-500 dark:text-stone-400 truncate">{label}</p>
+        <p className="mt-2 text-2xl font-bold text-[#171512] dark:text-white tabular-nums tracking-tight">
           {value}
         </p>
         {sublabel && (
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">{sublabel}</p>
+          <p className="mt-1.5 text-xs text-stone-500 dark:text-stone-400 truncate">{sublabel}</p>
         )}
       </div>
       {Icon && (

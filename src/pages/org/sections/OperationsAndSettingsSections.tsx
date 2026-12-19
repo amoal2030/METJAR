@@ -21,6 +21,7 @@ import { useTheme } from '../../../contexts/ThemeContext';
 import { usePlatform } from '../../../contexts/PlatformContext';
 import { useToast } from '../../../contexts/ToastContext';
 import { EmptyState } from '../../../components/common/EmptyState';
+import { storefrontUrl } from '../../../utils/storefrontRouting';
 import { Modal } from '../../../components/common/Modal';
 import { StatCard } from '../../../components/common/StatCard';
 import {
@@ -114,7 +115,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'إدارة الموظفين والدعوات', 'Employees & Invitations')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(
               language,
               'إصدار دعوات موظفين مربوطة بفروع ومهام محددة دون منح أي صلاحيات إدارية تلقائياً.',
@@ -125,7 +126,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <UserPlus className="w-4 h-4" />
           <span>{t(language, 'دعوة موظف', 'Invite Employee')}</span>
@@ -133,18 +134,18 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       </div>
 
       {employeeInvites.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
           <h3 className="text-sm font-bold">{t(language, 'دعوات الموظفين', 'Employee Invitations')}</h3>
           <div className="space-y-2.5">
             {employeeInvites.map((inv) => (
               <div
                 key={inv.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-[#F4F7FC] dark:bg-slate-950 text-xs"
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-stone-100 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 text-xs"
               >
                 <div>
                   <div className="font-bold text-sm">{inv.invitedName}</div>
-                  <div className="text-slate-500 font-mono-num">{inv.invitedEmail}</div>
-                  <div className="text-slate-500 mt-1">
+                  <div className="text-stone-500 font-mono-num">{inv.invitedEmail}</div>
+                  <div className="text-stone-500 mt-1">
                     {inv.permissions.length} {t(language, 'صلاحية', 'permissions')} ·{' '}
                     {inv.branchIds.length === 0
                       ? t(language, 'كل الفروع', 'All branches')
@@ -199,11 +200,11 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       ) : employeeList.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {employeeList.map((st) => (
-            <div key={st.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div key={st.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="font-bold">{st.name}</h3>
-                  <p className="text-xs text-slate-500 font-mono-num">{st.email}</p>
+                  <p className="text-xs text-stone-500 font-mono-num">{st.email}</p>
                 </div>
                 <button
                   type="button"
@@ -215,7 +216,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                   {st.isActive ? t(language, 'نشط', 'Active') : t(language, 'معطل', 'Disabled')}
                 </button>
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
+              <div className="text-xs text-stone-600 dark:text-stone-400">
                 <span className="font-semibold">{t(language, 'الفروع المرتبطة:', 'Branches:')} </span>
                 {st.branchIds.length === 0
                   ? t(language, 'غير مرتبط بفرع', 'No branches assigned')
@@ -224,7 +225,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                       .filter(Boolean)
                       .join(' · ')}
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-stone-500">
                 {st.permissions.length} {t(language, 'صلاحية مفعلة', 'enabled permissions')}
               </div>
             </div>
@@ -237,11 +238,11 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1">{t(language, 'اسم الموظف *', 'Name *')}</label>
-              <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">{t(language, 'البريد الإلكتروني المدعو *', 'Invited Email *')}</label>
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
             </div>
           </div>
 
@@ -252,7 +253,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {branches.map((b) => (
-                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={branchIds.includes(b.id)}
@@ -284,7 +285,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                   />
                   <span>
                     <strong className="block">{PERMISSION_LABELS[perm][language]}</strong>
-                    <span className="text-slate-500">
+                    <span className="text-stone-500">
                       {language === 'ar' ? PERMISSION_LABELS[perm].descAr : PERMISSION_LABELS[perm].descEn}
                     </span>
                   </span>
@@ -293,7 +294,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-stone-500">
             {t(
               language,
               'سيفعّل الموظف حسابه عبر بوابة الموظفين باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المؤكد.',
@@ -302,10 +303,10 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           </p>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" disabled={submitting} className="px-5 py-2 rounded-lg bg-[#1764FF] disabled:opacity-50 text-white text-sm font-semibold">
+            <button type="submit" disabled={submitting} className="px-5 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-semibold">
               {t(language, 'إرسال الدعوة', 'Send Invitation')}
             </button>
           </div>
@@ -337,18 +338,18 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-bold">{t(language, 'مصفوفة الصلاحيات وربط الفروع', 'Permissions & Branch Binding Matrix')}</h2>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-stone-500">
           {t(language, 'لا يملك الموظفون أي صلاحيات إدارية (مثل الفوترة أو حذف المؤسسة أو إعدادات الدفع).', 'Staff never inherit administrative or payment secret access.')}
         </p>
       </div>
 
       <div className="space-y-4">
         {staffList.map((st) => (
-          <div key={st.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div key={st.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100 dark:border-stone-800">
               <div>
                 <h3 className="font-bold">{st.name}</h3>
-                <p className="text-xs text-slate-500 font-mono-num">{st.email}</p>
+                <p className="text-xs text-stone-500 font-mono-num">{st.email}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {branches.map((br) => {
@@ -366,8 +367,8 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                       }}
                       className={`px-2.5 py-1 rounded text-xs font-semibold border ${
                         linked
-                          ? 'bg-[#10243A] text-white border-[#10243A]'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          ? 'bg-[#171512] text-white border-[#171512]'
+                          : 'border-stone-200 dark:border-stone-700 text-stone-500'
                       }`}
                     >
                       {br.name}
@@ -385,8 +386,8 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                     key={perm}
                     className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer text-xs ${
                       enabled
-                        ? 'border-[#1764FF] bg-[#1764FF]/5'
-                        : 'border-slate-200 dark:border-slate-800'
+                        ? 'border-[#C9A227] bg-[#C9A227]/5'
+                        : 'border-stone-200 dark:border-stone-800'
                     }`}
                   >
                     <input
@@ -403,7 +404,7 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                     />
                     <div>
                       <div className="font-semibold">{PERMISSION_LABELS[perm][language]}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
+                      <div className="text-[11px] text-stone-500 mt-0.5">
                         {language === 'ar' ? PERMISSION_LABELS[perm].descAr : PERMISSION_LABELS[perm].descEn}
                       </div>
                     </div>
@@ -447,7 +448,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'إدارة الطلبات والتنبيهات', 'Orders & Live Pipeline')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(
               language,
               'تسجيل كامل لتوقيت كل حالة واسم الموظف المنفذ. حالة الدفع محمية ولا يمكن تعديلها يدوياً.',
@@ -466,8 +467,8 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
             }}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors ${
               soundAlertEnabled
-                ? 'border-[#08C99B] bg-[#08C99B]/10 text-[#10243A] dark:text-[#08C99B]'
-                : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                ? 'border-[#C9A227] bg-[#C9A227]/10 text-[#171512] dark:text-[#C9A227]'
+                : 'border-stone-200 dark:border-stone-700 text-stone-500'
             }`}
           >
             {soundAlertEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -485,7 +486,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
         <select
           value={branchFilter}
           onChange={(e) => setBranchFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs font-semibold"
         >
           <option value="all">{t(language, 'جميع الفروع', 'All Branches')}</option>
           {branches.map((b) => (
@@ -498,7 +499,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs font-semibold"
         >
           <option value="all">{t(language, 'كل الحالات', 'All Statuses')}</option>
           {ORDER_FLOW.map((st) => (
@@ -518,27 +519,27 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
       ) : (
         <div className="space-y-4">
           {orders.map((ord) => (
-            <div key={ord.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div key={ord.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono-num text-base font-bold text-[#10243A] dark:text-white">
+                    <span className="font-mono-num text-base font-bold text-[#171512] dark:text-white">
                       {ord.orderNumber}
                     </span>
-                    <span className="text-xs text-slate-400">·</span>
-                    <span className="text-xs font-semibold text-[#1764FF]">
+                    <span className="text-xs text-stone-400">·</span>
+                    <span className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">
                       {ORDER_STATUS_LABELS[ord.status][language]}
                     </span>
-                    <span className="text-xs text-slate-400">·</span>
-                    <span className="text-xs text-slate-500">{ord.branchName}</span>
+                    <span className="text-xs text-stone-400">·</span>
+                    <span className="text-xs text-stone-500">{ord.branchName}</span>
                   </div>
-                  <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                     {ord.customerName} · <span className="font-mono-num">{ord.customerPhone}</span> ·{' '}
                     {ord.fulfillmentType === 'delivery'
                       ? `${t(language, 'توصيل:', 'Delivery:')} ${ord.customerAddress}`
                       : t(language, 'استلام من الفرع', 'Branch Pickup')}
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <div className="mt-1 text-[11px] text-stone-400 flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
                     <span>{PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}</span>
                     <span>·</span>
@@ -547,10 +548,10 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </div>
 
                 <div className="text-end">
-                  <div className="text-lg font-bold font-mono-num text-[#10243A] dark:text-white">
+                  <div className="text-lg font-bold font-mono-num text-[#171512] dark:text-white">
                     {formatCurrency(ord.grandTotal, org.currency, language)}
                   </div>
-                  <div className="text-[11px] text-slate-500 tabular-nums">
+                  <div className="text-[11px] text-stone-500 tabular-nums">
                     {t(language, 'خصم:', 'Discount:')} {formatCurrency(ord.discountTotal, org.currency, language)} ·{' '}
                     {t(language, 'توصيل:', 'Delivery:')} {formatCurrency(ord.deliveryFee, org.currency, language)}
                   </div>
@@ -558,7 +559,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
               </div>
 
               {/* Order Items */}
-              <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 p-3 space-y-1.5 text-xs">
+              <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 p-3 space-y-1.5 text-xs">
                 {ord.items.map((item, i) => (
                   <div key={i} className="flex justify-between gap-2">
                     <div>
@@ -566,7 +567,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                         {item.quantity}× {item.productName}
                       </span>
                       {(item.selectedOptions.length > 0 || item.selectedAddons.length > 0) && (
-                        <span className="text-slate-500 ms-2">
+                        <span className="text-stone-500 ms-2">
                           {[
                             ...item.selectedOptions.map((o) => `${o.groupName}: ${o.choiceLabel}`),
                             ...item.selectedAddons.map((a) => `+ ${a.itemLabel}`),
@@ -583,8 +584,8 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
 
               {/* Status Controls */}
               {canUpdateStatus && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-xs text-slate-500 me-1">{t(language, 'تغيير الحالة:', 'Set Status:')}</span>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                  <span className="text-xs text-stone-500 me-1">{t(language, 'تغيير الحالة:', 'Set Status:')}</span>
                   {ORDER_FLOW.map((st) => (
                     <button
                       key={st}
@@ -603,8 +604,8 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                       }}
                       className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors ${
                         ord.status === st
-                          ? 'bg-[#1764FF] text-white border-[#1764FF]'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-[#1764FF]'
+                          ? 'bg-[#C9A227] text-[#171512] border-[#C9A227]'
+                          : 'border-stone-200 dark:border-stone-700 hover:border-[#C9A227]'
                       }`}
                     >
                       {ORDER_STATUS_LABELS[st][language]}
@@ -614,14 +615,14 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
               )}
 
               {/* Timeline */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+              <div className="pt-2 border-t border-stone-100 dark:border-stone-800">
+                <div className="text-[11px] font-semibold text-stone-500 mb-1.5">
                   {t(language, 'السجل الزمني للطلب', 'Order Timeline')}
                 </div>
-                <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-500">
+                <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-stone-500">
                   {ord.timeline.map((entry, idx) => (
                     <span key={idx}>
-                      <strong className="text-[#10243A] dark:text-slate-300">
+                      <strong className="text-[#171512] dark:text-stone-300">
                         {ORDER_STATUS_LABELS[entry.status][language]}
                       </strong>{' '}
                       ({entry.actorName} · {formatDateTime(entry.timestamp, language)})
@@ -653,10 +654,10 @@ export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+    <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+          <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
             <th className="py-3 px-4 text-start">{t(language, 'العميل', 'Customer')}</th>
             <th className="py-3 px-4 text-start">{t(language, 'رقم الجوال', 'Phone')}</th>
             <th className="py-3 px-4 text-start">{t(language, 'آخر عنوان', 'Last Address')}</th>
@@ -664,12 +665,12 @@ export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
             <th className="py-3 px-4 text-end">{t(language, 'إجمالي الإنفاق', 'Total Spent')}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
           {customers.map((c) => (
             <tr key={c.id}>
               <td className="py-3 px-4 font-semibold">{c.name}</td>
               <td className="py-3 px-4 font-mono-num">{c.phone}</td>
-              <td className="py-3 px-4 text-xs text-slate-500">{c.lastAddress || '-'}</td>
+              <td className="py-3 px-4 text-xs text-stone-500">{c.lastAddress || '-'}</td>
               <td className="py-3 px-4 tabular-nums">{c.ordersCount}</td>
               <td className="py-3 px-4 text-end font-mono-num font-semibold">
                 {formatCurrency(c.totalSpent, org.currency, language)}
@@ -693,15 +694,15 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#1764FF]/10 text-[#1764FF] flex items-center justify-center">
+            <div className="w-10 h-10 rounded-lg bg-[#C9A227]/10 text-[#8A6508] dark:text-[#C9A227] flex items-center justify-center">
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-lg font-bold">{t(language, 'بوابة الدفع Moyasar الخاصة بالمؤسسة', 'Organization Moyasar Gateway')}</h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-stone-500">
                 {t(language, 'المدفوعات تذهب مباشرة إلى حساب التاجر الخاص بمؤسستك وليس لحساب المنصة.', 'Payments settle directly into your organization merchant account.')}
               </p>
             </div>
@@ -713,8 +714,8 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
           </span>
         </div>
 
-        <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-          <p className="font-bold text-[#10243A] dark:text-white">
+        <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 border border-stone-200 dark:border-stone-800 p-4 space-y-2 text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+          <p className="font-bold text-[#171512] dark:text-white">
             {t(language, 'الضوابط الأمنية المعتمدة لبوابة Moyasar:', 'Enforced Moyasar Security Architecture:')}
           </p>
           <ul className="list-disc list-inside space-y-1">
@@ -726,10 +727,14 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
         </div>
 
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            setMoyasarDeferredStatus(org.id, accountLabel);
-            showToast(t(language, 'تم حفظ تفضيل تأجيل ربط Moyasar للمؤسسة.', 'Moyasar deferred preference saved.'), 'success');
+            try {
+              await setMoyasarDeferredStatus(org.id, accountLabel);
+              showToast(t(language, 'تم حفظ تفضيل تأجيل ربط Moyasar للمؤسسة.', 'Moyasar deferred preference saved.'), 'success');
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+            }
           }}
           className="flex flex-wrap items-end gap-3 pt-2"
         >
@@ -742,12 +747,12 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
               value={accountLabel}
               onChange={(e) => setAccountLabel(e.target.value)}
               placeholder={t(language, 'مثال: حساب تاجر شركة المذاق', 'e.g. Store Merchant Account')}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+            className="px-4 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
           >
             {t(language, 'تثبيت حالة التأجيل الآمن', 'Save Deferred Status')}
           </button>
@@ -781,17 +786,17 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-2">
-        <div className="text-xs text-slate-500">{t(language, 'الرابط الافتراضي المجاني (متاح دائماً)', 'Free Default Storefront URL (Always Available)')}</div>
-        <div className="font-mono-num text-sm font-bold text-[#1764FF]">
-          {window.location.origin}/store/{store.slug}
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-2">
+        <div className="text-xs text-stone-500">{t(language, 'الرابط الافتراضي المجاني (متاح دائماً)', 'Free Default Storefront URL (Always Available)')}</div>
+        <div className="font-mono-num text-sm font-bold text-[#8A6508] dark:text-[#C9A227]">
+          {storefrontUrl(store.slug, window.location.origin)}
         </div>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-stone-500">
           {t(language, 'النطاق الخاص اختياري تماماً؛ وفي حال تعطل أي نطاق خاص يبقى الرابط الافتراضي فعالاً.', 'Custom domains are strictly optional; the default URL remains active even if a custom domain fails.')}
         </p>
       </div>
 
-      <form onSubmit={handleAdd} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <form onSubmit={handleAdd} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
         <h2 className="text-base font-bold">{t(language, 'ربط نطاق خاص اختياري', 'Link Optional Custom Domain')}</h2>
         <div className="flex flex-wrap gap-3">
           <input
@@ -799,9 +804,9 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
             value={domainInput}
             onChange={(e) => setDomainInput(e.target.value)}
             placeholder="shop.yourdomain.com"
-            className="flex-1 min-w-[220px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono-num"
+            className="flex-1 min-w-[220px] rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm font-mono-num"
           />
-          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
             <Plus className="w-4 h-4" />
             <span>{t(language, 'إضافة النطاق', 'Add Domain')}</span>
           </button>
@@ -811,17 +816,17 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
       {domains.length > 0 && (
         <div className="space-y-3">
           {domains.map((dom) => (
-            <div key={dom.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div key={dom.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-mono-num font-bold text-sm">
-                  <Globe className="w-4 h-4 text-[#1764FF]" />
+                  <Globe className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
                   <span>{dom.domain}</span>
                 </div>
                 <span className="text-xs font-semibold text-amber-600">
                   {t(language, 'بانتظار إعداد سجلات DNS والتحقق الفعلي', 'Pending DNS Verification')}
                 </span>
               </div>
-              <div className="rounded-lg bg-[#F4F7FC] dark:bg-slate-950 p-3 text-xs font-mono-num space-y-1">
+              <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 p-3 text-xs font-mono-num space-y-1">
                 <div>TXT Record: _metjar-verification → {dom.verificationToken}</div>
                 <div>CNAME Record: {dom.domain} → stores.metjar.platform</div>
               </div>
@@ -835,7 +840,7 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
                       'info'
                     );
                   }}
-                  className="px-3 py-1.5 rounded border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                  className="px-3 py-1.5 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                 >
                   {t(language, 'فحص التحقق', 'Check Verification')}
                 </button>
@@ -917,14 +922,14 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{t(language, 'التقارير والتحليلات', 'Reports & Analytics')}</h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             {t(language, 'بيانات معزولة تماماً لمؤسستك مع التصفية والتصدير بصيغة CSV.', 'Strictly isolated to your organization with date/branch filters and CSV export.')}
           </p>
         </div>
         <button
           type="button"
           onClick={handleExportCsv}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#10243A] hover:bg-[#1764FF] text-white text-xs font-semibold transition-colors"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
         >
           <Download className="w-4 h-4" />
           <span>{t(language, 'تصدير CSV', 'Export CSV')}</span>
@@ -932,11 +937,11 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
         <select
           value={branchId}
           onChange={(e) => setBranchId(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
         >
           <option value="all">{t(language, 'كل الفروع', 'All Branches')}</option>
           {branches.map((b) => (
@@ -946,7 +951,7 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
         >
           <option value="all">{t(language, 'كل الحالات', 'All Statuses')}</option>
           {ORDER_FLOW.map((st) => (
@@ -957,13 +962,13 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           type="date"
           value={fromDate}
           onChange={(e) => setFromDate(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
         />
         <input
           type="date"
           value={toDate}
           onChange={(e) => setToDate(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
         />
       </div>
 
@@ -972,13 +977,13 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           label={t(language, 'الطلبات المطابقة', 'Filtered Orders')}
           value={filteredOrders.length}
           icon={ShoppingBag}
-          tone="blue"
+          tone="gold"
         />
         <StatCard
           label={t(language, 'صافي المبيعات', 'Filtered Sales')}
           value={formatCurrency(totalRevenue, org.currency, language)}
           icon={BarChart3}
-          tone="turquoise"
+          tone="charcoal"
         />
         <StatCard
           label={t(language, 'متوسط قيمة الطلب', 'Average Order Value')}
@@ -988,20 +993,20 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
             language
           )}
           icon={CheckCircle2}
-          tone="navy"
+          tone="ink"
         />
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
         <h3 className="text-base font-bold mb-3">{t(language, 'المنتجات الأكثر طلباً', 'Top Ordered Products')}</h3>
         {topProducts.length === 0 ? (
-          <p className="text-xs text-slate-500">{t(language, 'لا توجد مبيعات مسجلة ضمن الفلتر المحدد.', 'No product sales recorded for this filter.')}</p>
+          <p className="text-xs text-stone-500">{t(language, 'لا توجد مبيعات مسجلة ضمن الفلتر المحدد.', 'No product sales recorded for this filter.')}</p>
         ) : (
           <div className="space-y-2">
             {topProducts.map((tp) => (
-              <div key={tp.name} className="flex items-center justify-between text-sm py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
+              <div key={tp.name} className="flex items-center justify-between text-sm py-2 border-b border-stone-100 dark:border-stone-800 last:border-0">
                 <span className="font-medium">{tp.name}</span>
-                <span className="font-mono-num text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-mono-num text-xs text-stone-600 dark:text-stone-300">
                   {tp.qty} {t(language, 'وحدة', 'units')} · {formatCurrency(tp.revenue, org.currency, language)}
                 </span>
               </div>
@@ -1025,33 +1030,37 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
 
   const orgAudit = db.auditLogs.filter((l) => l.orgId === org.id).slice(0, 15);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateOrganizationSettings(org.id, {
+    try {
+      await updateOrganizationSettings(org.id, {
       name,
       businessType,
       currency,
       defaultDeliveryFee: Number(defaultDeliveryFee) || 0,
-    });
-    showToast(t(language, 'تم حفظ إعدادات المؤسسة.', 'Organization settings saved.'), 'success');
+      });
+      showToast(t(language, 'تم حفظ إعدادات المؤسسة.', 'Organization settings saved.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+    }
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <form onSubmit={handleSave} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <form onSubmit={handleSave} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
         <h2 className="text-lg font-bold">{t(language, 'إعدادات المؤسسة', 'Organization Settings')}</h2>
         <div>
           <label className="block text-xs font-medium mb-1">{t(language, 'اسم المؤسسة', 'Organization Name')}</label>
-          <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1">{t(language, 'النشاط التجاري', 'Business Type')}</label>
-          <input type="text" value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          <input type="text" value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, 'العملة', 'Currency')}</label>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm">
               <option value="SAR">SAR</option>
               <option value="AED">AED</option>
               <option value="KWD">KWD</option>
@@ -1060,24 +1069,24 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, 'رسوم التوصيل الافتراضية', 'Default Delivery Fee')}</label>
-            <input type="number" min="0" step="0.5" value={defaultDeliveryFee} onChange={(e) => setDefaultDeliveryFee(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num" />
+            <input type="number" min="0" step="0.5" value={defaultDeliveryFee} onChange={(e) => setDefaultDeliveryFee(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num" />
           </div>
         </div>
-        <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#1764FF] text-white text-sm font-semibold">
+        <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
           {t(language, 'حفظ الإعدادات', 'Save Settings')}
         </button>
       </form>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3">
         <h3 className="text-base font-bold">{t(language, 'سجل تدقيق المؤسسة', 'Organization Audit Log')}</h3>
         {orgAudit.length === 0 ? (
-          <p className="text-xs text-slate-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit logs yet.')}</p>
+          <p className="text-xs text-stone-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit logs yet.')}</p>
         ) : (
           <div className="space-y-2.5 max-h-[300px] overflow-y-auto">
             {orgAudit.map((log) => (
-              <div key={log.id} className="pb-2 border-b border-slate-100 dark:border-slate-800 last:border-0 text-xs">
+              <div key={log.id} className="pb-2 border-b border-stone-100 dark:border-stone-800 last:border-0 text-xs">
                 <div className="font-semibold">{log.action}</div>
-                <div className="text-slate-500">
+                <div className="text-stone-500">
                   {log.actorName} · {log.target} · {formatDateTime(log.timestamp, language)}
                 </div>
               </div>

@@ -22,7 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-const PROJECT_ID = 'maneom-matkar';
+const PROJECT_ID = 'demo-metjar'; // emulator-only demo project; never the real Firebase project
 const RULES = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
 let testEnv: RulesTestEnvironment;
@@ -134,7 +134,7 @@ async function seedBaselineData() {
         slug: orgId,
         description: 'Store description',
         logoDataUrl: null,
-        palette: { primary: '#10243A', secondary: '#1764FF', accent: '#08C99B', surface: '#F4F7FC', acceptedFromLogo: false },
+        palette: { primary: '#171512', secondary: '#8A6508', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
         suggestedPalettes: [],
         activeSuggestionIndex: 0,
         moyasarStatus: 'not_configured',
@@ -371,6 +371,8 @@ test.before(async () => {
     projectId: PROJECT_ID,
     firestore: {
       rules: RULES,
+      host: '127.0.0.1',
+      port: 8080,
     },
   });
 });
