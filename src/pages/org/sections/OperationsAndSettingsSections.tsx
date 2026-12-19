@@ -173,8 +173,13 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        revokeInvitation(org.id, inv.id);
-                        showToast(t(language, 'تم إلغاء دعوة الموظف.', 'Employee invitation revoked.'), 'info');
+                        void revokeInvitation(org.id, inv.id)
+                          .then(() =>
+                            showToast(t(language, 'تم إلغاء دعوة الموظف.', 'Employee invitation revoked.'), 'info')
+                          )
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Error', 'error')
+                          );
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600"
                     >

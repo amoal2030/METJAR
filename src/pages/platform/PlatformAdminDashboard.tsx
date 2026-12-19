@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
   Building2,
@@ -6,7 +6,10 @@ import {
   CreditCard,
   ExternalLink,
   GitBranch,
+  Eye,
   LayoutDashboard,
+  MailPlus,
+  MapPin,
   Plus,
   Power,
   Settings,
@@ -25,6 +28,8 @@ import { Modal } from '../../components/common/Modal';
 import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
 import { formatDateTime, t } from '../../utils/i18n';
 import { storefrontPath } from '../../utils/storefrontRouting';
+import { resolveOrganizationManager } from '../../services/firestoreDataService';
+import type { Organization } from '../../types/metjar';
 
 interface PlatformAdminDashboardProps {
   onOpenStorefront: (slug: string) => void;
@@ -40,6 +45,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     toggleOrganizationStatus,
     updatePlatformSettings,
     toggleAccountActive,
+    inviteOrganizationManager,
     revokeInvitation,
     resetCatalogCache,
   } = usePlatform();
@@ -49,6 +55,18 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const [activeSection, setActiveSection] = useState<string>('overview');
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
+  const [confirmToggleOrg, setConfirmToggleOrg] = useState<Organization | null>(null);
+  const [inviteOrg, setInviteOrg] = useState<Organization | null>(null);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const detailRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (selectedOrgId && activeSection === 'organizations') {
+      detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [selectedOrgId, activeSection]);
 
   // Create Store form (manager provisioned via verified invitation — no shared plaintext password)
   const [orgName, setOrgName] = useState('');
@@ -90,6 +108,99 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const suspendedOrgsCount = db.organizations.filter((o) => o.status === 'suspended').length;
   const orgManagers = db.accounts.filter((a) => a.role === 'organization_manager');
   const managerInvitations = db.invitations.filter((inv) => inv.targetRole === 'organization_manager');
+  const selectedOrg = db.organizations.find((o) => o.id === selectedOrgId) ?? null;
+
+  const openOrganizationDetails = (orgId: string) => {
+    setSelectedOrgId(orgId);
+    setActiveSection('organizations');
+  };
+
+  const managerSummary = (org: Organization) => {
+    const link = resolveOrganizationManager(org, db.accounts, db.invitations);
+    if (link.kind === 'account') {
+      return {
+        name: link.account.name || '—',
+        email: link.account.email,
+        label: link.account.isActive
+          ? t(language, 'مدير مفعّل', 'Active manager')
+          : t(language, 'مدير موقوف', 'Disabled manager'),
+        tone: link.account.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
+      };
+    }
+    if (link.kind === 'invitation') {
+      const inv = link.invitation;
+      return {
+        name: inv.invitedName || '—',
+        email: inv.invitedEmail,
+        label:
+          inv.status === 'pending'
+            ? t(language, 'دعوة بانتظار التفعيل', 'Invitation pending')
+            : inv.status === 'accepted'
+              ? t(language, 'دعوة مقبولة', 'Invitation accepted')
+              : inv.status === 'expired'
+                ? t(language, 'دعوة منتهية', 'Invitation expired')
+                : t(language, 'دعوة ملغاة', 'Invitation revoked'),
+        tone: inv.status === 'pending' ? 'text-amber-600 dark:text-amber-400' : 'text-stone-500',
+      };
+    }
+    return {
+      name: t(language, 'لا يوجد مدير مرتبط بعد', 'No manager linked yet'),
+      email: '',
+      label: t(language, 'يلزم إصدار دعوة مدير', 'Manager invitation needed'),
+      tone: 'text-rose-600 dark:text-rose-400',
+    };
+  };
+
+  const handleToggleOrganization = async () => {
+    if (!confirmToggleOrg) return;
+    setSubmitting(true);
+    try {
+      await toggleOrganizationStatus(confirmToggleOrg.id);
+      showToast(
+        confirmToggleOrg.status === 'active'
+          ? t(language, `تم تعليق مؤسسة "${confirmToggleOrg.name}".`, `Organization "${confirmToggleOrg.name}" suspended.`)
+          : t(language, `تم تفعيل مؤسسة "${confirmToggleOrg.name}".`, `Organization "${confirmToggleOrg.name}" activated.`),
+        'success'
+      );
+      setConfirmToggleOrg(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openInviteManager = (org: Organization) => {
+    const link = resolveOrganizationManager(org, db.accounts, db.invitations);
+    setInviteName(link.kind === 'invitation' ? link.invitation.invitedName : '');
+    setInviteEmail(link.kind === 'invitation' ? link.invitation.invitedEmail : '');
+    setInviteOrg(org);
+  };
+
+  const handleInviteManager = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteOrg) return;
+    setSubmitting(true);
+    try {
+      const invitation = await inviteOrganizationManager(inviteOrg.id, {
+        name: inviteName,
+        email: inviteEmail,
+      });
+      showToast(
+        t(
+          language,
+          `تم إصدار دعوة مدير مؤسسة "${inviteOrg.name}" للبريد ${invitation.invitedEmail}. يفعّلها المدير من بوابة مديري المؤسسات بالبريد نفسه.`,
+          `Manager invitation for "${inviteOrg.name}" issued to ${invitation.invitedEmail}.`
+        ),
+        'success'
+      );
+      setInviteOrg(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleCreateStore = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,6 +331,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                     <thead>
                       <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400">
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المؤسسة / المتجر', 'Org / Store')}</th>
+                        <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'مدير المؤسسة', 'Manager')}</th>
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'الفروع', 'Branches')}</th>
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'المنتجات', 'Products')}</th>
                         <th className="py-2.5 px-3 text-start font-semibold">{t(language, 'الحالة', 'Status')}</th>
@@ -231,11 +343,17 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         const store = db.stores.find((s) => s.orgId === org.id);
                         const branchCount = db.branches.filter((b) => b.orgId === org.id).length;
                         const productCount = db.products.filter((p) => p.orgId === org.id).length;
+                        const mgr = managerSummary(org);
                         return (
                           <tr key={org.id} className="hover:bg-stone-50 dark:hover:bg-stone-800/40">
                             <td className="py-3 px-3">
                               <div className="font-semibold text-[#171512] dark:text-white">{org.name}</div>
                               <div className="text-xs text-stone-500 font-mono-num">{store ? storefrontPath(store.slug) : '—'}</div>
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="font-medium text-[#171512] dark:text-stone-100">{mgr.name}</div>
+                              <div className="text-xs text-stone-500 font-mono-num" dir="ltr">{mgr.email}</div>
+                              <div className={`text-xs font-semibold ${mgr.tone}`}>{mgr.label}</div>
                             </td>
                             <td className="py-3 px-3 tabular-nums">{branchCount}</td>
                             <td className="py-3 px-3 tabular-nums">{productCount}</td>
@@ -252,6 +370,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             </td>
                             <td className="py-3 px-3 text-end">
                               <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openOrganizationDetails(org.id)}
+                                  className="px-2.5 py-1 rounded bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold"
+                                >
+                                  {t(language, 'التفاصيل والإدارة', 'Details')}
+                                </button>
                                 {store && (
                                   <button
                                     type="button"
@@ -263,7 +388,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => { void toggleOrganizationStatus(org.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                                  onClick={() => setConfirmToggleOrg(org)}
                                   className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-medium hover:border-amber-500 text-stone-700 dark:text-stone-200"
                                 >
                                   {org.status === 'active' ? t(language, 'تعطيل', 'Suspend') : t(language, 'تفعيل', 'Activate')}
@@ -309,11 +434,20 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       )}
 
       {activeSection === 'organizations' && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-[#171512] dark:text-white">
-              {t(language, 'إدارة المؤسسات والمتاجر', 'Organizations & Storefronts')}
-            </h2>
+            <div>
+              <h2 className="text-lg font-bold text-[#171512] dark:text-white">
+                {t(language, 'إدارة المؤسسات والمتاجر', 'Organizations & Storefronts')}
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                {t(
+                  language,
+                  'كل مؤسسة مسجلة تظهر بمتجرها وفروعها ومنتجاتها وطلباتها وحساب مديرها. اضغط «التفاصيل والإدارة» لفتح ملف المؤسسة كاملاً.',
+                  'Each registered organization shows its store, branches, products, orders and manager account. Open Details to manage it.'
+                )}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setCreateModalOpen(true)}
@@ -324,14 +458,264 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
             </button>
           </div>
 
+          {selectedOrg && (
+            <div
+              ref={detailRef}
+              className="rounded-xl border-2 border-[#C9A227]/60 bg-white dark:bg-stone-900 p-5 space-y-5 scroll-mt-4"
+            >
+              {(() => {
+                const org = selectedOrg;
+                const store = db.stores.find((st) => st.orgId === org.id);
+                const branches = db.branches.filter((b) => b.orgId === org.id);
+                const productsCount = db.products.filter((pr) => pr.orgId === org.id).length;
+                const orgOrders = db.orders
+                  .filter((o) => o.orgId === org.id)
+                  .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+                const mgr = managerSummary(org);
+                const orgInvites = db.invitations
+                  .filter(
+                    (inv) =>
+                      inv.organizationId === org.id && inv.targetRole === 'organization_manager'
+                  )
+                  .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+                return (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-bold text-[#171512] dark:text-white">
+                          {org.name}
+                        </h3>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          {org.businessType} · {t(language, 'العملة', 'Currency')} {org.currency} ·{' '}
+                          {t(language, 'أُنشئت', 'Created')} {formatDateTime(org.createdAt, language)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                            org.status === 'active'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400'
+                          }`}
+                        >
+                          {org.status === 'active'
+                            ? t(language, 'مؤسسة مفعّلة', 'Active organization')
+                            : t(language, 'مؤسسة معلّقة', 'Suspended organization')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrgId(null)}
+                          className="px-2.5 py-1 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium"
+                        >
+                          {t(language, 'إغلاق التفاصيل', 'Close details')}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-center">
+                      {[
+                        { label: t(language, 'الفروع', 'Branches'), value: branches.length },
+                        { label: t(language, 'المنتجات', 'Products'), value: productsCount },
+                        { label: t(language, 'الطلبات', 'Orders'), value: orgOrders.length },
+                        {
+                          label: t(language, 'الاشتراك', 'Subscription'),
+                          value: t(language, 'لا اشتراك مسجل بعد', 'None recorded yet'),
+                        },
+                      ].map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-lg bg-[#FAF7F0] dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 px-3 py-3"
+                        >
+                          <div className="text-xs text-stone-500">{item.label}</div>
+                          <div className="text-base font-bold tabular-nums mt-0.5">{item.value}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="space-y-2">
+                        <h4 className="text-sm font-bold text-[#171512] dark:text-white">
+                          {t(language, 'المتجر وفروعه', 'Store & branches')}
+                        </h4>
+                        {store ? (
+                          <div className="text-xs text-stone-600 dark:text-stone-300 space-y-1">
+                            <div>
+                              {t(language, 'المتجر:', 'Store:')}{' '}
+                              <span className="font-semibold">{store.name}</span>{' '}
+                              <span className="font-mono-num" dir="ltr">
+                                {storefrontPath(store.slug)}
+                              </span>
+                            </div>
+                            <div>
+                              {t(language, 'بوابة دفع المتجر:', 'Store payment gateway:')}{' '}
+                              {store.moyasarStatus === 'deferred'
+                                ? t(language, 'مؤجلة', 'Deferred')
+                                : t(language, 'غير مهيأة', 'Not configured')}
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-rose-600">
+                            {t(language, 'لا يوجد متجر مرتبط بهذه المؤسسة بعد.', 'No store linked to this organization yet.')}
+                          </p>
+                        )}
+                        {branches.length === 0 ? (
+                          <p className="text-xs text-stone-500">
+                            {t(language, 'لا توجد فروع مسجلة لهذه المؤسسة بعد.', 'No branches registered for this organization yet.')}
+                          </p>
+                        ) : (
+                          <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+                            {branches.map((branch) => (
+                              <li key={branch.id} className="py-2 flex items-start justify-between gap-3 text-xs">
+                                <div>
+                                  <div className="font-semibold text-[#171512] dark:text-stone-100">
+                                    {branch.name}
+                                  </div>
+                                  <div className="text-stone-500 inline-flex items-center gap-1 mt-0.5">
+                                    <MapPin className="w-3 h-3" />
+                                    {branch.address || '—'}
+                                    {branch.phone ? <span className="font-mono-num" dir="ltr">· {branch.phone}</span> : null}
+                                  </div>
+                                  <div className="text-stone-500 mt-0.5">
+                                    {branch.supportsPickup ? t(language, 'استلام', 'Pickup') : ''}
+                                    {branch.supportsPickup && branch.supportsDelivery ? ' · ' : ''}
+                                    {branch.supportsDelivery ? t(language, 'توصيل', 'Delivery') : ''}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`font-semibold ${
+                                    branch.status === 'open'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {branch.status === 'open'
+                                    ? t(language, 'مفتوح', 'Open')
+                                    : branch.status === 'closed'
+                                      ? t(language, 'مغلق', 'Closed')
+                                      : t(language, 'غير نشط', 'Inactive')}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <h4 className="text-sm font-bold text-[#171512] dark:text-white">
+                          {t(language, 'حساب مدير المؤسسة', 'Organization manager account')}
+                        </h4>
+                        <div className="text-xs text-stone-600 dark:text-stone-300 space-y-1">
+                          <div className="font-semibold text-[#171512] dark:text-stone-100">{mgr.name}</div>
+                          {mgr.email && (
+                            <div className="font-mono-num" dir="ltr">
+                              {mgr.email}
+                            </div>
+                          )}
+                          <div className={`font-semibold ${mgr.tone}`}>{mgr.label}</div>
+                        </div>
+                        {orgInvites.length > 0 && (
+                          <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+                            {orgInvites.map((inv) => (
+                              <li key={inv.id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                                <div>
+                                  <span className="font-mono-num" dir="ltr">{inv.invitedEmail}</span>
+                                  <span className="text-stone-500">
+                                    {' '}·{' '}
+                                    {inv.status === 'pending'
+                                      ? t(language, 'بانتظار التفعيل', 'Pending')
+                                      : inv.status === 'accepted'
+                                        ? t(language, 'مقبولة', 'Accepted')
+                                        : inv.status === 'expired'
+                                          ? t(language, 'منتهية', 'Expired')
+                                          : t(language, 'ملغاة', 'Revoked')}
+                                    {' '}· {t(language, 'تنتهي', 'expires')} {formatDateTime(inv.expiresAt, language)}
+                                  </span>
+                                </div>
+                                {inv.status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void revokeInvitation(org.id, inv.id)
+                                        .then(() => showToast(t(language, 'تم إلغاء الدعوة.', 'Invitation revoked.'), 'info'))
+                                        .catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error'));
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 shrink-0"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    <span>{t(language, 'إلغاء الدعوة', 'Revoke')}</span>
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {orgOrders.length > 0 && (
+                          <div className="pt-2">
+                            <h5 className="text-xs font-bold text-[#171512] dark:text-white mb-1">
+                              {t(language, 'أحدث الطلبات', 'Latest orders')}
+                            </h5>
+                            <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+                              {orgOrders.slice(0, 5).map((order) => (
+                                <li key={order.id} className="py-1.5 flex justify-between gap-3 text-xs">
+                                  <span className="font-mono-num">{order.orderNumber}</span>
+                                  <span className="text-stone-500">{order.branchName}</span>
+                                  <span className="tabular-nums font-semibold">
+                                    {order.grandTotal.toFixed(2)} {org.currency}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-stone-100 dark:border-stone-800">
+                      {store && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStorefront(store.slug)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>{t(language, 'فتح واجهة المتجر', 'Open Storefront')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openInviteManager(org)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold transition-colors"
+                      >
+                        <MailPlus className="w-3.5 h-3.5" />
+                        <span>{t(language, 'إصدار دعوة مدير مؤسسة', 'Invite organization manager')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmToggleOrg(org)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        <span>
+                          {org.status === 'active'
+                            ? t(language, 'تعليق المؤسسة', 'Suspend Organization')
+                            : t(language, 'تفعيل المؤسسة', 'Activate Organization')}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
           {db.organizations.length === 0 ? (
             <EmptyState
               icon={Building2}
               title={t(language, 'لا توجد مؤسسات مسجلة', 'No organizations registered')}
               description={t(
                 language,
-                'أنشئ أول متجر ليتم توليد مساحة المؤسسة وحساب مديرها مباشرة.',
-                'Create the first store to provision an isolated organization and manager account.'
+                'أنشئ أول متجر ليتم توليد مساحة المؤسسة ودعوة مديرها مباشرة.',
+                'Create the first store to provision an isolated organization and manager invitation.'
               )}
               actionLabel={t(language, 'إنشاء متجر', 'Create Store')}
               onAction={() => setCreateModalOpen(true)}
@@ -339,27 +723,30 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {db.organizations.map((org) => {
-                const store = db.stores.find((s) => s.orgId === org.id);
-                const manager = db.accounts.find((a) => a.id === org.managerId);
-                const managerInvite = db.invitations.find(
-                  (inv) =>
-                    inv.id === org.managerId ||
-                    (inv.organizationId === org.id && inv.targetRole === 'organization_manager')
-                );
+                const store = db.stores.find((st) => st.orgId === org.id);
+                const mgr = managerSummary(org);
                 const branchesCount = db.branches.filter((b) => b.orgId === org.id).length;
-                const productsCount = db.products.filter((p) => p.orgId === org.id).length;
+                const productsCount = db.products.filter((pr) => pr.orgId === org.id).length;
                 const ordersCount = db.orders.filter((o) => o.orgId === org.id).length;
 
                 return (
                   <div
                     key={org.id}
-                    className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4"
+                    className={`rounded-xl border bg-white dark:bg-stone-900 p-5 space-y-4 ${
+                      selectedOrgId === org.id
+                        ? 'border-[#C9A227]'
+                        : 'border-stone-200 dark:border-stone-800'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h3 className="text-base font-bold text-[#171512] dark:text-white">{org.name}</h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          {org.businessType} · <span className="font-mono-num">{store ? storefrontPath(store.slug) : '—'}</span>
+                          {store ? `${store.name} · ` : ''}
+                          {org.businessType} ·{' '}
+                          <span className="font-mono-num" dir="ltr">
+                            {store ? storefrontPath(store.slug) : '—'}
+                          </span>
                         </p>
                       </div>
                       <span
@@ -369,7 +756,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        {org.status === 'active' ? t(language, 'مفعّل', 'Active') : t(language, 'معطّل', 'Suspended')}
+                        {org.status === 'active' ? t(language, 'مفعّلة', 'Active') : t(language, 'معلّقة', 'Suspended')}
                       </span>
                     </div>
 
@@ -391,17 +778,29 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                     <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
                       <div>
                         {t(language, 'مدير المؤسسة:', 'Manager:')}{' '}
-                        <span className="font-semibold">
-                          {manager?.name ?? managerInvite?.invitedName ?? '-'}
-                        </span>{' '}
-                        ({manager?.email ?? managerInvite?.invitedEmail ?? '-'})
+                        <span className="font-semibold">{mgr.name}</span>
+                        {mgr.email && (
+                          <>
+                            {' '}
+                            (<span className="font-mono-num" dir="ltr">{mgr.email}</span>)
+                          </>
+                        )}
                       </div>
+                      <div className={`font-semibold ${mgr.tone}`}>{mgr.label}</div>
                       <div>
                         {t(language, 'تاريخ الإنشاء:', 'Created:')} {formatDateTime(org.createdAt, language)}
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openOrganizationDetails(org.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{t(language, 'التفاصيل والإدارة', 'Details & manage')}</span>
+                      </button>
                       {store && (
                         <button
                           type="button"
@@ -414,13 +813,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => { void toggleOrganizationStatus(org.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                        onClick={() => setConfirmToggleOrg(org)}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
                       >
                         <Power className="w-3.5 h-3.5" />
                         <span>
                           {org.status === 'active'
-                            ? t(language, 'تعطيل المؤسسة', 'Suspend Organization')
+                            ? t(language, 'تعليق المؤسسة', 'Suspend Organization')
                             : t(language, 'تفعيل المؤسسة', 'Activate Organization')}
                         </span>
                       </button>
@@ -492,8 +891,9 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                revokeInvitation(inv.organizationId, inv.id);
-                                showToast(t(language, 'تم إلغاء الدعوة.', 'Invitation revoked.'), 'info');
+                                void revokeInvitation(inv.organizationId, inv.id)
+                                  .then(() => showToast(t(language, 'تم إلغاء الدعوة.', 'Invitation revoked.'), 'info'))
+                                  .catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error'));
                               }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 text-xs"
                             >
@@ -542,7 +942,11 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                           <td className="py-3 px-3 text-end">
                             <button
                               type="button"
-                              onClick={() => toggleAccountActive(acc.id)}
+                              onClick={() => {
+                                void toggleAccountActive(acc.id).catch((err) =>
+                                  showToast(err instanceof Error ? err.message : 'Error', 'error')
+                                );
+                              }}
                               className="px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs hover:border-amber-500"
                             >
                               {acc.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
@@ -578,6 +982,44 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               `Registered organizations: ${db.organizations.length} (early launch mode, billing gateway not yet activated).`
             )}
           </div>
+          {db.organizations.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
+                    <th className="py-2.5 px-3 text-start">{t(language, 'المؤسسة', 'Organization')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'حالة المؤسسة', 'Organization status')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'الاشتراك', 'Subscription')}</th>
+                    <th className="py-2.5 px-3 text-end">{t(language, 'إجراء', 'Action')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {db.organizations.map((org) => (
+                    <tr key={org.id}>
+                      <td className="py-3 px-3 font-semibold">{org.name}</td>
+                      <td className="py-3 px-3">
+                        <span className={org.status === 'active' ? 'text-emerald-600 text-xs font-semibold' : 'text-rose-600 text-xs font-semibold'}>
+                          {org.status === 'active' ? t(language, 'مفعّلة', 'Active') : t(language, 'معلّقة', 'Suspended')}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-xs text-stone-500">
+                        {t(language, 'لا اشتراك مسجل بعد (إطلاق مبكر)', 'No subscription recorded yet (early launch)')}
+                      </td>
+                      <td className="py-3 px-3 text-end">
+                        <button
+                          type="button"
+                          onClick={() => openOrganizationDetails(org.id)}
+                          className="px-2.5 py-1 rounded bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold"
+                        >
+                          {t(language, 'التفاصيل والإدارة', 'Details')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -700,6 +1142,111 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirm suspend/activate organization */}
+      <Modal
+        isOpen={confirmToggleOrg !== null}
+        onClose={() => setConfirmToggleOrg(null)}
+        title={
+          confirmToggleOrg?.status === 'active'
+            ? t(language, 'تعليق المؤسسة؟', 'Suspend organization?')
+            : t(language, 'تفعيل المؤسسة؟', 'Activate organization?')
+        }
+        subtitle={
+          confirmToggleOrg
+            ? confirmToggleOrg.status === 'active'
+              ? t(
+                  language,
+                  `سيتوقف متجر "${confirmToggleOrg.name}" عن الظهور للعملاء حتى تعيد تفعيل المؤسسة. لن تُحذف أي بيانات.`,
+                  `The store of "${confirmToggleOrg.name}" will stop appearing to customers until reactivated. No data is deleted.`
+                )
+              : t(
+                  language,
+                  `سيعود متجر "${confirmToggleOrg.name}" للظهور للعملاء.`,
+                  `The store of "${confirmToggleOrg.name}" will appear to customers again.`
+                )
+            : undefined
+        }
+      >
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmToggleOrg(null)}
+            className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm font-medium"
+          >
+            {t(language, 'إلغاء', 'Cancel')}
+          </button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleToggleOrganization()}
+            className="px-5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold"
+          >
+            {confirmToggleOrg?.status === 'active'
+              ? t(language, 'نعم، علّق المؤسسة', 'Yes, suspend')
+              : t(language, 'نعم، فعّل المؤسسة', 'Yes, activate')}
+          </button>
+        </div>
+      </Modal>
+
+      {/* Invite organization manager */}
+      <Modal
+        isOpen={inviteOrg !== null}
+        onClose={() => setInviteOrg(null)}
+        title={t(language, 'إصدار دعوة مدير مؤسسة', 'Invite organization manager')}
+        subtitle={
+          inviteOrg
+            ? t(
+                language,
+                `دعوة لإدارة مؤسسة "${inviteOrg.name}" فقط. يفعّلها المدير من بوابة مديري المؤسسات بالبريد نفسه (Google أو بريد مؤكد)، وتنتهي بعد 7 أيام.`,
+                `Invitation to manage "${inviteOrg.name}" only. The manager activates it from the organization-manager portal with the same email; it expires in 7 days.`
+              )
+            : undefined
+        }
+      >
+        <form onSubmit={(e) => void handleInviteManager(e)} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              {t(language, 'اسم المدير *', 'Manager Name *')}
+            </label>
+            <input
+              type="text"
+              required
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              {t(language, 'البريد الإلكتروني المدعو *', 'Manager Email *')}
+            </label>
+            <input
+              type="email"
+              required
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setInviteOrg(null)}
+              className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm font-medium"
+            >
+              {t(language, 'إلغاء', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold"
+            >
+              {t(language, 'إصدار الدعوة', 'Issue invitation')}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Create Store Modal */}
       <Modal

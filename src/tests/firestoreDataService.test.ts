@@ -4,12 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Timestamp } from 'firebase/firestore';
 import {
+  accountFromFirestore,
   addonGroupFromFirestore,
   addonGroupToFirestore,
   branchOverrideFromFirestore,
   branchOverrideToFirestore,
   branchToFirestore,
   categoryToFirestore,
+  invitationFromFirestore,
+  orderFromFirestore,
   organizationCreationWrites,
   organizationFromFirestore,
   organizationSlugIndexToFirestore,
@@ -19,6 +22,7 @@ import {
   optionGroupToFirestore,
   organizationToFirestore,
   productToFirestore,
+  resolveOrganizationManager,
   storeFromFirestore,
   storeProfileSavePlan,
   storeSlugIndexToFirestore,
@@ -27,6 +31,8 @@ import {
 import { slugify } from '../utils/i18n';
 import type {
   Branch,
+  OrgAccount,
+  RoleInvitation,
   BranchProductOverride,
   Category,
   Offer,
@@ -450,4 +456,118 @@ test('legacy catalog documents get backward-compatible defaults on read', () => 
     branchOverrideToFirestore(branchOverride)
   );
   assert.equal(roundTrippedOverride.customPrice, 30.13);
+});
+
+test('platform-admin oversight converters read real accounts, invitations and orders', () => {
+  const account = accountFromFirestore('uid_mgr', {
+    name: 'مدير المؤسسة',
+    email: 'manager@example.com',
+    role: 'organization_manager',
+    organizationId: 'org_1',
+    branchIds: [],
+    permissions: [],
+    isActive: true,
+    createdAt: Timestamp.fromDate(new Date('2026-12-19T10:00:00.000Z')),
+  });
+  assert.equal(account.orgId, 'org_1');
+  assert.equal(account.role, 'organization_manager');
+
+  const pending = invitationFromFirestore('inv_1', {
+    organizationId: 'org_1',
+    organizationName: 'مؤسسة تجريبية',
+    invitedEmail: 'manager@example.com',
+    invitedName: 'مدير المؤسسة',
+    targetRole: 'organization_manager',
+    branchIds: [],
+    permissions: [],
+    status: 'pending',
+    createdByUid: 'uid_admin',
+    createdByName: 'Platform Admin',
+    createdAt: Timestamp.fromDate(new Date('2026-12-19T10:00:00.000Z')),
+    expiresAt: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
+  });
+  assert.equal(pending.status, 'pending');
+
+  const expired = invitationFromFirestore('inv_old', {
+    ...pending,
+    status: 'pending',
+    createdAt: Timestamp.fromDate(new Date('2026-12-01T10:00:00.000Z')),
+    expiresAt: Timestamp.fromDate(new Date('2026-12-08T10:00:00.000Z')),
+  });
+  assert.equal(expired.status, 'expired');
+
+  const order = orderFromFirestore('ord_1', 'org_1', {
+    orderNumber: 'MJ-1001',
+    branchId: 'br_1',
+    branchName: 'الفرع الرئيسي',
+    customerUid: 'uid_customer',
+    customerName: 'عميل',
+    customerPhone: '0500000000',
+    fulfillmentType: 'pickup',
+    items: [],
+    subtotal: 25,
+    discountTotal: 0,
+    deliveryFee: 0,
+    grandTotal: 25,
+    status: 'new',
+    paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery',
+    createdAt: Timestamp.fromDate(new Date('2026-12-19T10:00:00.000Z')),
+    updatedAt: Timestamp.fromDate(new Date('2026-12-19T10:00:00.000Z')),
+    timeline: [],
+  });
+  assert.equal(order.orgId, 'org_1');
+  assert.equal(order.grandTotal, 25);
+});
+
+test('resolveOrganizationManager prefers activated account, then invitation, never platform admin', () => {
+  const managerAccount: OrgAccount = {
+    id: 'uid_mgr',
+    orgId: 'org_1',
+    name: 'مدير المؤسسة',
+    email: 'manager@example.com',
+    role: 'organization_manager',
+    branchIds: [],
+    permissions: [],
+    providerIds: ['google.com'],
+    isActive: true,
+    createdAt: '2026-12-19T10:00:00.000Z',
+  };
+  const invite: RoleInvitation = {
+    id: 'inv_1',
+    organizationId: 'org_1',
+    organizationName: 'مؤسسة تجريبية',
+    invitedEmail: 'manager@example.com',
+    invitedName: 'مدير المؤسسة',
+    targetRole: 'organization_manager',
+    branchIds: [],
+    permissions: [],
+    status: 'pending',
+    createdByUid: 'uid_admin',
+    createdByName: 'Platform Admin',
+    createdAt: '2026-12-19T10:00:00.000Z',
+    expiresAt: '2026-12-26T10:00:00.000Z',
+  };
+
+  // managerId points at the pending invitation, but an activated account exists.
+  assert.deepEqual(
+    resolveOrganizationManager({ id: 'org_1', managerId: 'inv_1' }, [managerAccount], [invite]).kind,
+    'account'
+  );
+  // No account yet: the pending invitation is the manager link.
+  const byInvite = resolveOrganizationManager({ id: 'org_1', managerId: 'inv_1' }, [], [invite]);
+  assert.equal(byInvite.kind, 'invitation');
+  // A platform-admin uid in managerId never becomes the org manager.
+  const adminAccount: OrgAccount = {
+    ...managerAccount,
+    id: 'uid_admin',
+    orgId: null,
+    role: 'platform_admin',
+    email: 'amoal2030@gmail.com',
+  };
+  assert.equal(
+    resolveOrganizationManager({ id: 'org_1', managerId: 'uid_admin' }, [adminAccount], []).kind,
+    'none'
+  );
+  assert.equal(resolveOrganizationManager({ id: 'org_2', managerId: '' }, [], []).kind, 'none');
 });

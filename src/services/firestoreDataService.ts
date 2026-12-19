@@ -11,6 +11,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -18,8 +19,16 @@ import {
   Branch,
   BranchProductOverride,
   Category,
+  InvitationStatus,
   Offer,
+  Order,
+  OrderStatus,
+  OrgAccount,
   Organization,
+  PaymentStatus,
+  RoleInvitation,
+  StaffPermissionKey,
+  UserRole,
   Product,
   ProductAddonGroup,
   ProductAddonItem,
@@ -1042,3 +1051,188 @@ export const subscribeOffers = (
   onData: (items: Offer[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'offers', offerFromFirestore, onData, onError);
+
+// ------------------------------------------------- platform-admin oversight
+// The platform admin console reads real manager accounts, manager
+// invitations and per-organization orders from Firestore. The published
+// rules already allow an active platform admin to list users/invitations
+// and each organization's orders, while other roles stay tenant-isolated;
+// no rules change is needed for these reads.
+
+const USER_ROLES: UserRole[] = ['platform_admin', 'organization_manager', 'employee', 'customer'];
+const INVITATION_STATUSES: InvitationStatus[] = ['pending', 'accepted', 'revoked', 'expired'];
+const ORDER_STATUSES: OrderStatus[] = [
+  'new',
+  'confirming',
+  'preparing',
+  'ready_for_pickup',
+  'out_for_delivery',
+  'completed',
+  'cancelled',
+];
+
+export function accountFromFirestore(id: string, data: DocumentData): OrgAccount {
+  const d = data as Raw;
+  return {
+    id,
+    orgId: typeof d.organizationId === 'string' ? d.organizationId : null,
+    name: asString(d.name),
+    email: asString(d.email),
+    role: USER_ROLES.includes(d.role as UserRole) ? (d.role as UserRole) : 'customer',
+    branchIds: asStringArray(d.branchIds),
+    permissions: asStringArray(d.permissions) as StaffPermissionKey[],
+    providerIds: asStringArray(d.providerIds),
+    isActive: asBool(d.isActive, true),
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
+export function invitationFromFirestore(id: string, data: DocumentData): RoleInvitation {
+  const d = data as Raw;
+  const expiresAt = timestampToIso(d.expiresAt);
+  const rawStatus = INVITATION_STATUSES.includes(d.status as InvitationStatus)
+    ? (d.status as InvitationStatus)
+    : 'pending';
+  return {
+    id,
+    organizationId: asString(d.organizationId),
+    organizationName: asString(d.organizationName),
+    invitedEmail: asString(d.invitedEmail),
+    invitedName: asString(d.invitedName),
+    targetRole: d.targetRole === 'employee' ? 'employee' : 'organization_manager',
+    branchIds: asStringArray(d.branchIds),
+    permissions: asStringArray(d.permissions) as StaffPermissionKey[],
+    // A pending invitation past its expiry is shown as expired, matching
+    // what the rules enforce on acceptance.
+    status:
+      rawStatus === 'pending' && expiresAt !== new Date(0).toISOString() && expiresAt < new Date().toISOString()
+        ? 'expired'
+        : rawStatus,
+    createdByUid: asString(d.createdByUid),
+    createdByName: asString(d.createdByName),
+    acceptedByUid: typeof d.acceptedByUid === 'string' ? d.acceptedByUid : undefined,
+    createdAt: timestampToIso(d.createdAt),
+    expiresAt,
+  };
+}
+
+export function orderFromFirestore(id: string, orgId: string, data: DocumentData): Order {
+  const d = data as Raw;
+  return {
+    id,
+    orderNumber: asString(d.orderNumber, id),
+    idempotencyKey: asString(d.idempotencyKey),
+    orgId,
+    storeSlug: asString(d.storeSlug),
+    branchId: asString(d.branchId),
+    branchName: asString(d.branchName),
+    customerId: asString(d.customerId),
+    customerUid: asString(d.customerUid),
+    customerName: asString(d.customerName),
+    customerPhone: asString(d.customerPhone),
+    customerAddress: asString(d.customerAddress),
+    fulfillmentType: d.fulfillmentType === 'delivery' ? 'delivery' : 'pickup',
+    items: Array.isArray(d.items) ? (d.items as Order['items']) : [],
+    subtotal: asNumber(d.subtotal),
+    discountTotal: asNumber(d.discountTotal),
+    deliveryFee: asNumber(d.deliveryFee),
+    grandTotal: asNumber(d.grandTotal),
+    status: ORDER_STATUSES.includes(d.status as OrderStatus) ? (d.status as OrderStatus) : 'new',
+    paymentStatus: (['unpaid_cod', 'pending_gateway', 'paid_verified', 'failed'].includes(
+      d.paymentStatus as string
+    )
+      ? d.paymentStatus
+      : 'unpaid_cod') as PaymentStatus,
+    paymentMethod: d.paymentMethod === 'moyasar_deferred' ? 'moyasar_deferred' : 'cash_on_delivery',
+    notes: asString(d.notes),
+    createdAt: timestampToIso(d.createdAt),
+    updatedAt: timestampToIso(d.updatedAt),
+    timeline: Array.isArray(d.timeline) ? (d.timeline as Order['timeline']) : [],
+  };
+}
+
+export type OrganizationManagerLink =
+  | { kind: 'account'; account: OrgAccount }
+  | { kind: 'invitation'; invitation: RoleInvitation }
+  | { kind: 'none' };
+
+/**
+ * Resolves who manages an organization from real records only:
+ * an activated organization_manager account (by managerId, else by
+ * organizationId), otherwise the most relevant manager invitation
+ * (pending first, then newest), otherwise none. A platform-admin uid in
+ * managerId never resolves to a manager account here.
+ */
+export function resolveOrganizationManager(
+  org: Pick<Organization, 'id' | 'managerId'>,
+  accounts: OrgAccount[],
+  invitations: RoleInvitation[]
+): OrganizationManagerLink {
+  const managers = accounts.filter((a) => a.role === 'organization_manager');
+  const byId = managers.find((a) => a.id === org.managerId);
+  if (byId) return { kind: 'account', account: byId };
+  const byOrg = managers.find((a) => a.orgId === org.id);
+  if (byOrg) return { kind: 'account', account: byOrg };
+  const orgInvites = invitations
+    .filter((inv) => inv.organizationId === org.id && inv.targetRole === 'organization_manager')
+    .sort((a, b) => {
+      const rank = (inv: RoleInvitation) =>
+        inv.id === org.managerId ? 0 : inv.status === 'pending' ? 1 : 2;
+      return rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt);
+    });
+  if (orgInvites.length > 0) return { kind: 'invitation', invitation: orgInvites[0] };
+  return { kind: 'none' };
+}
+
+/** Manager/employee accounts only — never customers or platform admins. */
+export function subscribePlatformAccounts(
+  onData: (items: OrgAccount[]) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    query(collection(db, 'users'), where('role', 'in', ['organization_manager', 'employee'])),
+    (snap) => onData(snap.docs.map((d) => accountFromFirestore(d.id, d.data()))),
+    (err) => onError(err)
+  );
+}
+
+export function subscribeManagerInvitations(
+  onData: (items: RoleInvitation[]) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    query(collection(db, 'invitations'), where('targetRole', '==', 'organization_manager')),
+    (snap) => onData(snap.docs.map((d) => invitationFromFirestore(d.id, d.data()))),
+    (err) => onError(err)
+  );
+}
+
+export const subscribeOrders = (
+  orgId: string,
+  onData: (items: Order[]) => void,
+  onError: ErrorHandler
+): Unsubscribe => {
+  const db = requireDb();
+  return onSnapshot(
+    collection(db, 'organizations', orgId, 'orders'),
+    (snap) => onData(snap.docs.map((d) => orderFromFirestore(d.id, orgId, d.data()))),
+    (err) => onError(err)
+  );
+};
+
+/** Rules: platform admin may flip isActive on manager/employee accounts only. */
+export async function setAccountActiveDoc(accountId: string, isActive: boolean): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'users', accountId), { isActive, updatedAt: serverTimestamp() });
+}
+
+/** Rules: platform admin (or org manager for own employees) revokes pending invites. */
+export async function revokeInvitationDoc(invitationId: string): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'invitations', invitationId), {
+    status: 'revoked',
+    updatedAt: serverTimestamp(),
+  });
+}

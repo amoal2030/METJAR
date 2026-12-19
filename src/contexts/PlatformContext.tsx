@@ -65,13 +65,18 @@ import {
   saveOptionGroupDoc,
   saveProductDoc,
   saveStoreDoc,
+  revokeInvitationDoc,
   saveStoreProfileDocs,
+  setAccountActiveDoc,
   subscribeAddonGroups,
   subscribeBranchOverrides,
   subscribeBranches,
   subscribeCategories,
+  subscribeManagerInvitations,
   subscribeOffers,
   subscribeOptionGroups,
+  subscribeOrders,
+  subscribePlatformAccounts,
   subscribeOrganization,
   subscribeOrganizations,
   subscribeProducts,
@@ -143,7 +148,8 @@ interface PlatformContextValue {
   createStoreWithOrganization: (input: CreateStoreInput) => Promise<{ org: Organization; store: StoreProfile; invitation: RoleInvitation }>;
   toggleOrganizationStatus: (orgId: string) => Promise<void>;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
-  toggleAccountActive: (accountId: string) => void;
+  toggleAccountActive: (accountId: string) => Promise<void>;
+  inviteOrganizationManager: (orgId: string, input: { name: string; email: string }) => Promise<RoleInvitation>;
 
   // Organization & Store Profile Actions
   updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
@@ -190,7 +196,7 @@ interface PlatformContextValue {
       permissions: StaffPermissionKey[];
     }
   ) => Promise<RoleInvitation>;
-  revokeInvitation: (orgId: string, invitationId: string) => void;
+  revokeInvitation: (orgId: string, invitationId: string) => Promise<void>;
   updateStaffAccount: (
     orgId: string,
     accountId: string,
@@ -291,6 +297,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] })), onError),
         subscribeOffers(orgId, (items) =>
           setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] })), onError),
+        // Real order counts/list for the platform-admin console; rules
+        // allow the active platform admin to list any org's orders.
+        ...(session?.role === 'platform_admin'
+          ? [
+              subscribeOrders(orgId, (items) =>
+                setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })), onError),
+            ]
+          : []),
       ]);
     };
 
@@ -307,6 +321,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addonGroups: prev.addonGroups.filter((x) => ids.has(x.orgId)),
         branchOverrides: prev.branchOverrides.filter((x) => ids.has(x.orgId)),
         offers: prev.offers.filter((x) => ids.has(x.orgId)),
+        orders:
+          session?.role === 'platform_admin'
+            ? prev.orders.filter((x) => ids.has(x.orgId))
+            : prev.orders,
       }));
       orgs.forEach((o) => ensureOrgSubs(o.id));
       for (const [id, fns] of orgSubs) {
@@ -336,6 +354,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       orgSubs.clear();
     };
   }, [firebaseReady, session?.role, session?.orgId]);
+
+  // Platform-admin oversight: real manager/employee accounts and manager
+  // invitations from Firestore (rules: active platform admin only). Without
+  // this the console showed '-' for every organization's manager.
+  useEffect(() => {
+    if (!firebaseReady || session?.role !== 'platform_admin') return;
+    const onError = (error: Error) =>
+      console.error('[METJAR] Firestore subscription error:', error.message);
+    const unsubs = [
+      subscribePlatformAccounts(
+        (items) => setDb((prev) => ({ ...prev, accounts: items })),
+        onError
+      ),
+      subscribeManagerInvitations(
+        (items) => setDb((prev) => ({ ...prev, invitations: items })),
+        onError
+      ),
+    ];
+    return () => unsubs.forEach((f) => f());
+  }, [firebaseReady, session?.role]);
 
   const appendAudit = (
     prev: MetjarDatabaseState,
@@ -587,13 +625,73 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const toggleAccountActive = (accountId: string) => {
+  const toggleAccountActive = async (accountId: string) => {
     requireRole(['platform_admin']);
+    const target = db.accounts.find((a) => a.id === accountId);
+    if (!target) throw new Error('الحساب غير موجود.');
+    if (target.role === 'platform_admin') {
+      throw new Error('لا يمكن إيقاف حساب مدير المنصة من هذه اللوحة.');
+    }
+    await setAccountActiveDoc(accountId, !target.isActive);
     setDb((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) => (a.id === accountId ? { ...a, isActive: !a.isActive } : a)),
-      auditLogs: [appendAudit(prev, null, 'platform.account_toggled', accountId), ...prev.auditLogs],
+      auditLogs: [appendAudit(prev, target.orgId, 'platform.account_toggled', `${target.email} -> ${!target.isActive}`), ...prev.auditLogs],
     }));
+  };
+
+  const inviteOrganizationManager = async (
+    orgId: string,
+    input: { name: string; email: string }
+  ): Promise<RoleInvitation> => {
+    requireRole(['platform_admin']);
+    if (!firebaseReady) {
+      throw new Error('إعدادات Firebase غير مكتملة؛ لا يمكن إصدار دعوة دون حفظها فعلياً في Firestore.');
+    }
+    const org = db.organizations.find((o) => o.id === orgId);
+    if (!org) throw new Error('المؤسسة غير موجودة.');
+    const cleanEmail = input.email.trim().toLowerCase();
+    if (!input.name.trim() || !cleanEmail) {
+      throw new Error('يرجى إدخال اسم المدير وبريده الإلكتروني.');
+    }
+    if (session && cleanEmail === session.email.toLowerCase()) {
+      throw new Error('حساب مدير المنصة لا يمكن أن يكون مدير مؤسسة؛ أدخل بريد مدير المؤسسة.');
+    }
+    const inviteId = await createFirestoreInvitation({
+      organizationId: orgId,
+      organizationName: org.name,
+      invitedEmail: cleanEmail,
+      invitedName: input.name.trim(),
+      targetRole: 'organization_manager',
+      branchIds: [],
+      permissions: [],
+      actorName: session?.name ?? 'Platform Admin',
+    });
+    // Point the organization at the pending invitation until it is claimed.
+    await updateOrganizationDoc({ ...org, managerId: inviteId });
+    const now = new Date().toISOString();
+    const invitation: RoleInvitation = {
+      id: inviteId,
+      organizationId: orgId,
+      organizationName: org.name,
+      invitedEmail: cleanEmail,
+      invitedName: input.name.trim(),
+      targetRole: 'organization_manager',
+      branchIds: [],
+      permissions: [],
+      status: 'pending',
+      createdByUid: session?.userId ?? 'platform_admin',
+      createdByName: session?.name ?? 'Platform Admin',
+      createdAt: now,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    setDb((prev) => ({
+      ...prev,
+      organizations: prev.organizations.map((o) => (o.id === orgId ? { ...o, managerId: inviteId } : o)),
+      invitations: [invitation, ...prev.invitations.filter((inv) => inv.id !== inviteId)],
+      auditLogs: [appendAudit(prev, orgId, 'platform.manager_invited', cleanEmail), ...prev.auditLogs],
+    }));
+    return invitation;
   };
 
   const updateStoreProfile = async (
@@ -1263,8 +1361,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return invitation;
   };
 
-  const revokeInvitation = (orgId: string, invitationId: string) => {
+  const revokeInvitation = async (orgId: string, invitationId: string) => {
     requireRole(['organization_manager', 'platform_admin'], orgId);
+    if (firebaseReady) {
+      await revokeInvitationDoc(invitationId);
+    }
     setDb((prev) => ({
       ...prev,
       invitations: prev.invitations.map((inv) =>
@@ -1556,6 +1657,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleOrganizationStatus,
         updatePlatformSettings,
         toggleAccountActive,
+        inviteOrganizationManager,
         updateStoreProfile,
         updateOrganizationSettings,
         setMoyasarDeferredStatus,
