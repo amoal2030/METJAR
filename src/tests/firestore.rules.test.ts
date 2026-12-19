@@ -11,6 +11,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -378,6 +379,45 @@ async function seedBaselineData() {
       createdAt: serverTimestamp(),
       expiresAt: futureTimestamp(7),
     });
+
+    // Legacy-shaped profile docs: extra branchId/displayName/emailVerified/
+    // lastLoginAt/status, missing name/branchIds/isActive. Claiming must
+    // normalize by deleting exactly the five legacy fields; a doc carrying
+    // any other extra field must still be rejected.
+    for (const [uid, email, extra] of [
+      ['legacy_uid', 'legacy@metjar.test', {}],
+      ['legacy_bad_uid', 'legacy-bad@metjar.test', { legacyJunk: true }],
+    ] as const) {
+      await setDoc(doc(db, 'users', uid), {
+        uid,
+        email,
+        role: 'customer',
+        organizationId: null,
+        permissions: [],
+        branchId: null,
+        displayName: 'Legacy User',
+        emailVerified: true,
+        lastLoginAt: serverTimestamp(),
+        status: 'active',
+        ...extra,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'invitations', uid === 'legacy_uid' ? 'inv_legacy' : 'inv_legacy_bad'), {
+        organizationId: 'org_a',
+        organizationName: 'Org org_a',
+        invitedEmail: email,
+        invitedName: 'Legacy User',
+        targetRole: 'organization_manager',
+        branchIds: [],
+        permissions: [],
+        status: 'pending',
+        createdByUid: 'admin_uid',
+        createdByName: 'Platform Admin',
+        createdAt: serverTimestamp(),
+        expiresAt: futureTimestamp(7),
+      });
+    }
 
     await setDoc(doc(db, 'invitations', 'inv_expired'), {
       organizationId: 'org_a',
@@ -884,6 +924,66 @@ test('8. Invitations block expired or mismatched emails and allow atomic batch c
     updatedAt: serverTimestamp(),
   });
   await assertFails(adminBatch.commit());
+
+  // Legacy-shaped profile doc claims successfully when the batch deletes
+  // exactly the five legacy fields and sets name/branchIds/isActive.
+  const legacyDb = testEnv.authenticatedContext('legacy_uid', {
+    email: 'legacy@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const legacyBatch = writeBatch(legacyDb);
+  legacyBatch.update(doc(legacyDb, 'invitations', 'inv_legacy'), {
+    status: 'accepted',
+    acceptedByUid: 'legacy_uid',
+    updatedAt: serverTimestamp(),
+  });
+  legacyBatch.update(doc(legacyDb, 'users', 'legacy_uid'), {
+    name: 'Legacy User',
+    role: 'organization_manager',
+    organizationId: 'org_a',
+    branchIds: [],
+    permissions: [],
+    isActive: true,
+    claimedInviteId: 'inv_legacy',
+    updatedAt: serverTimestamp(),
+    branchId: deleteField(),
+    displayName: deleteField(),
+    emailVerified: deleteField(),
+    lastLoginAt: deleteField(),
+    status: deleteField(),
+  });
+  await assertSucceeds(legacyBatch.commit());
+
+  // A legacy doc carrying any other extra field is still rejected, even
+  // when the five known legacy fields are deleted in the claim batch.
+  const legacyBadDb = testEnv.authenticatedContext('legacy_bad_uid', {
+    email: 'legacy-bad@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const legacyBadBatch = writeBatch(legacyBadDb);
+  legacyBadBatch.update(doc(legacyBadDb, 'invitations', 'inv_legacy_bad'), {
+    status: 'accepted',
+    acceptedByUid: 'legacy_bad_uid',
+    updatedAt: serverTimestamp(),
+  });
+  legacyBadBatch.update(doc(legacyBadDb, 'users', 'legacy_bad_uid'), {
+    name: 'Legacy User',
+    role: 'organization_manager',
+    organizationId: 'org_a',
+    branchIds: [],
+    permissions: [],
+    isActive: true,
+    claimedInviteId: 'inv_legacy_bad',
+    updatedAt: serverTimestamp(),
+    branchId: deleteField(),
+    displayName: deleteField(),
+    emailVerified: deleteField(),
+    lastLoginAt: deleteField(),
+    status: deleteField(),
+  });
+  await assertFails(legacyBadBatch.commit());
 });
 
 test('9. Slug indexes are created atomically with org+store and cannot be stolen', async () => {

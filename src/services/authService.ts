@@ -17,6 +17,7 @@ import {
 import {
   Timestamp,
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -582,7 +583,8 @@ export async function fetchPendingInvitationsForCurrentUser(): Promise<RoleInvit
  * Ensures users/{uid} exists as a plain customer profile before a
  * non-admin invitation claim, whose atomic batch updates users/{uid} and
  * would fail if the document does not exist. Platform admins never reach
- * this path: acceptRoleInvitation rejects them first.
+ * this path: acceptRoleInvitation rejects them first. An existing legacy-
+ * shaped document is left untouched here; the claim batch normalizes it.
  */
 export async function ensureUserProfile(user: User): Promise<void> {
   const services = getFirebaseServices();
@@ -654,6 +656,14 @@ export async function acceptRoleInvitation(invite: RoleInvitation): Promise<User
     isActive: true,
     claimedInviteId: invite.id,
     updatedAt: serverTimestamp(),
+    // Normalize legacy profile docs (extra fields, missing name/branchIds/
+    // isActive) in the same atomic batch; deleteField is a no-op when the
+    // field is absent. Rules Action 4 allows deleting exactly these five.
+    branchId: deleteField(),
+    displayName: deleteField(),
+    emailVerified: deleteField(),
+    lastLoginAt: deleteField(),
+    status: deleteField(),
   });
 
   try {

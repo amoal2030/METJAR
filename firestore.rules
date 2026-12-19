@@ -538,7 +538,10 @@ service cloud.firestore {
             isStaffAuthProvider() &&
             existing().role == 'customer' &&
             existing().organizationId == null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'organizationId', 'branchIds', 'permissions', 'name', 'isActive', 'updatedAt', 'claimedInviteId']) &&
+            // Legacy profile docs may still carry branchId/displayName/
+            // emailVerified/lastLoginAt/status; deleting exactly those five
+            // in the claim batch normalizes the doc to the current shape.
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'organizationId', 'branchIds', 'permissions', 'name', 'isActive', 'updatedAt', 'claimedInviteId', 'branchId', 'displayName', 'emailVerified', 'lastLoginAt', 'status']) &&
             incoming().claimedInviteId is string && isValidId(incoming().claimedInviteId) &&
             exists(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)) &&
             get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.status == 'pending' &&

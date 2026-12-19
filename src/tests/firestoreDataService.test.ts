@@ -272,6 +272,15 @@ test('invitation acceptance ensures the user profile document exists first', () 
   const batchIdx = auth.indexOf('writeBatch(services.db)', acceptIdx);
   assert.ok(ensureIdx > acceptIdx, 'accept must ensure users/{uid} exists');
   assert.ok(batchIdx > ensureIdx, 'profile must exist before the atomic claim batch');
+  // Legacy profile docs are normalized in the same batch: the five legacy
+  // fields are deleted while name/branchIds/isActive are set from the invite.
+  const acceptBlock = auth.slice(acceptIdx);
+  for (const field of ['branchId', 'displayName', 'emailVerified', 'lastLoginAt', 'status']) {
+    assert.ok(
+      acceptBlock.includes(`${field}: deleteField()`),
+      `claim batch must delete legacy field ${field}`
+    );
+  }
 });
 
 test('storefront resolves shared slug links through the slug index', () => {
