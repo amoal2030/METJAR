@@ -6,6 +6,7 @@ import { LandingAndAuthPage } from './pages/LandingAndAuthPage';
 import { PlatformAdminDashboard } from './pages/platform/PlatformAdminDashboard';
 import { OrgDashboard } from './pages/org/OrgDashboard';
 import { CustomerStorefront } from './pages/storefront/CustomerStorefront';
+import { BrandState } from './components/common/BrandState';
 import {
   appHomePath,
   extractStoreSlugFromPath,
@@ -17,6 +18,14 @@ const AppRouter: React.FC = () => {
   const [activeStoreSlug, setActiveStoreSlug] = useState<string | null>(() =>
     extractStoreSlugFromPath(window.location.pathname)
   );
+  // A signed-in organization account whose organization data is missing
+  // must still be able to reach the landing page and the sign-in gates
+  // instead of being trapped on an error screen.
+  const [showLanding, setShowLanding] = useState(false);
+
+  useEffect(() => {
+    setShowLanding(false);
+  }, [session?.userId, session?.role, session?.orgId]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -40,10 +49,11 @@ const AppRouter: React.FC = () => {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="w-8 h-8 rounded-full border-3 border-[#C9A227] border-t-transparent animate-spin" />
-        <p className="text-xs font-semibold text-stone-500">جاري التحقق من جلسة المصادقة...</p>
-      </div>
+      <BrandState
+        loading
+        title="جاري التحقق من جلسة المصادقة..."
+        description="لحظة واحدة، نجهّز لوحتك في منصة مِتجار."
+      />
     );
   }
 
@@ -51,15 +61,23 @@ const AppRouter: React.FC = () => {
     return <CustomerStorefront storeSlug={activeStoreSlug} onExitStorefront={exitStorefront} />;
   }
 
-  if (!session || session.role === 'customer') {
-    return <LandingAndAuthPage onOpenStorefront={openStorefront} />;
-  }
-
-  if (session.role === 'platform_admin') {
+  // Platform-admin precedence on refresh: this session goes straight to
+  // the platform-admin dashboard and can never fall through to the
+  // organization dashboard's missing-organization recovery state.
+  if (session?.role === 'platform_admin') {
     return <PlatformAdminDashboard onOpenStorefront={openStorefront} />;
   }
 
-  return <OrgDashboard onOpenStorefront={openStorefront} />;
+  if (!session || session.role === 'customer' || showLanding) {
+    return <LandingAndAuthPage onOpenStorefront={openStorefront} />;
+  }
+
+  return (
+    <OrgDashboard
+      onOpenStorefront={openStorefront}
+      onExitToLanding={() => setShowLanding(true)}
+    />
+  );
 };
 
 export default function App() {

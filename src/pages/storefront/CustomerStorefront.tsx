@@ -25,10 +25,15 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
+import { BrandState } from '../../components/common/BrandState';
 import { Banner, Order, Product } from '../../types/metjar';
 import { computeProductBranchPricing, isOfferCurrentlyValid } from '../../services/pricingEngine';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
+import {
+  ResolvedStorefront,
+  fetchStorefrontBySlug,
+} from '../../services/firestoreDataService';
 
 interface CartLineItem {
   id: string;
@@ -54,13 +59,43 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const { db, session, firebaseReady, signInCustomerGoogle, logout, placeCustomerOrder } = usePlatform();
   const { showToast } = useToast();
 
-  const store = db.stores.find((s) => s.slug === storeSlug);
-  const org = store ? db.organizations.find((o) => o.id === store.orgId) : undefined;
+  const dbStore = db.stores.find((s) => s.slug === storeSlug);
+  const dbOrg = dbStore ? db.organizations.find((o) => o.id === dbStore.orgId) : undefined;
 
-  const branches = useMemo(
-    () => (org ? db.branches.filter((b) => b.orgId === org.id && b.status === 'open') : []),
-    [db.branches, org]
-  );
+  // Direct/shared link: resolve through the storeSlugs index when the
+  // directory subscriptions have not (or cannot) supply this store, so
+  // the slug link opens on its own instead of depending on listing every
+  // active organization first.
+  const [resolved, setResolved] = useState<ResolvedStorefront | null>(null);
+  const [resolvingSlug, setResolvingSlug] = useState(false);
+  useEffect(() => {
+    if (!firebaseReady || (dbStore && dbOrg)) return;
+    let cancelled = false;
+    setResolvingSlug(true);
+    fetchStorefrontBySlug(storeSlug)
+      .then((result) => {
+        if (!cancelled) setResolved(result);
+      })
+      .catch(() => {
+        if (!cancelled) setResolved(null);
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingSlug(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseReady, storeSlug, dbStore, dbOrg]);
+
+  const store = dbStore ?? resolved?.store;
+  const org = dbOrg ?? resolved?.org;
+
+  const branches = useMemo(() => {
+    if (!org) return [];
+    const fromDb = db.branches.filter((b) => b.orgId === org.id && b.status === 'open');
+    if (fromDb.length > 0) return fromDb;
+    return (resolved?.branches ?? []).filter((b) => b.status === 'open');
+  }, [db.branches, org, resolved]);
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
   const activeBranch = branches.find((b) => b.id === selectedBranchId) ?? branches[0];
@@ -114,28 +149,56 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     }
   };
 
+  if (resolvingSlug && (!store || !org)) {
+    return (
+      <BrandState
+        loading
+        title={t(language, 'جاري فتح المتجر...', 'Opening store...')}
+        description={t(
+          language,
+          'لحظة واحدة، نجهّز واجهة المتجر في منصة مِتجار.',
+          'One moment while we prepare this storefront on METJAR.'
+        )}
+      />
+    );
+  }
+
   if (!store || !org || org.status !== 'active') {
     return (
-      <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 flex flex-col items-center justify-center p-6 text-center">
-        <h1 className="text-xl font-bold mb-2">{t(language, 'المتجر غير متاح حالياً', 'Storefront Unavailable')}</h1>
-        <p className="text-sm text-stone-500 mb-6">
-          {t(language, 'تأكد من صحة رابط المتجر أو حالة تفعيل المؤسسة.', 'Please check the store URL or organization status.')}
-        </p>
+      <BrandState
+        tone="alert"
+        icon={ShoppingBag}
+        title={t(language, 'المتجر غير متاح حالياً', 'Storefront Unavailable')}
+        description={t(
+          language,
+          'تأكد من صحة رابط المتجر أو حالة تفعيل المؤسسة، أو أعد المحاولة بعد لحظات.',
+          'Please check the store URL or organization status, or retry in a moment.'
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-lg bg-[#C9A227] px-5 py-2.5 text-sm font-semibold text-[#171512] hover:bg-[#A67F1A]"
+        >
+          {t(language, 'إعادة المحاولة', 'Retry')}
+        </button>
         <button
           type="button"
           onClick={onExitStorefront}
-          className="px-5 py-2.5 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
+          className="rounded-lg border border-[#E8E0CF] dark:border-stone-700 px-5 py-2.5 text-sm font-semibold text-[#171512] dark:text-stone-100 hover:border-[#C9A227]"
         >
           {t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
         </button>
-      </div>
+      </BrandState>
     );
   }
 
   const palette = store.palette;
-  const categories = db.categories
-    .filter((c) => c.orgId === org.id && c.isVisible)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const dbCategories = db.categories.filter((c) => c.orgId === org.id && c.isVisible);
+  const categories = (dbCategories.length > 0
+    ? dbCategories
+    : (resolved?.categories ?? []).filter((c) => c.isVisible)
+  ).sort((a, b) => a.sortOrder - b.sortOrder);
 
   const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
   const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
@@ -157,8 +220,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   );
 
   // Products filtered strictly by selected branch availability!
-  const visibleBranchProducts = db.products
-    .filter((p) => p.orgId === org.id && p.isVisibleInStore)
+  const dbProducts = db.products.filter((p) => p.orgId === org.id && p.isVisibleInStore);
+  const visibleBranchProducts = (dbProducts.length > 0
+    ? dbProducts
+    : (resolved?.products ?? []).filter((p) => p.isVisibleInStore)
+  )
     .map((product) => {
       const pricing = activeBranch
         ? computeProductBranchPricing({

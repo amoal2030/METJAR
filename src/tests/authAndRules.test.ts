@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  assertCanAcceptRoleInvitation,
+  canAcceptRoleInvitation,
+  isEmailVerifiedForAccess,
+  mapAuthErrorToArabic,
   isLoginMethodAllowedForPortal,
   isResolvedRoleAuthorizedForPortal,
+  resolveEffectiveRole,
 } from '../services/authService';
 import { createEmptyDatabaseState } from '../services/storageService';
 import { verifyAndBuildOrderPricing } from '../services/pricingEngine';
@@ -36,7 +41,7 @@ test('3. Privilege escalation guard prevents customers from accessing staff/mana
   assert.equal(isResolvedRoleAuthorizedForPortal('platform_admin', 'customer'), false);
 });
 
-test('4. Cross-role portal boundaries reject mismatched roles', () => {
+test('4. Cross-role portal boundaries reject mismatched roles, except platform admin precedence', () => {
   assert.equal(isResolvedRoleAuthorizedForPortal('organization_manager', 'employee'), false);
   assert.equal(isResolvedRoleAuthorizedForPortal('platform_admin', 'employee'), false);
   assert.equal(isResolvedRoleAuthorizedForPortal('platform_admin', 'organization_manager'), false);
@@ -45,6 +50,91 @@ test('4. Cross-role portal boundaries reject mismatched roles', () => {
   assert.equal(isResolvedRoleAuthorizedForPortal('employee', 'employee'), true);
   assert.equal(isResolvedRoleAuthorizedForPortal('organization_manager', 'organization_manager'), true);
   assert.equal(isResolvedRoleAuthorizedForPortal('platform_admin', 'platform_admin'), true);
+
+  // A platform admin signing in through any gate stays platform admin
+  // (and lands on the platform-admin dashboard), never demoted to that
+  // gate's role.
+  for (const portal of ['customer', 'employee', 'organization_manager', 'platform_admin'] as const) {
+    assert.equal(isResolvedRoleAuthorizedForPortal(portal, 'platform_admin'), true);
+  }
+});
+
+test('4b. Active platform_admins record always wins over users.role and invitations', () => {
+  // Whatever the profile document says, the effective role is platform_admin.
+  for (const profileRole of ['customer', 'organization_manager', 'employee', 'platform_admin', undefined, null]) {
+    assert.equal(
+      resolveEffectiveRole({ hasActivePlatformAdminRecord: true, profileRole }),
+      'platform_admin'
+    );
+  }
+  // Without the record, a profile merely claiming platform_admin is not trusted.
+  assert.equal(
+    resolveEffectiveRole({ hasActivePlatformAdminRecord: false, profileRole: 'platform_admin' }),
+    'customer'
+  );
+  assert.equal(
+    resolveEffectiveRole({ hasActivePlatformAdminRecord: false, profileRole: 'organization_manager' }),
+    'organization_manager'
+  );
+
+  // Accepting an organization/employee invitation is rejected clearly
+  // for a platform admin, and allowed for everyone else.
+  assert.equal(canAcceptRoleInvitation({ hasActivePlatformAdminRecord: true }), false);
+  assert.equal(canAcceptRoleInvitation({ hasActivePlatformAdminRecord: false }), true);
+  assert.throws(
+    () => assertCanAcceptRoleInvitation({ hasActivePlatformAdminRecord: true }),
+    /مدير منصة/
+  );
+  assert.doesNotThrow(() =>
+    assertCanAcceptRoleInvitation({ hasActivePlatformAdminRecord: false })
+  );
+
+  // Rules mirror the model: org roles exclude platform admins, and both
+  // sides of the invitation claim refuse a platform-admin account.
+  assert.match(rules, /function hasActivePlatformAdminRecord\(uid\)/);
+  assert.match(rules, /function isOrgManager\(orgId\) \{[\s\S]*?!isPlatformAdmin\(\)/);
+  assert.match(rules, /function isOrgEmployee\(orgId\) \{[\s\S]*?!isPlatformAdmin\(\)/);
+  assert.match(rules, /!hasActivePlatformAdminRecord\(uid\) &&\s*\n\s*isVerifiedUser\(\)/);
+  assert.match(rules, /!hasActivePlatformAdminRecord\(request\.auth\.uid\) &&\s*\n\s*isStaffAuthProvider\(\)/);
+});
+
+test('4c. Refresh states carry black/white/gold identity; platform admin routes before org recovery', () => {
+  const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+  const app = read('src/App.tsx');
+  const orgDashboard = read('src/pages/org/OrgDashboard.tsx');
+  const storefront = read('src/pages/storefront/CustomerStorefront.tsx');
+  const brandState = read('src/components/common/BrandState.tsx');
+
+  // The shared state screen is unmistakably the current identity.
+  for (const token of ['#171512', '#C9A227', '#FAF7F0', 'مِتجار', 'METJAR', 'BrandMark']) {
+    assert.ok(brandState.includes(token), `BrandState missing ${token}`);
+  }
+  // Loading, missing-organization recovery, and storefront
+  // loading/unavailable all use it — no bare light page with a lone line.
+  assert.match(app, /<BrandState\s+loading/);
+  assert.match(orgDashboard, /<BrandState\s+tone="alert"/);
+  assert.match(storefront, /<BrandState\s+loading/);
+  assert.match(storefront, /<BrandState\s+tone="alert"/);
+
+  // A refreshed platform-admin session reaches the platform dashboard
+  // before any landing/org branch, so it never sees missing-org recovery.
+  const adminRoute = app.indexOf("session?.role === 'platform_admin'");
+  const landingRoute = app.indexOf('showLanding) {');
+  const orgRoute = app.indexOf('<OrgDashboard');
+  assert.ok(adminRoute > -1 && adminRoute < landingRoute && adminRoute < orgRoute);
+
+  // Retired navy/blue/green brand palette must not return anywhere in src
+  // (semantic emerald success accents remain allowed).
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [full];
+    });
+  const retired = /#0B1B32|#1764FF|#08C99B|#F5F8FF|\b(?:bg|text|border|ring|from|to|via)-(?:blue|sky|cyan|indigo|violet|purple|teal)-/i;
+  for (const file of walk(path.resolve(process.cwd(), 'src'))) {
+    if (file.includes(`${path.sep}tests${path.sep}`)) continue;
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), retired, `retired palette in ${file}`);
+  }
 });
 
 test('5. Initial workspace starts empty with zero mock organizations, stores, or accounts', () => {
@@ -64,6 +154,8 @@ test('6. Blueprint parity: every collection in firebase-blueprint.json has an ex
     'match /platformSettings/{settingId}',
     'match /users/{uid}',
     'match /invitations/{inviteId}',
+    'match /storeSlugs/{slug}',
+    'match /organizationSlugs/{slug}',
     'match /organizations/{orgId}',
     'match /stores/{storeId}',
     'match /branches/{branchId}',
@@ -222,4 +314,72 @@ test('12. firebaseClient does not eagerly probe unprovisioned Firestore or emit 
   assert.doesNotMatch(clientSrc, /void\s+testFirestoreConnection\s*\(/);
   const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.match(indexHtml, /rel="icon"/);
+});
+
+
+test('4d. Google-linked platform admin is not silently demoted by emailVerified flag', () => {
+  // Account created with email/password (unverified) then linked to
+  // Google: emailVerified stays false, but Google verified the address.
+  assert.equal(
+    isEmailVerifiedForAccess({ emailVerified: false, providerIds: ['password', 'google.com'] }),
+    true
+  );
+  assert.equal(
+    isEmailVerifiedForAccess({ emailVerified: false, providerIds: ['google.com'] }),
+    true
+  );
+  // Password-only unverified accounts remain blocked.
+  assert.equal(
+    isEmailVerifiedForAccess({ emailVerified: false, providerIds: ['password'] }),
+    false
+  );
+  assert.equal(
+    isEmailVerifiedForAccess({ emailVerified: true, providerIds: ['password'] }),
+    true
+  );
+
+  // Rules mirror the client gate.
+  assert.match(
+    rules,
+    /function isVerifiedUser\(\) \{[\s\S]*?email_verified == true \|\|[\s\S]*?sign_in_provider == 'google\.com'/
+  );
+
+  // The resolver must throw a clear Arabic message instead of demoting
+  // an unverified platform admin to customer, and must refresh the
+  // profile/token after the Google popup before resolving the role.
+  const authService = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/authService.ts'),
+    'utf8'
+  );
+  assert.match(authService, /حسابك معتمد كمدير منصة، لكن بريدك غير مؤكد بعد/);
+  assert.match(authService, /cred\.user\.reload\(\)/);
+  assert.match(authService, /getIdToken\(true\)/);
+  // Auth-state resolutions are sequence-guarded against stale overwrites.
+  assert.match(authService, /let sequence = 0;/);
+  assert.match(authService, /if \(current !== sequence\) return;/);
+});
+
+test('4e. Sign-in failures always surface a clear Arabic message', () => {
+  assert.match(
+    mapAuthErrorToArabic({ code: 'auth/popup-closed-by-user' }, 'fallback'),
+    /أُغلقت نافذة تسجيل الدخول/
+  );
+  assert.match(
+    mapAuthErrorToArabic({ code: 'auth/unauthorized-domain' }, 'fallback'),
+    /غير مصرح به/
+  );
+  assert.match(
+    mapAuthErrorToArabic(
+      new Error(JSON.stringify({ error: 'FirebaseError: [code=permission-denied]: Missing or insufficient permissions.' })),
+      'fallback'
+    ),
+    /رفضت قواعد Firestore/
+  );
+  // Our own Arabic messages pass through untouched.
+  assert.equal(
+    mapAuthErrorToArabic(new Error('حساب Google هذا غير معتمد كمدير منصة.'), 'fallback'),
+    'حساب Google هذا غير معتمد كمدير منصة.'
+  );
+  // Unknown errors use the Arabic fallback, never raw English/JSON.
+  assert.equal(mapAuthErrorToArabic(new Error('boom'), 'تعذر تسجيل الدخول.'), 'تعذر تسجيل الدخول.');
 });

@@ -70,10 +70,100 @@ export function isResolvedRoleAuthorizedForPortal(
   portalRole: AuthPortalRole,
   resolvedRole: UserRole
 ): boolean {
+  // Platform-admin status takes precedence over every portal: signing in
+  // through the customer, employee, or organization-manager gate must
+  // still resolve to the platform-admin dashboard, never demote the
+  // account to that portal's role.
+  if (resolvedRole === 'platform_admin') {
+    return true;
+  }
   if (portalRole === 'customer') {
     return true; // Any signed-in user may check out as a customer without privilege escalation
   }
   return portalRole === resolvedRole;
+}
+
+/**
+ * Effective role model: an active platform_admins record always wins over
+ * users/{uid}.role, organization invitations, and claimedInviteId. A
+ * profile that merely claims platform_admin without that record is not
+ * trusted and falls back to customer.
+ */
+export function resolveEffectiveRole(params: {
+  hasActivePlatformAdminRecord: boolean;
+  profileRole: unknown;
+}): UserRole {
+  if (params.hasActivePlatformAdminRecord) {
+    return 'platform_admin';
+  }
+  return params.profileRole === 'organization_manager' ||
+    params.profileRole === 'employee' ||
+    params.profileRole === 'customer'
+    ? params.profileRole
+    : 'customer';
+}
+
+export function canAcceptRoleInvitation(params: {
+  hasActivePlatformAdminRecord: boolean;
+}): boolean {
+  return !params.hasActivePlatformAdminRecord;
+}
+
+export const PLATFORM_ADMIN_INVITATION_REJECTED_MESSAGE =
+  'حسابك مدير منصة، ولا يمكن قبول دعوة مؤسسة أو موظف به أو تغيير دوره. ادخل من بوابة مدير المنصة.';
+
+export function assertCanAcceptRoleInvitation(params: {
+  hasActivePlatformAdminRecord: boolean;
+}): void {
+  if (!canAcceptRoleInvitation(params)) {
+    throw new Error(PLATFORM_ADMIN_INVITATION_REJECTED_MESSAGE);
+  }
+}
+
+/**
+ * Email-verification gate for access. An account created with
+ * email/password and later linked to Google can keep
+ * user.emailVerified === false even though Google itself verified the
+ * address; gating platform-admin resolution on that flag silently
+ * demoted such an account to customer and signed it out. A Google
+ * sign-in therefore counts as verified (mirrored in firestore.rules
+ * isVerifiedUser), while password-only unverified accounts stay blocked.
+ */
+export function isEmailVerifiedForAccess(params: {
+  emailVerified: boolean;
+  providerIds: string[];
+}): boolean {
+  return params.emailVerified || params.providerIds.includes('google.com');
+}
+
+const AUTH_ERROR_MESSAGES_AR: Record<string, string> = {
+  'auth/popup-closed-by-user': 'أُغلقت نافذة تسجيل الدخول قبل إكمالها. حاول مرة أخرى.',
+  'auth/cancelled-popup-request': 'أُلغي طلب تسجيل الدخول. حاول مرة أخرى.',
+  'auth/popup-blocked': 'حظر المتصفح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مجدداً.',
+  'auth/unauthorized-domain': 'هذا النطاق غير مصرح به لتسجيل الدخول في Firebase. أضفه إلى النطاقات المسموحة ثم حاول مجدداً.',
+  'auth/invalid-credential': 'بيانات الدخول غير صحيحة. تحقق من البريد وكلمة المرور.',
+  'auth/wrong-password': 'كلمة المرور غير صحيحة.',
+  'auth/user-not-found': 'لا يوجد حساب بهذا البريد.',
+  'auth/user-disabled': 'تم تعطيل هذا الحساب من قبل الإدارة.',
+  'auth/too-many-requests': 'محاولات دخول كثيرة. انتظر قليلاً ثم حاول مجدداً.',
+  'auth/network-request-failed': 'تعذر الاتصال بالشبكة أثناء تسجيل الدخول. تحقق من اتصالك وحاول مجدداً.',
+  'auth/operation-not-allowed': 'طريقة تسجيل الدخول هذه غير مفعلة في Firebase.',
+  'auth/account-exists-with-different-credential': 'يوجد حساب مسجل مسبقاً بطريقة دخول مختلفة لهذا البريد.',
+  'permission-denied': 'رفضت قواعد Firestore التحقق من صلاحياتك. تحقق من نشر القواعد المحدّثة ثم حاول مجدداً.',
+};
+
+/** Every sign-in failure surfaces as a clear Arabic message, never silent/raw JSON. */
+export function mapAuthErrorToArabic(error: unknown, fallback: string): string {
+  const err = error as { code?: string; message?: string };
+  if (err?.code && AUTH_ERROR_MESSAGES_AR[err.code]) return AUTH_ERROR_MESSAGES_AR[err.code];
+  const message = err?.message ?? '';
+  // Firestore handler errors arrive as JSON; translate permission failures.
+  if (message.includes('permission-denied') || message.includes('Missing or insufficient permissions')) {
+    return AUTH_ERROR_MESSAGES_AR['permission-denied'];
+  }
+  // Preserve our own already-clear Arabic messages.
+  if (/[\u0600-\u06FF]/.test(message) && !message.startsWith('{')) return message;
+  return fallback;
 }
 
 function buildGoogleProvider(): GoogleAuthProvider {
@@ -83,8 +173,34 @@ function buildGoogleProvider(): GoogleAuthProvider {
 }
 
 /**
+ * Returns the active platform_admins record for this account, or null.
+ * Rules allow reading your own platform_admins/{uid} document, so a read
+ * failure is surfaced instead of silently demoting a platform admin to
+ * whatever users/{uid}.role happens to say.
+ */
+async function fetchActivePlatformAdminRecord(
+  user: User
+): Promise<Record<string, unknown> | null> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  try {
+    const adminSnap = await getDoc(doc(services.db, 'platform_admins', user.uid));
+    if (!adminSnap.exists()) return null;
+    const adminData = adminSnap.data() as Record<string, unknown>;
+    return adminData.isActive === true ? adminData : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `platform_admins/${user.uid}`);
+  }
+}
+
+/**
  * Resolves the user's authoritative role and tenant binding strictly from Firestore.
  * NEVER trusts client-supplied role/organizationId or localStorage.
+ * An active platform_admins record always wins: users/{uid}.role, an
+ * organization invitation, or claimedInviteId can never demote the
+ * platform admin to customer or organization_manager.
  */
 export async function resolveUserSessionFromFirestore(user: User): Promise<UserSession> {
   const services = getFirebaseServices();
@@ -95,32 +211,33 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
   const providerIds = user.providerData.map((p) => p.providerId);
 
   // 1. Check locked platform_admins collection (cannot be written by client SDK)
-  const adminRef = doc(db, 'platform_admins', user.uid);
-  try {
-    const adminSnap = await getDoc(adminRef);
-    if (adminSnap.exists()) {
-      const adminData = adminSnap.data();
-      if (adminData.isActive !== false && user.emailVerified) {
-        return {
-          userId: user.uid,
-          name: user.displayName || String(adminData.name || user.email || 'Platform Admin'),
-          email: user.email || '',
-          emailVerified: user.emailVerified,
-          providerIds,
-          role: 'platform_admin',
-          orgId: null,
-          branchIds: [],
-          permissions: [],
-        };
-      }
-    }
-  } catch (error) {
-    // Permission denied on platform_admins for non-admins is expected if rules deny read to non-owners;
-    // only rethrow unexpected errors if needed, or fall through to users/{uid}.
-    const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.toLowerCase().includes('permission')) {
-      handleFirestoreError(error, OperationType.GET, `platform_admins/${user.uid}`);
-    }
+  const adminData = await fetchActivePlatformAdminRecord(user);
+  const verifiedForAccess = isEmailVerifiedForAccess({
+    emailVerified: user.emailVerified,
+    providerIds,
+  });
+  if (adminData && !verifiedForAccess) {
+    // Never silently demote a platform admin to customer: say exactly
+    // what blocks access.
+    throw new Error(
+      'حسابك معتمد كمدير منصة، لكن بريدك غير مؤكد بعد. أكّد البريد عبر الرابط المرسل أو سجّل الدخول عبر Google ثم حاول مجدداً.'
+    );
+  }
+  if (adminData) {
+    return {
+      userId: user.uid,
+      name: user.displayName || String(adminData.name || user.email || 'Platform Admin'),
+      email: user.email || '',
+      emailVerified: verifiedForAccess,
+      providerIds,
+      role: resolveEffectiveRole({
+        hasActivePlatformAdminRecord: true,
+        profileRole: undefined,
+      }),
+      orgId: null,
+      branchIds: [],
+      permissions: [],
+    };
   }
 
   // 2. Read users/{uid} profile (role defaults strictly to 'customer')
@@ -157,7 +274,7 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
       userId: user.uid,
       name: newProfile.name,
       email: newProfile.email,
-      emailVerified: user.emailVerified,
+      emailVerified: verifiedForAccess,
       providerIds,
       role: 'customer',
       orgId: null,
@@ -171,16 +288,16 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
     throw new Error('تم تعطيل هذا الحساب من قبل الإدارة.');
   }
 
-  const resolvedRole: UserRole =
-    data.role === 'organization_manager' || data.role === 'employee' || data.role === 'customer'
-      ? data.role
-      : 'customer';
+  const resolvedRole = resolveEffectiveRole({
+    hasActivePlatformAdminRecord: false,
+    profileRole: data.role,
+  });
 
   return {
     userId: user.uid,
     name: String(data.name || user.displayName || user.email || 'User'),
     email: String(data.email || user.email || ''),
-    emailVerified: user.emailVerified,
+    emailVerified: verifiedForAccess,
     providerIds,
     role: resolvedRole,
     orgId: typeof data.organizationId === 'string' ? data.organizationId : null,
@@ -197,9 +314,14 @@ export async function signInCustomerWithGoogle(): Promise<AuthAttemptResult> {
   if (!services) {
     throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
   }
-  const cred = await signInWithPopup(services.auth, buildGoogleProvider());
-  const session = await resolveUserSessionFromFirestore(cred.user);
-  return { status: 'authenticated', session };
+  try {
+    const cred = await signInWithPopup(services.auth, buildGoogleProvider());
+    await cred.user.reload().catch(() => undefined);
+    const session = await resolveUserSessionFromFirestore(cred.user);
+    return { status: 'authenticated', session };
+  } catch (error) {
+    throw new Error(mapAuthErrorToArabic(error, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.'));
+  }
 }
 
 export async function signInWithEmailForPortal(
@@ -247,6 +369,10 @@ export async function signInWithGoogleForPortal(
 
   try {
     const cred = await signInWithPopup(services.auth, buildGoogleProvider());
+    // Refresh profile/token claims (emailVerified, providers) before
+    // resolving the role, so a just-linked Google provider is seen.
+    await cred.user.reload().catch(() => undefined);
+    await cred.user.getIdToken(true).catch(() => undefined);
     const session = await resolveUserSessionFromFirestore(cred.user);
 
     if (!isResolvedRoleAuthorizedForPortal(portalRole, session.role)) {
@@ -254,7 +380,7 @@ export async function signInWithGoogleForPortal(
       throw new Error(
         portalRole === 'platform_admin'
           ? 'حساب Google هذا غير معتمد كمدير منصة. لا يتم منح صلاحية مدير المنصة تلقائياً.'
-          : 'حساب Google هذا مسجل كعميل ولا يملك دعوة أو صلاحية معتمدة لهذه البوابة.'
+          : 'حساب Google هذا لا يملك دعوة أو صلاحية معتمدة لهذه البوابة.'
       );
     }
 
@@ -281,7 +407,9 @@ export async function signInWithGoogleForPortal(
         };
       }
     }
-    throw error;
+    throw new Error(
+      mapAuthErrorToArabic(error, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.')
+    );
   }
 }
 
@@ -386,7 +514,20 @@ function normalizeTimestampField(value: unknown): string {
 export async function fetchPendingInvitationsForCurrentUser(): Promise<RoleInvitation[]> {
   const services = getFirebaseServices();
   const user = services?.auth.currentUser;
-  if (!services || !user || !user.email || !user.emailVerified) {
+  if (
+    !services ||
+    !user ||
+    !user.email ||
+    !isEmailVerifiedForAccess({
+      emailVerified: user.emailVerified,
+      providerIds: user.providerData.map((p) => p.providerId),
+    })
+  ) {
+    return [];
+  }
+  // A platform admin is never an invitee: do not offer organization or
+  // employee invitations to that account at all.
+  if (await fetchActivePlatformAdminRecord(user)) {
     return [];
   }
   const invPath = 'invitations';
@@ -437,18 +578,62 @@ export async function fetchPendingInvitationsForCurrentUser(): Promise<RoleInvit
  * - targetRole is 'employee' or 'organization_manager' (never 'platform_admin')
  * - users/{uid}.role / organizationId / branchIds / permissions match the invitation exactly.
  */
+/**
+ * Ensures users/{uid} exists as a plain customer profile before a
+ * non-admin invitation claim, whose atomic batch updates users/{uid} and
+ * would fail if the document does not exist. Platform admins never reach
+ * this path: acceptRoleInvitation rejects them first.
+ */
+export async function ensureUserProfile(user: User): Promise<void> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  const userRef = doc(services.db, 'users', user.uid);
+  const snap = await getDoc(userRef);
+  if (snap.exists()) return;
+  try {
+    await setDoc(userRef, {
+      uid: user.uid,
+      email: (user.email || '').toLowerCase(),
+      name: user.displayName || user.email?.split('@')[0] || 'Customer',
+      role: 'customer' as UserRole,
+      organizationId: null,
+      branchIds: [] as string[],
+      permissions: [] as StaffPermissionKey[],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
+  }
+}
+
 export async function acceptRoleInvitation(invite: RoleInvitation): Promise<UserSession> {
   const services = getFirebaseServices();
   const user = services?.auth.currentUser;
   if (!services || !user) {
     throw new Error('يجب تسجيل الدخول أولاً لقبول الدعوة.');
   }
-  if (!user.emailVerified || (user.email || '').toLowerCase() !== invite.invitedEmail.toLowerCase()) {
+  if (
+    !isEmailVerifiedForAccess({
+      emailVerified: user.emailVerified,
+      providerIds: user.providerData.map((p) => p.providerId),
+    }) ||
+    (user.email || '').toLowerCase() !== invite.invitedEmail.toLowerCase()
+  ) {
     throw new Error('البريد الإلكتروني غير مؤكد أو لا يطابق البريد المدعو.');
   }
 
+  // A platform admin must never be demoted by an organization/employee
+  // invitation: reject clearly before writing anything.
+  assertCanAcceptRoleInvitation({
+    hasActivePlatformAdminRecord: Boolean(await fetchActivePlatformAdminRecord(user)),
+  });
+
   // Ensure base customer profile exists before atomic role claim update
-  await resolveUserSessionFromFirestore(user);
+  await ensureUserProfile(user);
 
   const batch = writeBatch(services.db);
   const inviteRef = doc(services.db, 'invitations', invite.id);
@@ -538,7 +723,12 @@ export function subscribeFirebaseAuthSession(
     return () => {};
   }
 
+  // Sequence guard: a slow role resolution for a previous auth state
+  // (e.g. before a sign-out during a rejected portal attempt) must never
+  // overwrite the session of the latest state.
+  let sequence = 0;
   return onAuthStateChanged(services.auth, async (user) => {
+    const current = ++sequence;
     if (!user) {
       onUpdate({ ready: true, session: null });
       return;
@@ -547,17 +737,23 @@ export function subscribeFirebaseAuthSession(
     const isPasswordOnlyUnverified =
       providerIds.includes('password') && !providerIds.includes('google.com') && !user.emailVerified;
     if (isPasswordOnlyUnverified) {
-      onUpdate({ ready: true, session: null });
+      onUpdate({
+        ready: true,
+        session: null,
+        error: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الوصول الإداري.',
+      });
       return;
     }
     try {
       const session = await resolveUserSessionFromFirestore(user);
+      if (current !== sequence) return;
       onUpdate({ ready: true, session });
     } catch (error) {
+      if (current !== sequence) return;
       onUpdate({
         ready: true,
         session: null,
-        error: error instanceof Error ? error.message : 'تعذر التحقق من الصلاحيات.',
+        error: mapAuthErrorToArabic(error, 'تعذر التحقق من الصلاحيات. حاول تسجيل الدخول مجدداً.'),
       });
     }
   });

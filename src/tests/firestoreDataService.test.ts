@@ -6,12 +6,17 @@ import { Timestamp } from 'firebase/firestore';
 import {
   branchToFirestore,
   categoryToFirestore,
+  organizationCreationWrites,
   organizationFromFirestore,
+  organizationSlugIndexToFirestore,
   organizationToFirestore,
   productToFirestore,
   storeFromFirestore,
+  storeProfileSavePlan,
+  storeSlugIndexToFirestore,
   storeToFirestore,
 } from '../services/firestoreDataService';
+import { slugify } from '../utils/i18n';
 import type { Branch, Category, Organization, Product, StoreProfile } from '../types/metjar';
 
 const org: Organization = {
@@ -147,6 +152,105 @@ test('converters normalize Timestamp createdAt and spec palette defaults', () =>
   assert.equal(convertedStore.palette.secondary, '#8A6508');
   assert.equal(convertedStore.palette.accent, '#C9A227');
   assert.equal(convertedStore.palette.surface, '#FAF7F0');
+});
+
+test('organization creation plan writes org, store and both slug indexes atomically', () => {
+  const writes = organizationCreationWrites(org, store);
+  assert.deepEqual(
+    writes.map((w) => w.path.join('/')),
+    [
+      'organizations/org_1',
+      'organizations/org_1/stores/str_1',
+      'storeSlugs/demo',
+      'organizationSlugs/demo',
+    ]
+  );
+  // Slug index docs point back at the exact org/store they were created with.
+  const storeIndex = writes[2].data;
+  assert.equal(storeIndex.slug, 'demo');
+  assert.equal(storeIndex.organizationId, 'org_1');
+  assert.equal(storeIndex.storeId, 'str_1');
+  assert.deepEqual(keys(storeIndex), ['organizationId', 'slug', 'storeId', 'updatedAt']);
+  assert.deepEqual(keys(writes[3].data), ['organizationId', 'slug', 'storeId', 'updatedAt']);
+  assert.deepEqual(keys(storeSlugIndexToFirestore(store)), [
+    'organizationId', 'slug', 'storeId', 'updatedAt',
+  ]);
+  assert.deepEqual(keys(organizationSlugIndexToFirestore(org, store)), [
+    'organizationId', 'slug', 'storeId', 'updatedAt',
+  ]);
+});
+
+test('store profile save keeps slug index in sync and backfills it', () => {
+  // No slug change: store + both index docs are written (backfill), the
+  // organization document itself is not rewritten, nothing is deleted.
+  const same = storeProfileSavePlan(store, org, 'demo');
+  assert.deepEqual(
+    same.writes.map((w) => w.path.join('/')),
+    ['organizations/org_1/stores/str_1', 'storeSlugs/demo', 'organizationSlugs/demo']
+  );
+  assert.deepEqual(same.deletes, []);
+
+  // Slug change: new index docs created, old ones deleted, org doc updated,
+  // all in one batch so the public link never points at a stale slug.
+  const renamedStore = { ...store, slug: 'demo-new' };
+  const renamedOrg = { ...org, slug: 'demo-new' };
+  const renamed = storeProfileSavePlan(renamedStore, renamedOrg, 'demo', true);
+  assert.deepEqual(
+    renamed.writes.map((w) => w.path.join('/')),
+    [
+      'organizations/org_1/stores/str_1',
+      'storeSlugs/demo-new',
+      'organizations/org_1',
+      'organizationSlugs/demo-new',
+    ]
+  );
+  assert.deepEqual(
+    renamed.deletes.map((p) => p.join('/')),
+    ['storeSlugs/demo', 'organizationSlugs/demo']
+  );
+});
+
+test('slugify produces Firestore-id-safe slugs', () => {
+  assert.equal(slugify('Borost Store!'), 'borost-store');
+  assert.equal(slugify('  METJAR--Test  '), 'metjar-test');
+  // Arabic-only names cannot be slug index document ids; they fall back
+  // to a generated Latin slug instead of producing an unwritable link.
+  assert.match(slugify('برستد مشوار'), /^store-[a-z0-9]+$/);
+  assert.match(slugify('أ'), /^store-[a-z0-9]+$/);
+});
+
+test('missing organization is a recoverable state with exit options', () => {
+  const orgDashboard = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/org/OrgDashboard.tsx'),
+    'utf8'
+  );
+  assert.ok(orgDashboard.includes('onExitToLanding'), 'recovery must offer return to landing/gates');
+  assert.ok(orgDashboard.includes('logout()'), 'recovery must offer sign-out');
+  assert.ok(orgDashboard.includes('window.location.reload()'), 'recovery must offer retry');
+
+  const app = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(app.includes('showLanding'), 'app must be able to show landing for a signed-in org account');
+  assert.ok(app.includes('onExitToLanding'), 'app must pass the exit callback to OrgDashboard');
+});
+
+test('invitation acceptance ensures the user profile document exists first', () => {
+  const auth = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/authService.ts'),
+    'utf8'
+  );
+  const acceptIdx = auth.indexOf('export async function acceptRoleInvitation');
+  const ensureIdx = auth.indexOf('await ensureUserProfile(user)', acceptIdx);
+  const batchIdx = auth.indexOf('writeBatch(services.db)', acceptIdx);
+  assert.ok(ensureIdx > acceptIdx, 'accept must ensure users/{uid} exists');
+  assert.ok(batchIdx > ensureIdx, 'profile must exist before the atomic claim batch');
+});
+
+test('storefront resolves shared slug links through the slug index', () => {
+  const storefront = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/storefront/CustomerStorefront.tsx'),
+    'utf8'
+  );
+  assert.ok(storefront.includes('fetchStorefrontBySlug(storeSlug)'));
 });
 
 test('organization creation writes org+store before the manager invitation', () => {

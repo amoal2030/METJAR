@@ -12,7 +12,14 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      // Google sign-in counts as verified even when a linked
+      // email/password account left email_verified false; Google has
+      // already verified the address. Password-only accounts must
+      // still confirm their email.
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
     }
 
     function isGoogleSignIn() {
@@ -45,11 +52,15 @@ service cloud.firestore {
     }
 
     // --- Trusted Identity & Tenant Helpers (Never trusts client token role claims) ---
+    function hasActivePlatformAdminRecord(uid) {
+      return exists(/databases/$(database)/documents/platform_admins/$(uid)) &&
+        get(/databases/$(database)/documents/platform_admins/$(uid)).data.isActive == true;
+    }
+
     function isPlatformAdmin() {
       return isVerifiedUser() &&
         isStaffAuthProvider() &&
-        exists(/databases/$(database)/documents/platform_admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/platform_admins/$(request.auth.uid)).data.isActive == true;
+        hasActivePlatformAdminRecord(request.auth.uid);
     }
 
     function hasUserDoc() {
@@ -65,9 +76,13 @@ service cloud.firestore {
       return hasUserDoc() && userDoc().isActive == true;
     }
 
+    // Platform-admin status takes precedence: an account with an active
+    // platform_admins record is never treated as an organization manager
+    // or employee, whatever users/{uid}.role or an invitation says.
     function isOrgManager(orgId) {
       return isVerifiedUser() &&
         isStaffAuthProvider() &&
+        !isPlatformAdmin() &&
         isActiveUser() &&
         userDoc().role == 'organization_manager' &&
         userDoc().organizationId == orgId;
@@ -76,6 +91,7 @@ service cloud.firestore {
     function isOrgEmployee(orgId) {
       return isVerifiedUser() &&
         isStaffAuthProvider() &&
+        !isPlatformAdmin() &&
         isActiveUser() &&
         userDoc().role == 'employee' &&
         userDoc().organizationId == orgId;
@@ -473,7 +489,9 @@ service cloud.firestore {
             incoming().updatedAt == request.time
           ) ||
           // Action 2: Organization Manager updates employee branch/permissions/status within their OWN org
+          // (never a platform-admin account, whatever its users doc says)
           (
+            !hasActivePlatformAdminRecord(uid) &&
             existing().role == 'employee' &&
             existing().organizationId is string &&
             isOrgManager(existing().organizationId) &&
@@ -483,17 +501,22 @@ service cloud.firestore {
             incoming().updatedAt == request.time
           ) ||
           // Action 3: Platform Admin can enable/disable an organization_manager or employee
+          // (not another platform-admin account, and not themselves)
           (
             isPlatformAdmin() &&
+            !hasActivePlatformAdminRecord(uid) &&
             existing().role in ['organization_manager', 'employee'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt']) &&
             incoming().role == existing().role &&
             incoming().organizationId == existing().organizationId &&
             incoming().updatedAt == request.time
           ) ||
-          // Action 4: Verified user atomically claims a pending, non-expired invitation matching their email
+          // Action 4: Verified user atomically claims a pending, non-expired invitation matching their email.
+          // A platform admin can never claim an organization/employee
+          // invitation: it would demote the account's effective role.
           (
             request.auth.uid == uid &&
+            !hasActivePlatformAdminRecord(uid) &&
             isVerifiedUser() &&
             isStaffAuthProvider() &&
             existing().role == 'customer' &&
@@ -544,7 +567,9 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser() && isValidId(inviteId) && existing().status == 'pending' && (
         // Action 1: Invited user atomically accepts non-expired pending invitation matching verified email
+        // (never a platform-admin account)
         (
+          !hasActivePlatformAdminRecord(request.auth.uid) &&
           isStaffAuthProvider() &&
           existing().invitedEmail == request.auth.token.email.lower() &&
           existing().expiresAt is timestamp &&
@@ -565,6 +590,51 @@ service cloud.firestore {
       );
 
       allow delete: if false;
+    }
+
+    // --- 4b. Slug Indexes (public link resolution + slug uniqueness) ---
+    function isValidSlugIndex(data, slug) {
+      return data.keys().hasAll(['slug', 'organizationId', 'storeId', 'updatedAt']) &&
+        data.keys().hasOnly(['slug', 'organizationId', 'storeId', 'updatedAt']) &&
+        data.slug == slug &&
+        data.slug.size() >= 2 && data.slug.size() <= 100 &&
+        isValidId(data.organizationId) &&
+        isValidId(data.storeId) &&
+        data.updatedAt == request.time;
+    }
+
+    // storeSlugs/{slug} -> { organizationId, storeId }
+    // Create-only for a new slug (a set on an existing slug is an update and
+    // is denied unless it points at the same organization/store), so a
+    // colliding creation batch fails instead of stealing another link.
+    // getAfter() lets the index be written atomically with the organization
+    // and store documents it points at.
+    match /storeSlugs/{slug} {
+      allow get: if isValidId(slug);
+      allow list: if isPlatformAdmin();
+      allow create: if isValidSlugIndex(incoming(), slug) &&
+        (isPlatformAdmin() || isOrgManager(incoming().organizationId)) &&
+        getAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data.slug == slug &&
+        getAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)/stores/$(incoming().storeId)).data.slug == slug;
+      allow update: if isValidSlugIndex(incoming(), slug) &&
+        incoming().organizationId == existing().organizationId &&
+        incoming().storeId == existing().storeId &&
+        (isPlatformAdmin() || isOrgManager(existing().organizationId));
+      allow delete: if isPlatformAdmin() || isOrgManager(existing().organizationId);
+    }
+
+    match /organizationSlugs/{slug} {
+      allow get: if isValidId(slug);
+      allow list: if isPlatformAdmin();
+      allow create: if isValidSlugIndex(incoming(), slug) &&
+        (isPlatformAdmin() || isOrgManager(incoming().organizationId)) &&
+        getAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data.slug == slug &&
+        getAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)/stores/$(incoming().storeId)).data.slug == slug;
+      allow update: if isValidSlugIndex(incoming(), slug) &&
+        incoming().organizationId == existing().organizationId &&
+        incoming().storeId == existing().storeId &&
+        (isPlatformAdmin() || isOrgManager(existing().organizationId));
+      allow delete: if isPlatformAdmin() || isOrgManager(existing().organizationId);
     }
 
     // --- 5. Tenant Organizations & Isolated Subcollections ---

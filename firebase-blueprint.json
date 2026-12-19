@@ -68,6 +68,18 @@
       },
       "required": ["organizationId", "organizationName", "invitedEmail", "invitedName", "targetRole", "branchIds", "permissions", "status", "createdByUid", "createdByName", "createdAt", "expiresAt"]
     },
+    "SlugIndex": {
+      "title": "SlugIndex",
+      "description": "Public slug-to-organization/store index for shareable storefront links; document id is the slug and enforces slug uniqueness.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["slug", "organizationId", "storeId", "updatedAt"]
+    },
     "Organization": {
       "title": "Organization",
       "description": "Isolated tenant organization and storefront root.",
@@ -356,6 +368,14 @@
     "/invitations/{inviteId}": {
       "schema": { "$ref": "#/entities/RoleInvitation" },
       "description": "Pending and claimed expiring role invitations for managers and employees."
+    },
+    "/storeSlugs/{slug}": {
+      "schema": { "$ref": "#/entities/SlugIndex" },
+      "description": "Public store slug index resolving shareable storefront links to organization/store ids."
+    },
+    "/organizationSlugs/{slug}": {
+      "schema": { "$ref": "#/entities/SlugIndex" },
+      "description": "Public organization slug index mirroring the store slug for link resolution and uniqueness."
     },
     "/organizations/{orgId}": {
       "schema": { "$ref": "#/entities/Organization" },

@@ -57,6 +57,7 @@ import {
   saveCategoryDoc,
   saveProductDoc,
   saveStoreDoc,
+  saveStoreProfileDocs,
   subscribeBranches,
   subscribeCategories,
   subscribeOrganization,
@@ -456,11 +457,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updatedAt: now,
     };
 
-    // 1) Organization + store first, atomically. The invitation rule
-    //    requires exists(organizations/{id}), which cannot see writes from
-    //    the same uncommitted batch, so the invitation cannot go first or
-    //    in the same batch.
-    await createOrganizationWithStore(org, store);
+    // 1) Organization + store + slug index first, atomically. The
+    //    invitation rule requires exists(organizations/{id}), which cannot
+    //    see writes from the same uncommitted batch, so the invitation
+    //    cannot go first or in the same batch. If any write in the batch
+    //    is rejected (e.g. the slug is already taken) nothing is created
+    //    and no success is reported.
+    try {
+      await createOrganizationWithStore(org, store);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `تعذر إنشاء المؤسسة والمتجر في Firestore (قد يكون معرّف الرابط "${uniqueSlug}" مستخدماً من متجر آخر): ${reason}`
+      );
+    }
 
     // 2) Only now issue the manager invitation against the existing org.
     try {
@@ -578,14 +588,35 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       slug: nextSlug ?? current.slug,
       updatedAt: new Date().toISOString(),
     };
-    await saveStoreDoc(updated);
+    // Store + organization slug + slug index move together in one batch,
+    // so the public link never points at a stale or missing slug. Saving
+    // also backfills the index for stores created before it existed.
     let updatedOrg: Organization | null = null;
     if (nextSlug && nextSlug !== current.slug) {
       const org = db.organizations.find((o) => o.id === orgId);
       if (org) {
         updatedOrg = { ...org, slug: nextSlug };
-        await updateOrganizationDoc(updatedOrg);
       }
+    }
+    const orgForIndex =
+      updatedOrg ?? db.organizations.find((o) => o.id === orgId) ?? null;
+    if (orgForIndex && orgForIndex.slug !== updated.slug) {
+      // Organization slug drifted from the store slug (legacy data):
+      // realign it so organizationSlugs resolves to this store.
+      updatedOrg = { ...orgForIndex, slug: updated.slug };
+    }
+    try {
+      await saveStoreProfileDocs(
+        updated,
+        updatedOrg ?? orgForIndex,
+        current.slug,
+        updatedOrg !== null
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `تعذر حفظ بيانات المتجر في Firestore (قد يكون معرّف الرابط "${updated.slug}" مستخدماً من متجر آخر): ${reason}`
+      );
     }
     setDb((prev) => ({
       ...prev,

@@ -98,8 +98,12 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     try {
       const res = await signInCustomerGoogle();
       if (res.status === 'authenticated' && res.session) {
+        // A platform admin signing in through the customer gate stays a
+        // platform admin; never label that session as a customer.
         showToast(
-          t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كعميل عبر Google.`, `Welcome ${res.session.name}, signed in via Google.`),
+          res.session.role === 'platform_admin'
+            ? t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كمدير منصة عبر Google.`, `Welcome ${res.session.name}, signed in as Platform Admin via Google.`)
+            : t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كعميل عبر Google.`, `Welcome ${res.session.name}, signed in via Google.`),
           'success'
         );
       }
@@ -164,7 +168,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       }
       if (res.status === 'authenticated' && res.session) {
         showToast(
-          t(language, `مرحباً ${res.session.name}، تم تسجيل الدخول عبر Google بنجاح.`, `Welcome ${res.session.name}, signed in via Google.`),
+          res.session.role === 'platform_admin'
+            ? t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كمدير منصة عبر Google.`, `Welcome ${res.session.name}, signed in as Platform Admin via Google.`)
+            : t(language, `مرحباً ${res.session.name}، تم تسجيل الدخول عبر Google بنجاح.`, `Welcome ${res.session.name}, signed in via Google.`),
           'success'
         );
       }
@@ -236,7 +242,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       showToast(
         t(
           language,
-          `تم تفعيل دورك بنجاح (${nextSession.role === 'organization_manager' ? 'مدير مؤسسة' : 'موظف'}).`,
+          `تم تفعيل دورك بنجاح (${nextSession.role === 'platform_admin' ? 'مدير المنصة' : nextSession.role === 'organization_manager' ? 'مدير مؤسسة' : 'موظف'}).`,
           `Role activated (${nextSession.role}).`
         ),
         'success'

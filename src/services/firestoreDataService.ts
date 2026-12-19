@@ -5,6 +5,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -262,25 +264,213 @@ export function productToFirestore(product: Product): Record<string, unknown> {
   };
 }
 
+// ---------------------------------------------------------------- slug index
+/**
+ * Slug index documents make a storefront link resolvable directly
+ * (storeSlugs/{slug} -> organization/store ids) without listing every
+ * active organization, and enforce slug uniqueness: the rules only allow
+ * creating a slug doc, or rewriting it for the SAME organization/store,
+ * so a colliding slug fails the whole creation batch instead of silently
+ * stealing another store's link.
+ */
+export function storeSlugIndexToFirestore(store: StoreProfile): Record<string, unknown> {
+  return {
+    slug: store.slug,
+    organizationId: store.orgId,
+    storeId: store.id,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export function organizationSlugIndexToFirestore(
+  org: Organization,
+  store: StoreProfile
+): Record<string, unknown> {
+  return {
+    slug: org.slug,
+    organizationId: org.id,
+    storeId: store.id,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export interface FirestoreWritePlanEntry {
+  path: string[];
+  data: Record<string, unknown>;
+}
+
+/**
+ * Every document that must exist for a newly created organization/store to
+ * be real and reachable by its slug link. Written in ONE batch: if any
+ * write is rejected (e.g. slug already taken), none of them land and the
+ * caller must not report success.
+ */
+export function organizationCreationWrites(
+  org: Organization,
+  store: StoreProfile
+): FirestoreWritePlanEntry[] {
+  return [
+    { path: ['organizations', org.id], data: organizationToFirestore(org, 'create') },
+    {
+      path: ['organizations', org.id, 'stores', store.id],
+      data: storeToFirestore(store),
+    },
+    { path: ['storeSlugs', store.slug], data: storeSlugIndexToFirestore(store) },
+    {
+      path: ['organizationSlugs', org.slug],
+      data: organizationSlugIndexToFirestore(org, store),
+    },
+  ];
+}
+
+/**
+ * Writes for saving a store profile, keeping the slug index in sync.
+ * On a slug change the new index docs are created and the old ones deleted
+ * in the same batch as the store/organization update, so the link never
+ * points at a stale slug. Saving without a slug change also backfills the
+ * index docs for stores created before the index existed.
+ */
+export function storeProfileSavePlan(
+  store: StoreProfile,
+  org: Organization | null,
+  previousSlug: string,
+  orgSlugChanged = false
+): { writes: FirestoreWritePlanEntry[]; deletes: string[][] } {
+  const writes: FirestoreWritePlanEntry[] = [
+    {
+      path: ['organizations', store.orgId, 'stores', store.id],
+      data: storeToFirestore(store),
+    },
+    { path: ['storeSlugs', store.slug], data: storeSlugIndexToFirestore(store) },
+  ];
+  if (org) {
+    // The organization document itself is only rewritten when its slug
+    // actually changed; the index doc is (re)written on every save so
+    // stores created before the index existed get backfilled.
+    if (orgSlugChanged) {
+      writes.push({
+        path: ['organizations', org.id],
+        data: organizationToFirestore(org, 'update'),
+      });
+    }
+    writes.push({
+      path: ['organizationSlugs', org.slug],
+      data: organizationSlugIndexToFirestore(org, store),
+    });
+  }
+  const deletes: string[][] =
+    previousSlug && previousSlug !== store.slug
+      ? [
+          ['storeSlugs', previousSlug],
+          ['organizationSlugs', previousSlug],
+        ]
+      : [];
+  return { writes, deletes };
+}
+
+async function commitWritePlan(plan: {
+  writes: FirestoreWritePlanEntry[];
+  deletes?: string[][];
+}): Promise<void> {
+  const db = requireDb();
+  const batch = writeBatch(db);
+  for (const entry of plan.writes) {
+    batch.set(doc(db, entry.path[0], ...entry.path.slice(1)), entry.data);
+  }
+  for (const path of plan.deletes ?? []) {
+    batch.delete(doc(db, path[0], ...path.slice(1)));
+  }
+  await batch.commit();
+}
+
 // ---------------------------------------------------------------- writes
 /**
- * Atomically creates the organization and its first store.
- * The manager invitation must be created AFTER this commits: the invitation
- * rule checks exists(organizations/{id}), which does not see uncommitted
- * writes from the same batch.
+ * Atomically creates the organization, its first store and both slug
+ * index documents. The manager invitation must be created AFTER this
+ * commits: the invitation rule checks exists(organizations/{id}), which
+ * does not see uncommitted writes from the same batch.
  */
 export async function createOrganizationWithStore(
   org: Organization,
   store: StoreProfile
 ): Promise<void> {
+  await commitWritePlan({ writes: organizationCreationWrites(org, store) });
+}
+
+/**
+ * Saves a store profile (and the organization slug, when it changed)
+ * together with the slug index, atomically.
+ */
+export async function saveStoreProfileDocs(
+  store: StoreProfile,
+  org: Organization | null,
+  previousSlug: string,
+  orgSlugChanged = false
+): Promise<void> {
+  const plan = storeProfileSavePlan(store, org, previousSlug, orgSlugChanged);
+  if (plan.deletes.length > 0) {
+    // Stores created before the slug index existed have no old index docs
+    // to delete; only delete ones that exist and belong to this store, so
+    // renaming a legacy store cannot fail on a missing document.
+    const db = requireDb();
+    const existingDeletes: string[][] = [];
+    for (const path of plan.deletes) {
+      const snap = await getDoc(doc(db, path[0], ...path.slice(1)));
+      if (snap.exists() && asString((snap.data() as Raw).organizationId) === store.orgId) {
+        existingDeletes.push(path);
+      }
+    }
+    plan.deletes = existingDeletes;
+  }
+  await commitWritePlan(plan);
+}
+
+export interface ResolvedStorefront {
+  org: Organization;
+  store: StoreProfile;
+  branches: Branch[];
+  categories: Category[];
+  products: Product[];
+}
+
+/**
+ * Resolves a public storefront slug through the slug index, so a shared
+ * link opens even before (or without) the directory subscriptions loading
+ * every active organization. Returns null when the slug is unknown or the
+ * organization/store documents it points at do not exist.
+ */
+export async function fetchStorefrontBySlug(
+  slug: string
+): Promise<ResolvedStorefront | null> {
   const db = requireDb();
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'organizations', org.id), organizationToFirestore(org, 'create'));
-  batch.set(
-    doc(db, 'organizations', org.id, 'stores', store.id),
-    storeToFirestore(store)
-  );
-  await batch.commit();
+  const indexSnap = await getDoc(doc(db, 'storeSlugs', slug));
+  if (!indexSnap.exists()) return null;
+  const index = indexSnap.data() as Raw;
+  const organizationId = asString(index.organizationId);
+  const storeId = asString(index.storeId);
+  if (!organizationId || !storeId) return null;
+
+  const [orgSnap, storeSnap] = await Promise.all([
+    getDoc(doc(db, 'organizations', organizationId)),
+    getDoc(doc(db, 'organizations', organizationId, 'stores', storeId)),
+  ]);
+  if (!orgSnap.exists() || !storeSnap.exists()) return null;
+
+  const [branchesSnap, categoriesSnap, productsSnap] = await Promise.all([
+    getDocs(collection(db, 'organizations', organizationId, 'branches')),
+    getDocs(collection(db, 'organizations', organizationId, 'categories')),
+    getDocs(collection(db, 'organizations', organizationId, 'products')),
+  ]);
+
+  return {
+    org: organizationFromFirestore(orgSnap.id, orgSnap.data()),
+    store: storeFromFirestore(storeSnap.id, organizationId, storeSnap.data()),
+    branches: branchesSnap.docs.map((d) => branchFromFirestore(d.id, organizationId, d.data())),
+    categories: categoriesSnap.docs.map((d) =>
+      categoryFromFirestore(d.id, organizationId, d.data())
+    ),
+    products: productsSnap.docs.map((d) => productFromFirestore(d.id, organizationId, d.data())),
+  };
 }
 
 export async function updateOrganizationDoc(org: Organization): Promise<void> {

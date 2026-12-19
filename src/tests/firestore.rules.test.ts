@@ -349,6 +349,36 @@ async function seedBaselineData() {
       expiresAt: futureTimestamp(7),
     });
 
+    // Invitation addressed to the platform admin's own email: claiming it
+    // must fail, so the account can never be demoted to organization_manager.
+    await setDoc(doc(db, 'users', 'admin_uid'), {
+      uid: 'admin_uid',
+      email: 'admin@metjar.test',
+      name: 'Platform Admin',
+      role: 'customer',
+      organizationId: null,
+      branchIds: [],
+      permissions: [],
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'invitations', 'inv_admin'), {
+      organizationId: 'org_a',
+      organizationName: 'Org org_a',
+      invitedEmail: 'admin@metjar.test',
+      invitedName: 'Platform Admin',
+      targetRole: 'organization_manager',
+      branchIds: [],
+      permissions: [],
+      status: 'pending',
+      createdByUid: 'admin_uid',
+      createdByName: 'Platform Admin',
+      createdAt: serverTimestamp(),
+      expiresAt: futureTimestamp(7),
+    });
+
     await setDoc(doc(db, 'invitations', 'inv_expired'), {
       organizationId: 'org_a',
       organizationName: 'Org org_a',
@@ -829,4 +859,106 @@ test('8. Invitations block expired or mismatched emails and allow atomic batch c
     updatedAt: serverTimestamp(),
   });
   await assertSucceeds(validBatch.commit());
+
+  // Platform admin cannot claim an organization-manager invitation, even
+  // one addressed to their own verified email with a customer profile doc.
+  const adminDb = testEnv.authenticatedContext('admin_uid', {
+    email: 'admin@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const adminBatch = writeBatch(adminDb);
+  adminBatch.update(doc(adminDb, 'invitations', 'inv_admin'), {
+    status: 'accepted',
+    acceptedByUid: 'admin_uid',
+    updatedAt: serverTimestamp(),
+  });
+  adminBatch.update(doc(adminDb, 'users', 'admin_uid'), {
+    name: 'Platform Admin',
+    role: 'organization_manager',
+    organizationId: 'org_a',
+    branchIds: [],
+    permissions: [],
+    isActive: true,
+    claimedInviteId: 'inv_admin',
+    updatedAt: serverTimestamp(),
+  });
+  await assertFails(adminBatch.commit());
+});
+
+test('9. Slug indexes are created atomically with org+store and cannot be stolen', async () => {
+  const adminDb = testEnv.authenticatedContext('admin_uid', {
+    email: 'admin@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+
+  // Platform admin creates organization + store + both slug indexes in one
+  // batch; getAfter() in the slug rules sees the org/store being created.
+  const batch = writeBatch(adminDb);
+  batch.set(doc(adminDb, 'organizations', 'org_slug'), {
+    id: 'org_slug',
+    name: 'Org Slug',
+    slug: 'slug-store',
+    status: 'active',
+    businessType: 'Restaurant',
+    managerId: 'inv_slug',
+    currency: 'SAR',
+    defaultDeliveryFee: 0,
+    taxPercent: 0,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(adminDb, 'organizations', 'org_slug', 'stores', 'str_slug'), {
+    id: 'str_slug',
+    orgId: 'org_slug',
+    name: 'Slug Store',
+    slug: 'slug-store',
+    description: '',
+    logoDataUrl: null,
+    palette: { primary: '#171512', secondary: '#8A6508', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
+    suggestedPalettes: [],
+    activeSuggestionIndex: 0,
+    moyasarStatus: 'not_configured',
+    updatedAt: new Date().toISOString(),
+  });
+  batch.set(doc(adminDb, 'storeSlugs', 'slug-store'), {
+    slug: 'slug-store',
+    organizationId: 'org_slug',
+    storeId: 'str_slug',
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(adminDb, 'organizationSlugs', 'slug-store'), {
+    slug: 'slug-store',
+    organizationId: 'org_slug',
+    storeId: 'str_slug',
+    updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(batch.commit());
+
+  // Anyone can resolve the public link through the index.
+  await assertSucceeds(getDoc(doc(guestDb, 'storeSlugs', 'slug-store')));
+  await assertSucceeds(getDoc(doc(guestDb, 'organizationSlugs', 'slug-store')));
+
+  // A second organization cannot steal the taken slug: rewriting the index
+  // to point at a different org/store is denied, so its creation batch
+  // fails atomically instead of hijacking the link.
+  await assertFails(
+    setDoc(doc(adminDb, 'storeSlugs', 'slug-store'), {
+      slug: 'slug-store',
+      organizationId: 'org_b',
+      storeId: 'str_org_b',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Guests cannot create slug indexes.
+  await assertFails(
+    setDoc(doc(guestDb, 'storeSlugs', 'guest-store'), {
+      slug: 'guest-store',
+      organizationId: 'org_a',
+      storeId: 'str_org_a',
+      updatedAt: serverTimestamp(),
+    })
+  );
 });

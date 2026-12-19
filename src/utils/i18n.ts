@@ -79,14 +79,20 @@ export function formatDateTime(iso: string, lang: Language = 'ar'): string {
 }
 
 export function slugify(text: string): string {
+  // Slugs double as Firestore document ids in the slug index collections,
+  // whose rules only accept ASCII ids — keep slugs URL- and id-safe.
+  // An Arabic-only store name therefore falls back to a generated slug
+  // unless the admin supplies a Latin slug explicitly.
   const cleaned = text
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return cleaned || `store-${Date.now().toString(36)}`;
+    .replace(/^-|-$/g, '')
+    .slice(0, 100)
+    .replace(/-$/g, '');
+  return cleaned.length >= 2 ? cleaned : `store-${Date.now().toString(36)}`;
 }
 
 export function t(lang: Language, ar: string, en: string): string {

@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '../../layouts/DashboardLayout';
+import { BrandState } from '../../components/common/BrandState';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { t } from '../../utils/i18n';
@@ -51,11 +52,16 @@ import {
 
 interface OrgDashboardProps {
   onOpenStorefront: (slug: string) => void;
+  /** Return to the landing page / sign-in gates without signing out. */
+  onExitToLanding?: () => void;
 }
 
-export const OrgDashboard: React.FC<OrgDashboardProps> = ({ onOpenStorefront }) => {
+export const OrgDashboard: React.FC<OrgDashboardProps> = ({
+  onOpenStorefront,
+  onExitToLanding,
+}) => {
   const { language } = useTheme();
-  const { db, session, hasPermission } = usePlatform();
+  const { db, session, hasPermission, logout } = usePlatform();
 
   const org = db.organizations.find((o) => o.id === session?.orgId);
   const store = db.stores.find((s) => s.orgId === session?.orgId);
@@ -101,10 +107,58 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({ onOpenStorefront }) 
   const currentSection = navItems.some((n) => n.id === activeSection) ? activeSection : 'home';
 
   if (!org || !store) {
+    // Recoverable state, not a dead end: the account is signed in but its
+    // organization/store documents are missing (or still loading). Offer
+    // a retry, a way back to the landing page and sign-in gates, and
+    // sign-out — never trap the user on a bare error message.
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 text-center">
-        <p className="text-sm text-rose-600">{t(language, 'تعذر العثور على بيانات المؤسسة المرتبطة بالحساب.', 'Associated organization not found.')}</p>
-      </div>
+      <BrandState
+        tone="alert"
+        icon={Store}
+        title={t(
+          language,
+          !org
+            ? 'تعذر العثور على بيانات المؤسسة المرتبطة بالحساب.'
+            : 'تعذر العثور على بيانات المتجر المرتبط بالمؤسسة.',
+          !org
+            ? 'Associated organization not found.'
+            : 'Associated store not found.'
+        )}
+        description={t(
+          language,
+          'حسابك مسجل الدخول، لكن بيانات المؤسسة لم تصل بعد أو غير مرتبطة بهذا الحساب. يمكنك إعادة المحاولة، أو العودة إلى الصفحة الرئيسية وبوابات الدخول، أو تسجيل الخروج والدخول بحساب آخر.',
+          'You are signed in, but your organization data has not loaded or is not linked to this account. Retry, return to the home page and sign-in gates, or sign out and use another account.'
+        )}
+        detail={session?.email}
+      >
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-lg bg-[#C9A227] px-5 py-2.5 text-sm font-semibold text-[#171512] hover:bg-[#A67F1A]"
+        >
+          {t(language, 'إعادة المحاولة', 'Retry')}
+        </button>
+        {onExitToLanding && (
+          <button
+            type="button"
+            onClick={onExitToLanding}
+            className="rounded-lg border border-[#E8E0CF] dark:border-stone-700 px-5 py-2.5 text-sm font-semibold text-[#171512] dark:text-stone-100 hover:border-[#C9A227]"
+          >
+            {t(
+              language,
+              'العودة إلى الصفحة الرئيسية وبوابات الدخول',
+              'Back to home page and sign-in gates'
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="rounded-lg px-5 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950"
+        >
+          {t(language, 'تسجيل الخروج', 'Sign out')}
+        </button>
+      </BrandState>
     );
   }
 
