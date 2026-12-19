@@ -65,6 +65,7 @@ import {
   saveOptionGroupDoc,
   saveProductDoc,
   saveStoreDoc,
+  renameAccountDoc,
   revokeInvitationDoc,
   saveStoreProfileDocs,
   setAccountActiveDoc,
@@ -72,7 +73,8 @@ import {
   subscribeBranchOverrides,
   subscribeBranches,
   subscribeCategories,
-  subscribeManagerInvitations,
+  subscribeCustomers,
+  subscribePlatformInvitations,
   subscribeOffers,
   subscribeOptionGroups,
   subscribeOrders,
@@ -149,11 +151,12 @@ interface PlatformContextValue {
   toggleOrganizationStatus: (orgId: string) => Promise<void>;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
   toggleAccountActive: (accountId: string) => Promise<void>;
+  renameAccount: (accountId: string, name: string) => Promise<void>;
   inviteOrganizationManager: (orgId: string, input: { name: string; email: string }) => Promise<RoleInvitation>;
 
   // Organization & Store Profile Actions
   updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
-  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>) => Promise<void>;
+  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>) => Promise<void>;
   setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => Promise<void>;
 
   // Branches & Branch Sync
@@ -303,6 +306,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? [
               subscribeOrders(orgId, (items) =>
                 setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })), onError),
+              subscribeCustomers(orgId, (items) =>
+                setDb((prev) => ({ ...prev, customers: [...items, ...prev.customers.filter((x) => x.orgId !== orgId)] })), onError),
             ]
           : []),
       ]);
@@ -325,6 +330,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           session?.role === 'platform_admin'
             ? prev.orders.filter((x) => ids.has(x.orgId))
             : prev.orders,
+        customers:
+          session?.role === 'platform_admin'
+            ? prev.customers.filter((x) => ids.has(x.orgId))
+            : prev.customers,
       }));
       orgs.forEach((o) => ensureOrgSubs(o.id));
       for (const [id, fns] of orgSubs) {
@@ -367,7 +376,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (items) => setDb((prev) => ({ ...prev, accounts: items })),
         onError
       ),
-      subscribeManagerInvitations(
+      subscribePlatformInvitations(
         (items) => setDb((prev) => ({ ...prev, invitations: items })),
         onError
       ),
@@ -640,6 +649,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const renameAccount = async (accountId: string, name: string) => {
+    requireRole(['platform_admin']);
+    const target = db.accounts.find((a) => a.id === accountId);
+    if (!target) throw new Error('الحساب غير موجود.');
+    if (target.role === 'platform_admin') {
+      throw new Error('لا يمكن تعديل حساب مدير المنصة من هذه اللوحة.');
+    }
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 120) {
+      throw new Error('اسم الحساب يجب أن يكون بين حرف واحد و120 حرفاً.');
+    }
+    await renameAccountDoc(accountId, cleanName);
+    setDb((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) => (a.id === accountId ? { ...a, name: cleanName } : a)),
+      auditLogs: [appendAudit(prev, target.orgId, 'platform.account_renamed', `${target.email} -> ${cleanName}`), ...prev.auditLogs],
+    }));
+  };
+
   const inviteOrganizationManager = async (
     orgId: string,
     input: { name: string; email: string }
@@ -703,7 +731,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       >
     >
   ) => {
-    requireRole(['organization_manager'], orgId);
+    requireRole(['organization_manager', 'platform_admin'], orgId);
+    if (updates.name !== undefined && !updates.name.trim()) {
+      throw new Error('اسم المتجر لا يمكن أن يكون فارغاً.');
+    }
     const current = db.stores.find((st) => st.orgId === orgId);
     if (!current) throw new Error('المتجر غير موجود.');
     const nextSlug = updates.slug ? slugify(updates.slug) : undefined;
@@ -758,9 +789,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateOrganizationSettings = async (
     orgId: string,
-    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>
+    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>
   ) => {
-    requireRole(['organization_manager'], orgId);
+    requireRole(['organization_manager', 'platform_admin'], orgId);
+    if (session?.role !== 'platform_admin' && updates.status !== undefined) {
+      throw new Error('حالة المؤسسة يديرها مدير المنصة فقط.');
+    }
+    if (updates.name !== undefined && !updates.name.trim()) {
+      throw new Error('اسم المؤسسة لا يمكن أن يكون فارغاً.');
+    }
+    if (updates.currency !== undefined && !updates.currency.trim()) {
+      throw new Error('عملة المؤسسة لا يمكن أن تكون فارغة.');
+    }
+    if (
+      updates.defaultDeliveryFee !== undefined &&
+      (!Number.isFinite(updates.defaultDeliveryFee) || updates.defaultDeliveryFee < 0)
+    ) {
+      throw new Error('رسم التوصيل الافتراضي يجب أن يكون رقماً لا يقل عن صفر.');
+    }
+    if (
+      updates.taxPercent !== undefined &&
+      (!Number.isFinite(updates.taxPercent) || updates.taxPercent < 0 || updates.taxPercent > 100)
+    ) {
+      throw new Error('نسبة الضريبة يجب أن تكون بين صفر و100.');
+    }
     const current = db.organizations.find((o) => o.id === orgId);
     if (!current) throw new Error('المؤسسة غير موجودة.');
     const updated: Organization = { ...current, ...updates };
@@ -1657,6 +1709,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleOrganizationStatus,
         updatePlatformSettings,
         toggleAccountActive,
+        renameAccount,
         inviteOrganizationManager,
         updateStoreProfile,
         updateOrganizationSettings,

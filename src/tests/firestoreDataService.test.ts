@@ -11,6 +11,7 @@ import {
   branchOverrideToFirestore,
   branchToFirestore,
   categoryToFirestore,
+  customerFromFirestore,
   invitationFromFirestore,
   isPlatformAdminInvitation,
   orderFromFirestore,
@@ -28,6 +29,7 @@ import {
   storeProfileSavePlan,
   storeSlugIndexToFirestore,
   storeToFirestore,
+  summarizeOrganizationDetail,
 } from '../services/firestoreDataService';
 import { slugify } from '../utils/i18n';
 import type {
@@ -42,6 +44,8 @@ import type {
   ProductAddonGroup,
   ProductOptionGroup,
   StoreProfile,
+  CustomerRecord,
+  Order,
 } from '../types/metjar';
 
 const org: Organization = {
@@ -648,4 +652,94 @@ test('index.html boots with a branded splash and stale-bundle watchdog, never a 
   assert.match(main, /dataset\.metjarBooted = 'true'/);
   const app = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
   assert.match(app, /تأخر التحقق من جلسة المصادقة/);
+});
+
+test('organization detail summary counts staff, branches, customers and branch availability exactly', () => {
+  const branch = (id: string, status: Branch['status']): Branch => ({
+    id, orgId: 'org_1', name: id, address: 'الدمام', phone: '', workingHours: '9-23',
+    status, supportsPickup: true, supportsDelivery: true, deliveryFee: 10,
+    createdAt: '2026-12-19T10:00:00.000Z',
+  });
+  const product = (id: string, isAvailable: boolean, isVisibleInStore: boolean): Product => ({
+    id, orgId: 'org_1', name: id, description: '', imageDataUrl: null, basePrice: 25,
+    categoryId: 'cat_1', isAvailable, isVisibleInStore, optionGroupIds: [], addonGroupIds: [],
+    createdAt: '2026-12-19T10:00:00.000Z',
+  });
+  const account = (id: string, role: OrgAccount['role'], isActive: boolean): OrgAccount => ({
+    id, orgId: 'org_1', name: id, email: `${id}@example.com`, role,
+    branchIds: role === 'employee' ? ['br_1'] : [], permissions: [], providerIds: [],
+    isActive, createdAt: '2026-12-19T10:00:00.000Z',
+  });
+  const summary = summarizeOrganizationDetail({
+    orgId: 'org_1',
+    branches: [branch('br_1', 'open'), branch('br_2', 'closed')],
+    products: [product('p1', true, true), product('p2', true, true), product('p3', false, true), product('p4', true, false)],
+    categories: [
+      { id: 'cat_1', orgId: 'org_1', name: 'أ', description: '', sortOrder: 1, isVisible: true, createdAt: '' },
+      { id: 'cat_2', orgId: 'org_1', name: 'ب', description: '', sortOrder: 2, isVisible: false, createdAt: '' },
+    ] as Category[],
+    orders: [
+      { id: 'o1', orgId: 'org_1', branchId: 'br_1' },
+      { id: 'o2', orgId: 'org_1', branchId: 'br_1' },
+      { id: 'o3', orgId: 'org_2', branchId: 'br_1' },
+    ] as Order[],
+    customers: [
+      { id: 'c1', orgId: 'org_1' }, { id: 'c2', orgId: 'org_2' },
+    ] as CustomerRecord[],
+    accounts: [
+      account('mgr', 'organization_manager', true),
+      account('emp1', 'employee', true),
+      account('emp2', 'employee', false),
+      // A platform-admin record linked to the org must never count as staff.
+      account('admin', 'platform_admin', true),
+    ],
+    invitations: [
+      { id: 'i1', organizationId: 'org_1', status: 'pending' },
+      { id: 'i2', organizationId: 'org_1', status: 'revoked' },
+    ] as RoleInvitation[],
+    branchOverrides: [
+      { id: 'ov1', orgId: 'org_1', branchId: 'br_1', productId: 'p2', isAvailable: false, customPrice: null, updatedAt: '' },
+    ] as BranchProductOverride[],
+  });
+  assert.equal(summary.branches, 2);
+  assert.equal(summary.openBranches, 1);
+  assert.equal(summary.products, 4);
+  assert.equal(summary.visibleProducts, 3);
+  assert.equal(summary.categories, 2);
+  assert.equal(summary.visibleCategories, 1);
+  assert.equal(summary.orders, 2);
+  assert.equal(summary.customers, 1);
+  assert.equal(summary.staffAccounts, 3);
+  assert.equal(summary.managerAccounts, 1);
+  assert.equal(summary.employeeAccounts, 2);
+  assert.equal(summary.activeStaff, 2);
+  assert.equal(summary.pendingInvitations, 1);
+  // br_1: p1 only (p2 disabled by override, p3 unavailable, p4 hidden); br_2: p1+p2.
+  assert.equal(summary.branchAvailableProducts.br_1, 1);
+  assert.equal(summary.branchAvailableProducts.br_2, 2);
+  assert.equal(summary.branchOrders.br_1, 2);
+  assert.equal(summary.branchOrders.br_2, 0);
+});
+
+test('customer converter and platform-admin rename rule widening', () => {
+  const customer = customerFromFirestore('cust_1', 'org_1', {
+    uid: 'uid_1', name: 'عميل', phone: '05', lastAddress: 'الدمام',
+    ordersCount: 3, totalSpent: 120.5, lastOrderAt: Timestamp.fromDate(new Date('2026-12-19T10:00:00.000Z')),
+  });
+  assert.equal(customer.orgId, 'org_1');
+  assert.equal(customer.ordersCount, 3);
+  assert.equal(customer.totalSpent, 120.5);
+
+  const rules = fs.readFileSync(path.join(process.cwd(), 'firestore.rules'), 'utf8');
+  // Platform admin may rename manager/employee accounts, never platform admins.
+  assert.match(rules, /hasOnly\(\['name', 'isActive', 'updatedAt'\]\)/);
+  assert.match(rules, /!hasActivePlatformAdminRecord\(uid\) &&\s+existing\(\)\.role in \['organization_manager', 'employee'\]/);
+
+  const detail = fs.readFileSync(
+    path.join(process.cwd(), 'src/pages/platform/OrganizationDetail.tsx'),
+    'utf8'
+  );
+  assert.match(detail, /تحرير بيانات المؤسسة/);
+  assert.match(detail, /الموظفون المضافون/);
+  assert.match(detail, /الفروع بالتفصيل/);
 });

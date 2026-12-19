@@ -516,13 +516,14 @@ service cloud.firestore {
             incoming().organizationId == existing().organizationId &&
             incoming().updatedAt == request.time
           ) ||
-          // Action 3: Platform Admin can enable/disable an organization_manager or employee
-          // (not another platform-admin account, and not themselves)
+          // Action 3: Platform Admin can rename and/or enable/disable an
+          // organization_manager or employee account (never a platform-admin
+          // account); role/organization/permissions stay immutable here
           (
             isPlatformAdmin() &&
             !hasActivePlatformAdminRecord(uid) &&
             existing().role in ['organization_manager', 'employee'] &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'isActive', 'updatedAt']) &&
             incoming().role == existing().role &&
             incoming().organizationId == existing().organizationId &&
             incoming().updatedAt == request.time

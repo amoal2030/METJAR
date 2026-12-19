@@ -19,6 +19,7 @@ import {
   Branch,
   BranchProductOverride,
   Category,
+  CustomerRecord,
   InvitationStatus,
   Offer,
   Order,
@@ -990,6 +991,8 @@ function subscribeSubcollection<T>(
     | 'optionGroups'
     | 'addonGroups'
     | 'branchOverrides'
+    | 'orders'
+    | 'customers'
     | 'offers',
   convert: (id: string, orgId: string, data: DocumentData) => T,
   onData: (items: T[]) => void,
@@ -1051,6 +1054,27 @@ export const subscribeOffers = (
   onData: (items: Offer[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'offers', offerFromFirestore, onData, onError);
+
+export function customerFromFirestore(id: string, orgId: string, data: DocumentData): CustomerRecord {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    uid: typeof d.uid === 'string' ? d.uid : undefined,
+    name: asString(d.name),
+    phone: asString(d.phone),
+    lastAddress: asString(d.lastAddress),
+    ordersCount: asNumber(d.ordersCount),
+    totalSpent: asNumber(d.totalSpent),
+    lastOrderAt: timestampToIso(d.lastOrderAt),
+  };
+}
+
+export const subscribeCustomers = (
+  orgId: string,
+  onData: (items: CustomerRecord[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'customers', customerFromFirestore, onData, onError);
 
 // ------------------------------------------------- platform-admin oversight
 // The platform admin console reads real manager accounts, manager
@@ -1264,4 +1288,101 @@ export async function revokeInvitationDoc(invitationId: string): Promise<void> {
     status: 'revoked',
     updatedAt: serverTimestamp(),
   });
+}
+
+/** Every role invitation (manager + employee); rules: platform admin lists all. */
+export function subscribePlatformInvitations(
+  onData: (items: RoleInvitation[]) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    collection(db, 'invitations'),
+    (snap) => onData(snap.docs.map((d) => invitationFromFirestore(d.id, d.data()))),
+    (err) => onError(err)
+  );
+}
+
+/**
+ * Rules: platform admin may rename a manager/employee account (never a
+ * platform-admin account). Requires the firestore.rules Action 3 widening
+ * that adds 'name' to the affected keys — publish rules with this code.
+ */
+export async function renameAccountDoc(accountId: string, name: string): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'users', accountId), { name, updatedAt: serverTimestamp() });
+}
+
+export interface OrganizationDetailSummary {
+  branches: number;
+  openBranches: number;
+  products: number;
+  visibleProducts: number;
+  categories: number;
+  visibleCategories: number;
+  orders: number;
+  customers: number;
+  staffAccounts: number;
+  managerAccounts: number;
+  employeeAccounts: number;
+  activeStaff: number;
+  pendingInvitations: number;
+  branchAvailableProducts: Record<string, number>;
+  branchOrders: Record<string, number>;
+}
+
+/**
+ * Exact counts for the platform-owner organization file, computed only
+ * from records already loaded from Firestore — no extra reads. A product
+ * counts as available in a branch when it is available and visible and
+ * no branch override disables it.
+ */
+export function summarizeOrganizationDetail(input: {
+  orgId: string;
+  branches: Branch[];
+  products: Product[];
+  categories: Category[];
+  orders: Order[];
+  customers: CustomerRecord[];
+  accounts: OrgAccount[];
+  invitations: RoleInvitation[];
+  branchOverrides: BranchProductOverride[];
+}): OrganizationDetailSummary {
+  const orgBranches = input.branches.filter((b) => b.orgId === input.orgId);
+  const orgProducts = input.products.filter((p) => p.orgId === input.orgId);
+  const orgCategories = input.categories.filter((c) => c.orgId === input.orgId);
+  const orgOrders = input.orders.filter((o) => o.orgId === input.orgId);
+  const staff = input.accounts.filter(
+    (a) => a.orgId === input.orgId && a.role !== 'platform_admin' && a.role !== 'customer'
+  );
+  const orgInvitations = input.invitations.filter((inv) => inv.organizationId === input.orgId);
+  const branchAvailableProducts: Record<string, number> = {};
+  const branchOrders: Record<string, number> = {};
+  for (const branch of orgBranches) {
+    branchAvailableProducts[branch.id] = orgProducts.filter((product) => {
+      if (!product.isAvailable || !product.isVisibleInStore) return false;
+      const override = input.branchOverrides.find(
+        (o) => o.orgId === input.orgId && o.branchId === branch.id && o.productId === product.id
+      );
+      return override ? override.isAvailable : true;
+    }).length;
+    branchOrders[branch.id] = orgOrders.filter((o) => o.branchId === branch.id).length;
+  }
+  return {
+    branches: orgBranches.length,
+    openBranches: orgBranches.filter((b) => b.status === 'open').length,
+    products: orgProducts.length,
+    visibleProducts: orgProducts.filter((p) => p.isVisibleInStore).length,
+    categories: orgCategories.length,
+    visibleCategories: orgCategories.filter((c) => c.isVisible).length,
+    orders: orgOrders.length,
+    customers: input.customers.filter((c) => c.orgId === input.orgId).length,
+    staffAccounts: staff.length,
+    managerAccounts: staff.filter((a) => a.role === 'organization_manager').length,
+    employeeAccounts: staff.filter((a) => a.role === 'employee').length,
+    activeStaff: staff.filter((a) => a.isActive).length,
+    pendingInvitations: orgInvitations.filter((inv) => inv.status === 'pending').length,
+    branchAvailableProducts,
+    branchOrders,
+  };
 }
