@@ -12,6 +12,7 @@ import {
   branchToFirestore,
   categoryToFirestore,
   invitationFromFirestore,
+  isPlatformAdminInvitation,
   orderFromFirestore,
   organizationCreationWrites,
   organizationFromFirestore,
@@ -570,4 +571,81 @@ test('resolveOrganizationManager prefers activated account, then invitation, nev
     'none'
   );
   assert.equal(resolveOrganizationManager({ id: 'org_2', managerId: '' }, [], []).kind, 'none');
+});
+
+test('a manager invitation addressed to the platform admin is invalid, never pending manager', () => {
+  const adminInvite: RoleInvitation = {
+    id: 'inv_admin',
+    organizationId: 'org_1',
+    organizationName: 'مؤسسة طعمية جاد',
+    invitedEmail: 'Amoal2030@Gmail.com',
+    invitedName: 'محمد فؤاد',
+    targetRole: 'organization_manager',
+    branchIds: [],
+    permissions: [],
+    status: 'pending',
+    createdByUid: 'uid_admin',
+    createdByName: 'Platform Admin',
+    createdAt: '2026-12-19T10:00:00.000Z',
+    expiresAt: '2026-12-26T10:00:00.000Z',
+  };
+  assert.equal(isPlatformAdminInvitation(adminInvite, ['amoal2030@gmail.com']), true);
+  assert.equal(isPlatformAdminInvitation(adminInvite, ['manager@example.com']), false);
+
+  // Only the legacy admin-addressed invitation exists: it resolves as
+  // invalid (revoke + invite another email), never as a pending manager.
+  const link = resolveOrganizationManager(
+    { id: 'org_1', managerId: 'inv_admin' },
+    [],
+    [adminInvite],
+    ['amoal2030@gmail.com']
+  );
+  assert.equal(link.kind, 'invalid_invitation');
+
+  // A later valid invitation wins over the invalid legacy one.
+  const validInvite: RoleInvitation = {
+    ...adminInvite,
+    id: 'inv_valid',
+    invitedEmail: 'manager@example.com',
+    invitedName: 'مدير المؤسسة',
+    createdAt: '2026-12-19T11:00:00.000Z',
+  };
+  const preferred = resolveOrganizationManager(
+    { id: 'org_1', managerId: 'inv_admin' },
+    [],
+    [adminInvite, validInvite],
+    ['amoal2030@gmail.com']
+  );
+  assert.equal(preferred.kind, 'invitation');
+  if (preferred.kind === 'invitation') assert.equal(preferred.invitation.id, 'inv_valid');
+
+  // Platform-admin emails are also derived from account records.
+  const adminAccount: OrgAccount = {
+    id: 'uid_admin',
+    orgId: null,
+    name: 'محمد فؤاد',
+    email: 'amoal2030@gmail.com',
+    role: 'platform_admin',
+    branchIds: [],
+    permissions: [],
+    providerIds: ['google.com'],
+    isActive: true,
+    createdAt: '2026-12-19T10:00:00.000Z',
+  };
+  assert.equal(
+    resolveOrganizationManager({ id: 'org_1', managerId: 'inv_admin' }, [adminAccount], [adminInvite]).kind,
+    'invalid_invitation'
+  );
+});
+
+test('index.html boots with a branded splash and stale-bundle watchdog, never a blank page', () => {
+  const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+  assert.match(html, /id="metjar-boot"/);
+  assert.match(html, /جاري تحميل منصة مِتجار/);
+  assert.match(html, /metjarBooted/);
+  assert.match(html, /تأخر تحميل المنصة/);
+  const main = fs.readFileSync(path.join(process.cwd(), 'src/main.tsx'), 'utf8');
+  assert.match(main, /dataset\.metjarBooted = 'true'/);
+  const app = fs.readFileSync(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.match(app, /تأخر التحقق من جلسة المصادقة/);
 });

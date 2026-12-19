@@ -27,6 +27,18 @@ const AppRouter: React.FC = () => {
     setShowLanding(false);
   }, [session?.userId, session?.role, session?.orgId]);
 
+  // A session check that never settles (e.g. Firestore unreachable) must
+  // not spin forever: after a grace period, say so and offer a retry.
+  const [authTimedOut, setAuthTimedOut] = useState(false);
+  useEffect(() => {
+    if (authReady) {
+      setAuthTimedOut(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setAuthTimedOut(true), 12000);
+    return () => window.clearTimeout(timer);
+  }, [authReady]);
+
   useEffect(() => {
     const onPopState = () => {
       setActiveStoreSlug(extractStoreSlugFromPath(window.location.pathname));
@@ -48,6 +60,23 @@ const AppRouter: React.FC = () => {
   };
 
   if (!authReady) {
+    if (authTimedOut) {
+      return (
+        <BrandState
+          tone="alert"
+          title="تأخر التحقق من جلسة المصادقة"
+          description="لم يكتمل التحقق من جلستك خلال المهلة المتوقعة. تحقق من اتصالك ثم أعد المحاولة."
+        >
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="w-full rounded-lg bg-[#C9A227] px-4 py-2.5 text-sm font-bold text-[#171512] transition hover:bg-[#A67F1A]"
+          >
+            إعادة المحاولة
+          </button>
+        </BrandState>
+      );
+    }
     return (
       <BrandState
         loading

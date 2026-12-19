@@ -28,7 +28,10 @@ import { Modal } from '../../components/common/Modal';
 import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
 import { formatDateTime, t } from '../../utils/i18n';
 import { storefrontPath } from '../../utils/storefrontRouting';
-import { resolveOrganizationManager } from '../../services/firestoreDataService';
+import {
+  isPlatformAdminInvitation,
+  resolveOrganizationManager,
+} from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
 
 interface PlatformAdminDashboardProps {
@@ -41,6 +44,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const { language } = useTheme();
   const {
     db,
+    session,
     createStoreWithOrganization,
     toggleOrganizationStatus,
     updatePlatformSettings,
@@ -115,8 +119,10 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     setActiveSection('organizations');
   };
 
+  const platformAdminEmails =
+    session?.role === 'platform_admin' && session.email ? [session.email] : [];
   const managerSummary = (org: Organization) => {
-    const link = resolveOrganizationManager(org, db.accounts, db.invitations);
+    const link = resolveOrganizationManager(org, db.accounts, db.invitations, platformAdminEmails);
     if (link.kind === 'account') {
       return {
         name: link.account.name || '—',
@@ -141,6 +147,18 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 ? t(language, 'دعوة منتهية', 'Invitation expired')
                 : t(language, 'دعوة ملغاة', 'Invitation revoked'),
         tone: inv.status === 'pending' ? 'text-amber-600 dark:text-amber-400' : 'text-stone-500',
+      };
+    }
+    if (link.kind === 'invalid_invitation') {
+      return {
+        name: t(language, 'لا يوجد مدير مؤسسة بعد', 'No organization manager yet'),
+        email: link.invitation.invitedEmail,
+        label: t(
+          language,
+          'دعوة غير صالحة: موجهة لحساب مدير المنصة، ومدير المنصة لا يكون مدير مؤسسة. ألغِ الدعوة وأصدر دعوة لبريد آخر.',
+          'Invalid invitation: addressed to the platform-admin account, which can never manage an organization. Revoke it and invite a different email.'
+        ),
+        tone: 'text-rose-600 dark:text-rose-400',
       };
     }
     return {
@@ -171,7 +189,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   };
 
   const openInviteManager = (org: Organization) => {
-    const link = resolveOrganizationManager(org, db.accounts, db.invitations);
+    const link = resolveOrganizationManager(org, db.accounts, db.invitations, platformAdminEmails);
     setInviteName(link.kind === 'invitation' ? link.invitation.invitedName : '');
     setInviteEmail(link.kind === 'invitation' ? link.invitation.invitedEmail : '');
     setInviteOrg(org);
@@ -630,6 +648,15 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                                           : t(language, 'ملغاة', 'Revoked')}
                                     {' '}· {t(language, 'تنتهي', 'expires')} {formatDateTime(inv.expiresAt, language)}
                                   </span>
+                                  {isPlatformAdminInvitation(inv, platformAdminEmails) && (
+                                    <span className="block font-semibold text-rose-600 dark:text-rose-400 mt-0.5">
+                                      {t(
+                                        language,
+                                        'دعوة غير صالحة: موجهة لحساب مدير المنصة؛ ألغها وأصدر دعوة لبريد آخر.',
+                                        'Invalid invitation: addressed to the platform-admin account; revoke it and invite a different email.'
+                                      )}
+                                    </span>
+                                  )}
                                 </div>
                                 {inv.status === 'pending' && (
                                   <button
@@ -865,7 +892,11 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                   <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                     {managerInvitations.map((inv) => (
                       <tr key={inv.id}>
-                        <td className="py-3 px-3 font-semibold">{inv.invitedName}</td>
+                        <td className="py-3 px-3 font-semibold">
+                          {isPlatformAdminInvitation(inv, platformAdminEmails)
+                            ? t(language, '— (ليس مدير مؤسسة)', '— (not an organization manager)')
+                            : inv.invitedName}
+                        </td>
                         <td className="py-3 px-3 font-mono-num text-xs">{inv.invitedEmail}</td>
                         <td className="py-3 px-3">{inv.organizationName}</td>
                         <td className="py-3 px-3">
@@ -879,11 +910,17 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             }`}
                           >
                             <Clock className="w-3.5 h-3.5" />
-                            {inv.status === 'pending'
-                              ? t(language, 'بانتظار التفعيل', 'Pending')
-                              : inv.status === 'accepted'
-                                ? t(language, 'مقبولة', 'Accepted')
-                                : t(language, 'ملغاة', 'Revoked')}
+                            {isPlatformAdminInvitation(inv, platformAdminEmails)
+                              ? t(
+                                  language,
+                                  'غير صالحة: موجهة لحساب مدير المنصة — ألغها وأصدر دعوة لبريد آخر',
+                                  'Invalid: addressed to the platform-admin account — revoke and invite a different email'
+                                )
+                              : inv.status === 'pending'
+                                ? t(language, 'بانتظار التفعيل', 'Pending')
+                                : inv.status === 'accepted'
+                                  ? t(language, 'مقبولة', 'Accepted')
+                                  : t(language, 'ملغاة', 'Revoked')}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-end">

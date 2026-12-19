@@ -1154,7 +1154,27 @@ export function orderFromFirestore(id: string, orgId: string, data: DocumentData
 export type OrganizationManagerLink =
   | { kind: 'account'; account: OrgAccount }
   | { kind: 'invitation'; invitation: RoleInvitation }
+  | { kind: 'invalid_invitation'; invitation: RoleInvitation }
   | { kind: 'none' };
+
+/**
+ * A manager invitation addressed to a platform-admin account can never be
+ * accepted (acceptRoleInvitation rejects platform admins), so it must never
+ * present that account as the organization's manager — not even as
+ * "pending activation". Such legacy invitations are surfaced as invalid so
+ * the platform owner revokes them and invites a different email.
+ */
+export function isPlatformAdminInvitation(
+  invitation: Pick<RoleInvitation, 'invitedEmail'>,
+  platformAdminEmails: Iterable<string>
+): boolean {
+  const email = invitation.invitedEmail.trim().toLowerCase();
+  if (!email) return false;
+  for (const adminEmail of platformAdminEmails) {
+    if (adminEmail.trim().toLowerCase() === email) return true;
+  }
+  return false;
+}
 
 /**
  * Resolves who manages an organization from real records only:
@@ -1166,13 +1186,18 @@ export type OrganizationManagerLink =
 export function resolveOrganizationManager(
   org: Pick<Organization, 'id' | 'managerId'>,
   accounts: OrgAccount[],
-  invitations: RoleInvitation[]
+  invitations: RoleInvitation[],
+  platformAdminEmails: Iterable<string> = []
 ): OrganizationManagerLink {
   const managers = accounts.filter((a) => a.role === 'organization_manager');
   const byId = managers.find((a) => a.id === org.managerId);
   if (byId) return { kind: 'account', account: byId };
   const byOrg = managers.find((a) => a.orgId === org.id);
   if (byOrg) return { kind: 'account', account: byOrg };
+  const adminEmails = [
+    ...platformAdminEmails,
+    ...accounts.filter((a) => a.role === 'platform_admin').map((a) => a.email),
+  ];
   const orgInvites = invitations
     .filter((inv) => inv.organizationId === org.id && inv.targetRole === 'organization_manager')
     .sort((a, b) => {
@@ -1180,7 +1205,11 @@ export function resolveOrganizationManager(
         inv.id === org.managerId ? 0 : inv.status === 'pending' ? 1 : 2;
       return rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt);
     });
-  if (orgInvites.length > 0) return { kind: 'invitation', invitation: orgInvites[0] };
+  const validInvite = orgInvites.find((inv) => !isPlatformAdminInvitation(inv, adminEmails));
+  if (validInvite) return { kind: 'invitation', invitation: validInvite };
+  if (orgInvites.length > 0) {
+    return { kind: 'invalid_invitation', invitation: orgInvites[0] };
+  }
   return { kind: 'none' };
 }
 

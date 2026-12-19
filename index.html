@@ -28,7 +28,77 @@
     />
   </head>
   <body class="bg-[#FAF7F0] text-[#171512] antialiased selection:bg-[#C9A227]/15 selection:text-[#8A6508]">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Inline boot splash: rendered before any JS/CSS asset loads, so a
+           slow network or a stale cached index.html pointing at deleted
+           hashed assets can never present as a silent blank beige page.
+           React replaces this on mount; the watchdog below turns a bundle
+           that never executes into an honest message with a retry. -->
+      <div
+        id="metjar-boot"
+        dir="rtl"
+        style="min-height:100vh;display:flex;flex-direction:column;background:#FAF7F0;font-family:'IBM Plex Sans Arabic',system-ui,sans-serif"
+      >
+        <header style="background:#171512;padding:16px 24px">
+          <div style="max-width:64rem;margin:0 auto;display:flex;align-items:center;gap:12px">
+            <div style="width:36px;height:36px;border-radius:9px;background:#C9A227;color:#171512;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px">م</div>
+            <div style="line-height:1.2">
+              <div style="color:#fff;font-weight:700">مِتجار</div>
+              <div style="color:#C9A227;font-size:11px;font-weight:600;letter-spacing:.22em">METJAR</div>
+            </div>
+          </div>
+        </header>
+        <main style="flex:1;display:flex;align-items:center;justify-content:center;padding:24px">
+          <section style="width:100%;max-width:28rem;background:#fff;border:1px solid #E8E0CF;border-radius:16px;overflow:hidden;text-align:center;box-shadow:0 1px 2px rgba(23,21,18,.06)">
+            <div style="height:6px;background:#C9A227"></div>
+            <div style="padding:32px">
+              <div id="metjar-boot-spinner" style="margin:0 auto 20px;width:44px;height:44px;border-radius:50%;border:4px solid #E8E0CF;border-top-color:#C9A227;animation:metjar-spin 1s linear infinite"></div>
+              <h1 id="metjar-boot-title" style="margin:0 0 8px;font-size:18px;color:#171512">جاري تحميل منصة مِتجار...</h1>
+              <p id="metjar-boot-text" style="margin:0;font-size:14px;line-height:1.7;color:#6B6252">لحظة واحدة، نجهّز لوحتك.</p>
+              <button
+                id="metjar-boot-retry"
+                type="button"
+                hidden
+                style="margin-top:20px;width:100%;padding:10px 16px;border:0;border-radius:10px;background:#C9A227;color:#171512;font-weight:700;font-size:14px;cursor:pointer"
+              >
+                إعادة التحميل
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+      <style>
+        @keyframes metjar-spin { to { transform: rotate(360deg); } }
+      </style>
+      <script>
+        // Watchdog: if the app bundle never executes (stale cached HTML
+        // referencing hashed assets that no longer exist after a deploy,
+        // or a failed asset fetch), say so and offer a cache-busting
+        // reload of the same path — storefront links keep their slug.
+        (function () {
+          var retry = document.getElementById('metjar-boot-retry');
+          if (retry) {
+            retry.addEventListener('click', function () {
+              var url = new URL(window.location.href);
+              url.searchParams.set('v', Date.now().toString(36));
+              window.location.replace(url.toString());
+            });
+          }
+          window.setTimeout(function () {
+            if (document.documentElement.dataset.metjarBooted === 'true') return;
+            var spinner = document.getElementById('metjar-boot-spinner');
+            var title = document.getElementById('metjar-boot-title');
+            var text = document.getElementById('metjar-boot-text');
+            if (!title || !text) return; // React already replaced the splash.
+            if (spinner) spinner.style.display = 'none';
+            title.textContent = 'تأخر تحميل المنصة';
+            text.textContent =
+              'يبدو أن نسخة مخزنة مؤقتاً أو اتصالاً بطيئاً منع تحميل التطبيق. أعد التحميل للحصول على أحدث نسخة.';
+            if (retry) retry.hidden = false;
+          }, 8000);
+        })();
+      </script>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
