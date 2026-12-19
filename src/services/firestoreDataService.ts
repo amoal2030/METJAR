@@ -828,6 +828,76 @@ export async function deleteProductDoc(orgId: string, productId: string): Promis
   await deleteDoc(doc(db, 'organizations', orgId, 'products', productId));
 }
 
+export interface MenuImportSaveResult {
+  savedCategoryIds: string[];
+  failedCategoryIds: string[];
+  savedProductIds: string[];
+  failedProductIds: string[];
+}
+
+/**
+ * Batch-saves a menu import (new categories first, then products) in
+ * chunks of at most 400 writes. A failed chunk is counted and reported,
+ * never silently claimed as saved; later chunks still run so one bad
+ * chunk does not block the rest of the menu. Products whose category
+ * failed to save are counted as failed without being written.
+ */
+export async function saveMenuImportDocs(
+  categories: Category[],
+  products: Product[]
+): Promise<MenuImportSaveResult> {
+  const db = requireDb();
+  const result: MenuImportSaveResult = {
+    savedCategoryIds: [],
+    failedCategoryIds: [],
+    savedProductIds: [],
+    failedProductIds: [],
+  };
+  const writeChunked = async (
+    entries: Array<{ id: string; path: string[]; data: Record<string, unknown> }>,
+    saved: string[],
+    failed: string[]
+  ) => {
+    for (let i = 0; i < entries.length; i += 400) {
+      const chunk = entries.slice(i, i + 400);
+      try {
+        const batch = writeBatch(db);
+        for (const entry of chunk) {
+          batch.set(doc(db, entry.path[0], ...entry.path.slice(1)), entry.data);
+        }
+        await batch.commit();
+        saved.push(...chunk.map((e) => e.id));
+      } catch {
+        failed.push(...chunk.map((e) => e.id));
+      }
+    }
+  };
+  await writeChunked(
+    categories.map((c) => ({
+      id: c.id,
+      path: ['organizations', c.orgId, 'categories', c.id],
+      data: categoryToFirestore(c),
+    })),
+    result.savedCategoryIds,
+    result.failedCategoryIds
+  );
+  const failedCategories = new Set(result.failedCategoryIds);
+  const writable = products.filter((p) => !failedCategories.has(p.categoryId));
+  result.failedProductIds.push(
+    ...products.filter((p) => failedCategories.has(p.categoryId)).map((p) => p.id)
+  );
+  await writeChunked(
+    writable.map((p) => ({
+      id: p.id,
+      path: ['organizations', p.orgId, 'products', p.id],
+      data: productToFirestore(p),
+    })),
+    result.savedProductIds,
+    result.failedProductIds
+  );
+  return result;
+}
+
 /**
  * Commits writes/deletes in batches of at most 450 operations (the
  * Firestore limit is 500). Chunks commit sequentially; if a later chunk

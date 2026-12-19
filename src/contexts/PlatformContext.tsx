@@ -47,6 +47,7 @@ import {
   subscribeFirebaseAuthSession,
 } from '../services/authService';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
+import { menuNameKey } from '../services/menuPdfImport';
 import {
   Unsubscribe,
   createOrganizationWithStore,
@@ -61,6 +62,7 @@ import {
   saveBranchOverrideDoc,
   saveBranchOverrideDocs,
   saveCategoryDoc,
+  saveMenuImportDocs,
   saveOfferDoc,
   saveOptionGroupDoc,
   saveProductDoc,
@@ -180,6 +182,13 @@ interface PlatformContextValue {
   deleteAddonGroup: (orgId: string, groupId: string) => Promise<void>;
   saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
   deleteProduct: (orgId: string, productId: string) => Promise<void>;
+  importMenuCatalog: (
+    orgId: string,
+    input: {
+      categoryNames: string[];
+      items: Array<{ categoryName: string; name: string; description: string; price: number }>;
+    }
+  ) => Promise<{ addedCategories: number; addedProducts: number; failedCategories: number; failedProducts: number }>;
 
   // Offers & Banners
   saveOffer: (orgId: string, offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Offer>;
@@ -1208,6 +1217,91 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+
+  /**
+   * Imports a reviewed menu (PDF import preview) into the catalog:
+   * reuses existing categories by normalized name, creates missing ones
+   * visible in menu order after current categories, and creates products
+   * visible/available. Like a manually created product, an imported one
+   * has no branch override, which the pricing engine treats as available
+   * in every branch at the base price. Existing data is never replaced.
+   */
+  const importMenuCatalog = async (
+    orgId: string,
+    input: {
+      categoryNames: string[];
+      items: Array<{ categoryName: string; name: string; description: string; price: number }>;
+    }
+  ): Promise<{ addedCategories: number; addedProducts: number; failedCategories: number; failedProducts: number }> => {
+    requireRole(['organization_manager', 'employee'], orgId);
+    if (session?.role === 'employee' && !hasPermission('products.manage')) {
+      throw new Error('لا تملك صلاحية إدارة التصنيفات والمنتجات.');
+    }
+    const existingCategories = db.categories.filter((c) => c.orgId === orgId);
+    const byKey = new Map(existingCategories.map((c) => [menuNameKey(c.name), c]));
+    const now = new Date().toISOString();
+    let nextSort = existingCategories.reduce((max, c) => Math.max(max, c.sortOrder), 0);
+    const newCategories: Category[] = [];
+    const categoryIdByName = new Map<string, string>();
+    for (const rawName of input.categoryNames) {
+      const name = rawName.trim();
+      if (!name || categoryIdByName.has(name)) continue;
+      const existing = byKey.get(menuNameKey(name));
+      if (existing) {
+        categoryIdByName.set(name, existing.id);
+      } else {
+        const created: Category = {
+          id: generateId('cat'),
+          orgId,
+          name,
+          description: '',
+          sortOrder: ++nextSort,
+          isVisible: true,
+          createdAt: now,
+        };
+        newCategories.push(created);
+        byKey.set(menuNameKey(name), created);
+        categoryIdByName.set(name, created.id);
+      }
+    }
+    const newProducts: Product[] = input.items
+      .filter((item) => item.name.trim() && categoryIdByName.has(item.categoryName.trim()))
+      .map((item) => ({
+        id: generateId('prd'),
+        orgId,
+        name: item.name.trim(),
+        description: item.description.trim(),
+        imageDataUrl: null,
+        basePrice: Number(Math.max(0, item.price).toFixed(2)),
+        categoryId: categoryIdByName.get(item.categoryName.trim()) as string,
+        isAvailable: true,
+        isVisibleInStore: true,
+        optionGroupIds: [],
+        addonGroupIds: [],
+        createdAt: now,
+      }));
+    const result = await saveMenuImportDocs(newCategories, newProducts);
+    const savedCategories = newCategories.filter((c) => result.savedCategoryIds.includes(c.id));
+    const savedProducts = newProducts.filter((p) => result.savedProductIds.includes(p.id));
+    if (savedCategories.length > 0 || savedProducts.length > 0) {
+      setDb((prev) => ({
+        ...prev,
+        categories: [...savedCategories, ...prev.categories],
+        products: [...savedProducts, ...prev.products],
+        auditLogs: [
+          appendAudit(prev, orgId, 'org.menu_pdf_imported', `${savedProducts.length} products`),
+          ...prev.auditLogs,
+        ],
+      }));
+    }
+    return {
+      addedCategories: savedCategories.length,
+      addedProducts: savedProducts.length,
+      failedCategories: result.failedCategoryIds.length,
+      failedProducts: result.failedProductIds.length + (input.items.length - newProducts.length),
+    };
+  };
+
   // NOTE: offers themselves are persisted in Firestore; offerHistory is
   // still local-only (cache) in this slice and must move to the
   // offerHistory subcollection in a later stage.
@@ -1727,6 +1821,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteAddonGroup,
         saveProduct,
         deleteProduct,
+        importMenuCatalog,
         saveOffer,
         toggleOfferActive,
         deleteOffer,

@@ -1,0 +1,450 @@
+/**
+ * Menu PDF import: in-browser text extraction (pdfjs-dist, lazily loaded)
+ * plus a pure, unit-tested parser that turns extracted menu lines into
+ * categories and products. No server, no paid service, no API keys: the
+ * file never leaves the manager's browser. Scanned/image-only PDFs have
+ * no text layer and cannot be imported yet (no OCR in this version).
+ */
+
+export interface MenuTextLine {
+  text: string;
+  /** Dominant font size on the line, when extraction could measure it. */
+  fontSize?: number;
+}
+
+export interface ParsedMenuItem {
+  /** Stable row key for the preview UI. */
+  key: string;
+  categoryName: string;
+  name: string;
+  description: string;
+  /** Null when the menu line carried no price: the manager must fill it. */
+  price: number | null;
+}
+
+export interface ParsedMenu {
+  /** Category names in menu order (only those that hold at least one item). */
+  categoryNames: string[];
+  items: ParsedMenuItem[];
+}
+
+export const MAX_MENU_PDF_BYTES = 15 * 1024 * 1024;
+export const MAX_MENU_PDF_PAGES = 60;
+/** Below this many extracted characters a PDF is treated as image-only. */
+export const MIN_MENU_TEXT_CHARS = 40;
+
+export class MenuPdfError extends Error {
+  readonly code: 'too_large' | 'too_many_pages' | 'no_text' | 'invalid' | 'password';
+  constructor(code: MenuPdfError['code'], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+// ---------------------------------------------------------------- digits
+
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const EASTERN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+
+/** Converts Arabic-Indic / Eastern Arabic digits and separators to ASCII. */
+export function normalizeMenuDigits(input: string): string {
+  return input
+    .replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(EASTERN_DIGITS.indexOf(d)))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, ',');
+}
+
+/** Comparison key for duplicate detection (name + category). */
+export function menuNameKey(value: string): string {
+  return normalizeMenuDigits(value)
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '') // diacritics + tatweel
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+// ---------------------------------------------------------------- prices
+
+const CURRENCY = String.raw`(?:ر\.?\s?س\.?|ريال(?:اً|ات)?|SAR|SR|USD|\$)`;
+const NUMBER = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?`;
+// Price with an explicit currency, either side of the number.
+const CURRENCY_PRICE_RE = new RegExp(
+  String.raw`(?:(${CURRENCY})\s*(${NUMBER})|(${NUMBER})\s*(${CURRENCY}))`,
+  'gi'
+);
+// Bare trailing/leading number used as a price when no currency is present.
+const BARE_PRICE_RE = new RegExp(String.raw`(?:^|\s)(${NUMBER})(?:\s|$)`, 'g');
+
+interface PriceMatch {
+  price: number;
+  start: number;
+  end: number;
+  hasCurrency: boolean;
+}
+
+function toPrice(raw: string): number {
+  return Number(raw.replace(/,/g, ''));
+}
+
+function plausiblePrice(price: number, hasCurrency: boolean): boolean {
+  if (!Number.isFinite(price) || price < 0 || price > 100_000) return false;
+  // A bare 4-digit number in year range is almost never a menu price.
+  if (!hasCurrency && Number.isInteger(price) && price >= 1900 && price <= 2100) return false;
+  return true;
+}
+
+/**
+ * Finds the price on a normalized line. Currency-tagged prices win; among
+ * several (size variants) the first is used and the rest stay in the name
+ * for the manager to see in preview. Without currency, only a number at
+ * the very start or end of the line counts (menu layout), never a number
+ * buried in the middle (weights, counts, phone fragments).
+ */
+function findPrice(line: string): PriceMatch | null {
+  CURRENCY_PRICE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CURRENCY_PRICE_RE.exec(line)) !== null) {
+    const price = toPrice(m[2] ?? m[3]);
+    if (plausiblePrice(price, true)) {
+      return { price, start: m.index, end: m.index + m[0].length, hasCurrency: true };
+    }
+  }
+  BARE_PRICE_RE.lastIndex = 0;
+  const bare: PriceMatch[] = [];
+  while ((m = BARE_PRICE_RE.exec(line)) !== null) {
+    const price = toPrice(m[1]);
+    const start = m.index + m[0].indexOf(m[1]);
+    bare.push({ price, start, end: start + m[1].length, hasCurrency: false });
+    BARE_PRICE_RE.lastIndex = m.index + 1;
+  }
+  const edge = bare.filter(
+    (b) =>
+      plausiblePrice(b.price, false) &&
+      (line.slice(0, b.start).replace(/[\s.\-–—_:|•·*]+/g, '') === '' ||
+        line.slice(b.end).replace(/[\s.\-–—_:|•·*()]+/g, '') === '')
+  );
+  // Prefer a trailing price (LTR menus), else a leading one (RTL extraction).
+  return edge[edge.length - 1] ?? null;
+}
+
+// ---------------------------------------------------------------- noise
+
+const NOISE_PATTERNS: RegExp[] = [
+  /^(?:صفحة|page)\s*\d+$/i,
+  /^[-–—\s]*\d{1,3}[-–—\s]*$/, // bare page number
+  /(?:www\.|https?:\/\/|@[\w.-]+\.(?:com|net|sa|co))/i,
+  /(?:هاتف|جوال|واتساب|للطلب|للحجز|hotline|tel\.?|phone|whatsapp|call us)/i,
+  /(?:تشمل الضريبة|شامل(?:ة)? الضريبة|شاملة? قيمة|prices? (?:include|are subject)|vat|tax included)/i,
+  /(?:ساعات العمل|أوقات العمل|opening hours|working hours|يومياً من|daily from)/i,
+  /^(?:قائمة الطعام|المنيو|menu|our menu|قائمتنا)$/i,
+  /\b\d{2,4}[-/]\d{1,2}[-/]\d{1,4}\b/, // dates
+  /(?:منذ|تأسس|since|est\.?)\s*(?:19|20)\d{2}/i, // "since 2019" footers
+  /(?:\+?\d[\s-]?){9,}\d/, // phone-like digit runs
+];
+
+function isNoise(line: string): boolean {
+  return NOISE_PATTERNS.some((re) => re.test(line));
+}
+
+// -------------------------------------------------------------- headings
+
+const HEADING_KEYWORDS = [
+  // Arabic section names commonly printed on menus
+  'مقبلات', 'سلطات', 'شوربات', 'شوربة', 'أطباق رئيسية', 'الأطباق الرئيسية', 'أطباق', 'مشويات',
+  'مشروبات', 'عصائر', 'قهوة', 'شاي', 'حلويات', 'فطور', 'إفطار', 'سندويشات', 'ساندويتش',
+  'برجر', 'بيتزا', 'باستا', 'مكرونة', 'أرز', 'رز', 'دجاج', 'لحوم', 'مأكولات بحرية', 'بحري',
+  'إضافات', 'أطباق جانبية', 'وجبات', 'من الفرن', 'مخبوزات', 'معجنات', 'فطائر',
+  'آيس كريم', 'ايس كريم', 'سموذي', 'ميلك شيك', 'كوكتيل', 'موهيتو', 'باردة', 'ساخنة',
+  'الأكثر مبيعاً', 'الأكثر طلباً', 'عروض', 'جديد', 'صوصات', 'خيارات',
+  // English
+  'appetizers', 'starters', 'salads', 'soups', 'mains', 'main courses', 'main dishes', 'grills',
+  'drinks', 'beverages', 'juices', 'coffee', 'tea', 'desserts', 'breakfast', 'sandwiches',
+  'burgers', 'pizza', 'pasta', 'rice', 'chicken', 'seafood', 'sides', 'extras', 'add-ons',
+  'bakery', 'pastries', 'ice cream', 'smoothies', 'milkshakes', 'cocktails', 'cold', 'hot',
+  'best sellers', 'most popular', 'offers', 'new', 'shawarma', 'steaks', 'sushi', 'noodles',
+  'tacos', 'fries', 'sauces', 'kids', 'kids menu', 'chef specials', 'specials',
+];
+
+/** Heading comparison key: also strips the Arabic definite article ال. */
+function headingKey(value: string): string {
+  return menuNameKey(value)
+    .split(' ')
+    .map((w) => (w.startsWith('ال') && w.length > 3 ? w.slice(2) : w))
+    .join(' ');
+}
+
+function isHeadingKeyword(line: string): boolean {
+  const key = headingKey(line);
+  if (!key) return false;
+  return HEADING_KEYWORDS.some((kw) => {
+    const kwKey = headingKey(kw);
+    return key === kwKey || key.startsWith(`${kwKey} `) || key.endsWith(` ${kwKey}`);
+  });
+}
+
+function wordCount(line: string): number {
+  return line.split(/\s+/).filter(Boolean).length;
+}
+
+function looksLikeHeading(
+  line: string,
+  fontSize: number | undefined,
+  medianFont: number | null
+): boolean {
+  const clean = line.replace(/^[-–—=*•·\s]+|[-–—=*•·\s]+$/g, '').trim();
+  if (!clean || clean.length > 60 || wordCount(clean) > 6) return false;
+  if (/[.!؟?،,;]$/.test(clean)) return false; // sentence, not a heading
+  if (isHeadingKeyword(clean)) return true;
+  if (line.trim().endsWith(':') || line.trim().endsWith('：')) return true;
+  // Decorated heading: === المشروبات === / --- Drinks ---
+  if (/^[-–—=*_]{2,}/.test(line.trim()) || /[-–—=*_]{2,}$/.test(line.trim())) return true;
+  // ALL-CAPS English heading
+  const letters = clean.replace(/[^A-Za-z]/g, '');
+  if (letters.length >= 3 && letters === letters.toUpperCase() && wordCount(clean) <= 4) return true;
+  // Visibly larger type than the menu body
+  if (fontSize && medianFont && fontSize >= medianFont * 1.3) return true;
+  return false;
+}
+
+function cleanName(raw: string): string {
+  return raw
+    .replace(/^[•·*\-–—\d]+[.)]?\s+/, '') // bullet / numbering
+    .replace(/[\s.\-–—_:|•·*]+$/g, '')
+    .replace(/^[\s.\-–—_:|•·*]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// ---------------------------------------------------------------- parser
+
+/**
+ * Parses extracted menu lines into categories + items. Pure: same input,
+ * same output. Lines may be plain strings (tests, simple sources) or carry
+ * a font size (PDF extraction) which helps heading detection.
+ */
+export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu {
+  const rawLines: MenuTextLine[] = input.map((l) =>
+    typeof l === 'string' ? { text: l } : l
+  );
+  const lines = rawLines
+    .map((l) => ({ text: normalizeMenuDigits(l.text).replace(/\s+/g, ' ').trim(), fontSize: l.fontSize }))
+    .filter((l) => l.text.length > 0 && !isNoise(l.text));
+
+  const sizes = lines.map((l) => l.fontSize).filter((s): s is number => !!s && s > 0).sort((a, b) => a - b);
+  const medianFont = sizes.length >= 4 ? sizes[Math.floor(sizes.length / 2)] : null;
+
+  const hasArabic = lines.some((l) => /[\u0600-\u06FF]/.test(l.text));
+  const defaultCategory = hasArabic ? 'عام' : 'General';
+
+  const items: ParsedMenuItem[] = [];
+  const categoryOrder: string[] = [];
+  let currentCategory: string | null = null;
+  let lastItem: ParsedMenuItem | null = null;
+  let seenAnyLine = false;
+
+  const ensureCategory = (name: string) => {
+    if (!categoryOrder.includes(name)) categoryOrder.push(name);
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const { text: line, fontSize } = lines[i];
+    const priceMatch = findPrice(line);
+
+    if (!priceMatch) {
+      const heading = looksLikeHeading(line, fontSize, medianFont);
+      if (heading) {
+        // A lone big title on the first line (restaurant name) followed by
+        // a real heading is not a category.
+        const next = lines[i + 1];
+        const isTitle =
+          !seenAnyLine &&
+          items.length === 0 &&
+          next !== undefined &&
+          !findPrice(next.text) &&
+          looksLikeHeading(next.text, next.fontSize, medianFont);
+        seenAnyLine = true;
+        if (isTitle) continue;
+        currentCategory = cleanName(line);
+        ensureCategory(currentCategory);
+        lastItem = null;
+        continue;
+      }
+      seenAnyLine = true;
+      const bullet = /^[•·*\-–—]\s+/.test(line);
+      if (!lastItem || bullet) {
+        // Item without a price (start of a section, or bulleted list).
+        const name = cleanName(line);
+        if (name.length < 2 || wordCount(name) > 10) continue;
+        if (!currentCategory) {
+          currentCategory = defaultCategory;
+          ensureCategory(currentCategory);
+        }
+        lastItem = {
+          key: `item-${items.length}`,
+          categoryName: currentCategory,
+          name,
+          description: '',
+          price: null,
+        };
+        items.push(lastItem);
+      } else {
+        // Description line belonging to the previous item.
+        const desc = cleanName(line);
+        if (desc) {
+          lastItem.description = lastItem.description
+            ? `${lastItem.description} ${desc}`
+            : desc;
+        }
+      }
+      continue;
+    }
+
+    seenAnyLine = true;
+    const before = line.slice(0, priceMatch.start);
+    const after = line.slice(priceMatch.end);
+    // Name is the longer side; the shorter side (if any) is description.
+    let name = cleanName(before);
+    let description = cleanName(after);
+    if (name.length < 2 && description.length >= 2) {
+      [name, description] = [description, name];
+    }
+    if (name.length < 2) continue;
+    if (!currentCategory) {
+      currentCategory = defaultCategory;
+      ensureCategory(currentCategory);
+    }
+    lastItem = {
+      key: `item-${items.length}`,
+      categoryName: currentCategory,
+      name,
+      description,
+      price: Math.round(priceMatch.price * 100) / 100,
+    };
+    items.push(lastItem);
+  }
+
+  const usedCategories = categoryOrder.filter((c) => items.some((it) => it.categoryName === c));
+  return { categoryNames: usedCategories, items };
+}
+
+/**
+ * Marks which parsed items already exist (same normalized name inside the
+ * same normalized category) or repeat inside the import itself. Returns a
+ * set of item keys to skip by default in the preview.
+ */
+export function findDuplicateMenuItems(
+  items: ParsedMenuItem[],
+  existing: Array<{ name: string; categoryName: string }>
+): Set<string> {
+  const seen = new Set(
+    existing.map((e) => `${menuNameKey(e.categoryName)}::${menuNameKey(e.name)}`)
+  );
+  const duplicates = new Set<string>();
+  for (const item of items) {
+    const key = `${menuNameKey(item.categoryName)}::${menuNameKey(item.name)}`;
+    if (seen.has(key)) duplicates.add(item.key);
+    else seen.add(key);
+  }
+  return duplicates;
+}
+
+// ------------------------------------------------------- PDF extraction
+
+interface PdfTextItem {
+  str: string;
+  transform: number[];
+  width?: number;
+  height?: number;
+  hasEOL?: boolean;
+}
+
+/** Groups positioned text items into reading-order lines. */
+export function groupPdfTextItems(items: PdfTextItem[]): MenuTextLine[] {
+  const rows: Array<{ y: number; parts: Array<{ x: number; text: string; size: number }> }> = [];
+  for (const item of items) {
+    const text = item.str ?? '';
+    if (!text.trim()) continue;
+    const x = item.transform?.[4] ?? 0;
+    const y = item.transform?.[5] ?? 0;
+    const size = Math.abs(item.transform?.[3] ?? item.height ?? 0);
+    const row = rows.find((r) => Math.abs(r.y - y) <= Math.max(2, size * 0.4));
+    if (row) row.parts.push({ x, text, size });
+    else rows.push({ y, parts: [{ x, text, size }] });
+  }
+  rows.sort((a, b) => b.y - a.y);
+  return rows.map((row) => {
+    const joined = row.parts.map((p) => p.text).join(' ');
+    const arabic = (joined.match(/[\u0600-\u06FF]/g) ?? []).length;
+    const latin = (joined.match(/[A-Za-z]/g) ?? []).length;
+    // Arabic reads right-to-left: rightmost fragment first.
+    const parts = [...row.parts].sort((a, b) => (arabic > latin ? b.x - a.x : a.x - b.x));
+    const sizes = parts.map((p) => p.size).filter((s) => s > 0);
+    return {
+      text: parts.map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim(),
+      fontSize: sizes.length ? Math.max(...sizes) : undefined,
+    };
+  }).filter((l) => l.text.length > 0);
+}
+
+/**
+ * Extracts text lines from a menu PDF entirely in the browser. pdfjs-dist
+ * is dynamically imported so it never weighs down the main bundle; its
+ * worker is emitted as a separate asset and resolved relative to the app
+ * base, so it works under the GitHub Pages /METJAR/ subpath.
+ */
+export async function extractMenuPdfLines(file: File): Promise<MenuTextLine[]> {
+  if (file.size > MAX_MENU_PDF_BYTES) {
+    throw new MenuPdfError(
+      'too_large',
+      `حجم الملف أكبر من ${Math.round(MAX_MENU_PDF_BYTES / (1024 * 1024))} ميجابايت. اختر ملف منيو أصغر.`
+    );
+  }
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  const loadingTask = pdfjs.getDocument({ data });
+  let pdf;
+  try {
+    pdf = await loadingTask.promise;
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'PasswordException') {
+      throw new MenuPdfError('password', 'الملف محمي بكلمة مرور. أزل الحماية ثم حاول مجدداً.');
+    }
+    throw new MenuPdfError('invalid', 'تعذر قراءة الملف. تأكد أنه ملف PDF سليم ثم حاول مجدداً.');
+  }
+
+  try {
+    if (pdf.numPages > MAX_MENU_PDF_PAGES) {
+      throw new MenuPdfError(
+        'too_many_pages',
+        `الملف فيه ${pdf.numPages} صفحة، والحد الأقصى ${MAX_MENU_PDF_PAGES} صفحة للاستيراد.`
+      );
+    }
+    const lines: MenuTextLine[] = [];
+    for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+      const page = await pdf.getPage(pageNo);
+      const content = await page.getTextContent();
+      lines.push(...groupPdfTextItems(content.items as PdfTextItem[]));
+    }
+    const totalChars = lines.reduce((sum, l) => sum + l.text.length, 0);
+    if (totalChars < MIN_MENU_TEXT_CHARS) {
+      throw new MenuPdfError(
+        'no_text',
+        'لم نجد نصاً قابلاً للقراءة في هذا الملف؛ يبدو أنه منيو مصوّر (صور). قراءة الصور OCR غير متاحة بعد، فاستخدم ملف PDF نصياً أو أضف المنتجات يدوياً.'
+      );
+    }
+    return lines;
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
+}

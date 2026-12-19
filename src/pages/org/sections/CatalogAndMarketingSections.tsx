@@ -30,6 +30,7 @@ import {
 } from '../../../types/metjar';
 import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
 import { generateId } from '../../../services/storageService';
+import { MenuPdfImport } from './MenuPdfImport';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
@@ -586,6 +587,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
         </button>
       </div>
+
+      <MenuPdfImport org={org} />
 
       {products.length === 0 ? (
         <EmptyState

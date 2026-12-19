@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx --test src/tests/authAndRules.test.ts src/tests/firestoreDataService.test.ts src/tests/pricingEngine.test.ts src/tests/storefrontRouting.test.ts",
+    "test": "tsx --test src/tests/authAndRules.test.ts src/tests/firestoreDataService.test.ts src/tests/pricingEngine.test.ts src/tests/storefrontRouting.test.ts src/tests/menuPdfImport.test.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-metjar \"tsx --test src/tests/firestore.rules.test.ts\""
   },
   "dependencies": {
@@ -22,6 +22,7 @@
     "firebase": "^13.4.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
