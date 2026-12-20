@@ -36,6 +36,7 @@ import {
   UserSession,
 } from '../types/metjar';
 import { OperationType, getFirebaseServices, handleFirestoreError } from './firebaseClient';
+import { AuthSessionState, createAuthSessionGate } from './authSessionGate';
 
 export type LoginMethod = 'google' | 'password';
 
@@ -725,7 +726,7 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 export function subscribeFirebaseAuthSession(
-  onUpdate: (state: { ready: boolean; session: UserSession | null; error?: string }) => void
+  onUpdate: (state: AuthSessionState) => void
 ): () => void {
   const services = getFirebaseServices();
   if (!services) {
@@ -733,38 +734,67 @@ export function subscribeFirebaseAuthSession(
     return () => {};
   }
 
+  // The initial auth check must never hang the app: blocked/stalled
+  // IndexedDB persistence (private windows, Edge tracking prevention)
+  // can delay or prevent the first onAuthStateChanged callback, and
+  // role resolution can stall on Firestore. The gate proceeds as a
+  // guest after a grace period; a real session arriving later still
+  // replaces that provisional guest state.
+  const gate = createAuthSessionGate(onUpdate);
+
   // Sequence guard: a slow role resolution for a previous auth state
   // (e.g. before a sign-out during a rejected portal attempt) must never
   // overwrite the session of the latest state.
   let sequence = 0;
-  return onAuthStateChanged(services.auth, async (user) => {
-    const current = ++sequence;
-    if (!user) {
-      onUpdate({ ready: true, session: null });
-      return;
-    }
-    const providerIds = user.providerData.map((p) => p.providerId);
-    const isPasswordOnlyUnverified =
-      providerIds.includes('password') && !providerIds.includes('google.com') && !user.emailVerified;
-    if (isPasswordOnlyUnverified) {
-      onUpdate({
-        ready: true,
-        session: null,
-        error: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الوصول الإداري.',
-      });
-      return;
-    }
-    try {
-      const session = await resolveUserSessionFromFirestore(user);
-      if (current !== sequence) return;
-      onUpdate({ ready: true, session });
-    } catch (error) {
-      if (current !== sequence) return;
-      onUpdate({
-        ready: true,
-        session: null,
-        error: mapAuthErrorToArabic(error, 'تعذر التحقق من الصلاحيات. حاول تسجيل الدخول مجدداً.'),
-      });
-    }
-  });
+  let unsubscribe: () => void = () => {};
+  try {
+    unsubscribe = onAuthStateChanged(
+      services.auth,
+      async (user) => {
+        const current = ++sequence;
+        if (!user) {
+          gate.emit({ ready: true, session: null });
+          return;
+        }
+        const providerIds = user.providerData.map((p) => p.providerId);
+        const isPasswordOnlyUnverified =
+          providerIds.includes('password') && !providerIds.includes('google.com') && !user.emailVerified;
+        if (isPasswordOnlyUnverified) {
+          gate.emit({
+            ready: true,
+            session: null,
+            error: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الوصول الإداري.',
+          });
+          return;
+        }
+        try {
+          const session = await resolveUserSessionFromFirestore(user);
+          if (current !== sequence) return;
+          gate.emit({ ready: true, session });
+        } catch (error) {
+          if (current !== sequence) return;
+          gate.emit({
+            ready: true,
+            session: null,
+            error: mapAuthErrorToArabic(error, 'تعذر التحقق من الصلاحيات. حاول تسجيل الدخول مجدداً.'),
+          });
+        }
+      },
+      (error) => {
+        // Without an error callback an Auth initialization failure
+        // (e.g. persistence unavailable) left authReady false forever.
+        gate.fail(
+          mapAuthErrorToArabic(error, 'تعذر التحقق من جلسة المصادقة. يمكنك تصفح المتجر كزائر.')
+        );
+      }
+    );
+  } catch (error) {
+    gate.fail(
+      mapAuthErrorToArabic(error, 'تعذر التحقق من جلسة المصادقة. يمكنك تصفح المتجر كزائر.')
+    );
+  }
+  return () => {
+    gate.dispose();
+    unsubscribe();
+  };
 }

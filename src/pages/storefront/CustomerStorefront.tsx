@@ -76,17 +76,33 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   // the slug link opens on its own instead of depending on listing every
   // active organization first.
   const [resolved, setResolved] = useState<ResolvedStorefront | null>(null);
-  const [resolvingSlug, setResolvingSlug] = useState(false);
+  // Start in the resolving state on a cold guest load so the first
+  // paint is the branded loading card, not a flash of "unavailable".
+  const [resolvingSlug, setResolvingSlug] = useState(
+    () => firebaseReady && !(dbStore && dbOrg)
+  );
+  const [resolveFailed, setResolveFailed] = useState(false);
+  const [resolveAttempt, setResolveAttempt] = useState(0);
   useEffect(() => {
     if (!firebaseReady || (dbStore && dbOrg)) return;
     let cancelled = false;
     setResolvingSlug(true);
-    fetchStorefrontBySlug(storeSlug)
+    // Public store data must not hang forever on a stalled Firestore
+    // read: bound it, then show an honest error with a retry instead
+    // of an endless loading/blank page.
+    const timeout = new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error('storefront-resolve-timeout')), 10000)
+    );
+    Promise.race([fetchStorefrontBySlug(storeSlug), timeout])
       .then((result) => {
-        if (!cancelled) setResolved(result);
+        if (cancelled) return;
+        setResolved(result);
+        setResolveFailed(false);
       })
       .catch(() => {
-        if (!cancelled) setResolved(null);
+        if (cancelled) return;
+        setResolved(null);
+        setResolveFailed(true);
       })
       .finally(() => {
         if (!cancelled) setResolvingSlug(false);
@@ -94,7 +110,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [firebaseReady, storeSlug, dbStore, dbOrg]);
+  }, [firebaseReady, storeSlug, dbStore, dbOrg, resolveAttempt]);
 
   const store = dbStore ?? resolved?.store;
   const org = dbOrg ?? resolved?.org;
@@ -177,16 +193,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <BrandState
         tone="alert"
         icon={ShoppingBag}
-        title={t(language, 'المتجر غير متاح حالياً', 'Storefront Unavailable')}
-        description={t(
-          language,
-          'تأكد من صحة رابط المتجر أو حالة تفعيل المؤسسة، أو أعد المحاولة بعد لحظات.',
-          'Please check the store URL or organization status, or retry in a moment.'
-        )}
+        title={
+          resolveFailed
+            ? t(language, 'تعذر تحميل المتجر', 'Could not load the store')
+            : t(language, 'المتجر غير متاح حالياً', 'Storefront Unavailable')
+        }
+        description={
+          resolveFailed
+            ? t(
+                language,
+                'لم نتمكن من جلب بيانات المتجر. تحقق من اتصالك ثم أعد المحاولة.',
+                'We could not fetch the store data. Check your connection and retry.'
+              )
+            : t(
+                language,
+                'تأكد من صحة رابط المتجر أو حالة تفعيل المؤسسة، أو أعد المحاولة بعد لحظات.',
+                'Please check the store URL or organization status, or retry in a moment.'
+              )
+        }
       >
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => (resolveFailed ? setResolveAttempt((n) => n + 1) : window.location.reload())}
           className="rounded-lg bg-[#C9A227] px-5 py-2.5 text-sm font-semibold text-[#171512] hover:bg-[#A67F1A]"
         >
           {t(language, 'إعادة المحاولة', 'Retry')}

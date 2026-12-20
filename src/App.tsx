@@ -59,6 +59,15 @@ const AppRouter: React.FC = () => {
     setActiveStoreSlug(null);
   };
 
+  // Public storefront first: a guest must see the store even if the
+  // auth check is slow, stalled (blocked IndexedDB persistence in a
+  // private window), or failed. Store data subscriptions and slug
+  // resolution do not depend on a session; if a session arrives later
+  // it simply enriches the same page (cart account, order tracking).
+  if (activeStoreSlug) {
+    return <CustomerStorefront storeSlug={activeStoreSlug} onExitStorefront={exitStorefront} />;
+  }
+
   if (!authReady) {
     if (authTimedOut) {
       return (
@@ -86,10 +95,6 @@ const AppRouter: React.FC = () => {
     );
   }
 
-  if (activeStoreSlug) {
-    return <CustomerStorefront storeSlug={activeStoreSlug} onExitStorefront={exitStorefront} />;
-  }
-
   // Platform-admin precedence on refresh: this session goes straight to
   // the platform-admin dashboard and can never fall through to the
   // organization dashboard's missing-organization recovery state.
@@ -109,14 +114,47 @@ const AppRouter: React.FC = () => {
   );
 };
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error('[METJAR] Render failure:', error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <BrandState
+        tone="alert"
+        title="حدث خطأ غير متوقع"
+        description="تعذر عرض الصفحة. أعد التحميل، وإن تكرر الخطأ جرّب متصفحاً آخر أو عطّل حجب التخزين لهذا الموقع."
+      >
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="w-full rounded-lg bg-[#C9A227] px-4 py-2.5 text-sm font-bold text-[#171512] transition hover:bg-[#A67F1A]"
+        >
+          إعادة التحميل
+        </button>
+      </BrandState>
+    );
+  }
+}
+
 export default function App() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <PlatformProvider>
-          <AppRouter />
-        </PlatformProvider>
-      </ToastProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <ToastProvider>
+          <PlatformProvider>
+            <AppRouter />
+          </PlatformProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
