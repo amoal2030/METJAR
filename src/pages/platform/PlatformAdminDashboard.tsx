@@ -8,6 +8,7 @@ import {
   GitBranch,
   Eye,
   LayoutDashboard,
+  Inbox,
   MailPlus,
   MapPin,
   Plus,
@@ -29,8 +30,13 @@ import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
 import { formatDateTime, t } from '../../utils/i18n';
 import { storefrontPath } from '../../utils/storefrontRouting';
 import {
+  SUBSCRIPTION_PLANS,
   isPlatformAdminInvitation,
   resolveOrganizationManager,
+  subscribeOrganizationApplications,
+  updateOrganizationApplicationStatus,
+  type OrganizationApplication,
+  type OrganizationApplicationStatus,
 } from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
 import { OrganizationDetail } from './OrganizationDetail';
@@ -66,6 +72,30 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const detailRef = useRef<HTMLDivElement | null>(null);
+  const [applications, setApplications] = useState<OrganizationApplication[]>([]);
+  const [applicationsError, setApplicationsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (session?.role !== 'platform_admin') return;
+    try {
+      return subscribeOrganizationApplications(
+        (apps) => { setApplications(apps); setApplicationsError(null); },
+        () => setApplicationsError('تعذر تحميل طلبات فتح المؤسسات؛ قد تحتاج قواعد Firestore للنشر.')
+      );
+    } catch {
+      setApplicationsError('تعذر تحميل طلبات فتح المؤسسات.');
+      return undefined;
+    }
+  }, [session?.role]);
+
+  const handleApplicationStatus = async (app: OrganizationApplication, status: OrganizationApplicationStatus) => {
+    try {
+      await updateOrganizationApplicationStatus(app.id, status);
+      showToast(t(language, 'تم تحديث حالة الطلب.', 'Application status updated.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر تحديث الحالة.', 'Could not update status.'), 'error');
+    }
+  };
 
   useEffect(() => {
     if (selectedOrgId && activeSection === 'organizations') {
@@ -93,6 +123,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       labelEn: 'Organizations & Stores',
       icon: Building2,
       badgeCount: db.organizations.length,
+    },
+    {
+      id: 'applications',
+      labelAr: 'طلبات فتح المؤسسات',
+      labelEn: 'Organization Applications',
+      icon: Inbox,
+      badgeCount: applications.filter((a) => a.status === 'pending').length,
     },
     {
       id: 'managers',
@@ -613,6 +650,74 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+
+
+      {activeSection === 'applications' && (
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#171512] dark:text-white">
+            {t(language, 'طلبات فتح المؤسسات', 'Organization Applications')}
+          </h2>
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {t(language, 'طلبات المؤسسات الجديدة من صفحة الهبوط. راجع الطلب وتواصل مع صاحبه، ثم غيّر حالته. التفعيل يدوي منك.', 'New organization requests from the landing page. Review, contact the applicant, then update the status. Activation is manual.')}
+          </p>
+          {applicationsError && (
+            <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-4 text-sm text-rose-700 dark:text-rose-300">{applicationsError}</div>
+          )}
+          {!applicationsError && applications.length === 0 ? (
+            <EmptyState icon={Inbox}
+              title={t(language, 'لا توجد طلبات بعد', 'No applications yet')}
+              description={t(language, 'عندما تطلب مؤسسة جديدة فتح حسابها من صفحة الهبوط سيظهر طلبها هنا.', 'When a new organization applies from the landing page, its request will appear here.')}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
+                    <th className="py-2.5 px-3 text-start">{t(language, 'الاسم والمؤسسة', 'Name & organization')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'التواصل', 'Contact')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'الباقة', 'Plan')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'التاريخ', 'Date')}</th>
+                    <th className="py-2.5 px-3 text-start">{t(language, 'الحالة', 'Status')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {applications.map((app) => {
+                    const plan = SUBSCRIPTION_PLANS.find((pl) => pl.id === app.planId);
+                    return (
+                      <tr key={app.id}>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold">{app.fullName}</div>
+                          <div className="text-xs text-stone-500">{app.organizationName} · {app.storeName} · {app.city}</div>
+                          {app.notes && <div className="text-xs text-stone-500 mt-1">{app.notes}</div>}
+                        </td>
+                        <td className="py-3 px-3 text-xs">
+                          <div dir="ltr" className="text-start">{app.email}</div>
+                          <div dir="ltr" className="text-start">{app.phone}</div>
+                        </td>
+                        <td className="py-3 px-3 text-xs">
+                          {plan ? (language === 'ar' ? plan.nameAr : plan.nameEn) : app.planId}
+                          {' · '}{app.billingCycle === 'yearly' ? t(language, 'سنوي', 'Yearly') : t(language, 'شهري', 'Monthly')}
+                        </td>
+                        <td className="py-3 px-3 text-xs text-stone-500">{app.createdAt ? formatDateTime(app.createdAt, language) : '—'}</td>
+                        <td className="py-3 px-3">
+                          <select value={app.status}
+                            onChange={(e) => handleApplicationStatus(app, e.target.value as OrganizationApplicationStatus)}
+                            className="rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 py-1.5 text-xs font-semibold">
+                            <option value="pending">{t(language, 'جديد', 'Pending')}</option>
+                            <option value="reviewing">{t(language, 'قيد المراجعة', 'Reviewing')}</option>
+                            <option value="approved">{t(language, 'مقبول', 'Approved')}</option>
+                            <option value="rejected">{t(language, 'مرفوض', 'Rejected')}</option>
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

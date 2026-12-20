@@ -689,6 +689,42 @@ service cloud.firestore {
     }
 
     // --- 5. Tenant Organizations & Isolated Subcollections ---
+
+    // --- Organization Applications (public signup requests) ---
+    // METJAR project metjar-platform, its own database only. These rules
+    // must NEVER be published to the locks database ai-studio-aleqfal.
+    // Public create with exact shape only; platform admin reads/reviews.
+    function isValidOrganizationApplicationCreate(data, appId) {
+      return data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'billingCycle', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'billingCycle', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+        data.id == appId &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.phone is string && data.phone.matches('^\\+?[0-9]{9,15}$') &&
+        data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 160 &&
+        data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 160 &&
+        data.businessType in ['restaurant', 'cafe', 'store', 'other'] &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.planId in ['trial', 'basic', 'professional', 'business'] &&
+        data.billingCycle in ['monthly', 'yearly'] &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.status == 'pending' &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    match /organizationApplications/{appId} {
+      allow get, list: if isPlatformAdmin();
+      allow create: if isValidId(appId) && isValidOrganizationApplicationCreate(incoming(), appId);
+      allow update: if isPlatformAdmin() &&
+        isValidId(appId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status in ['pending', 'reviewing', 'approved', 'rejected'] &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /organizations/{orgId} {
       allow get: if isValidId(orgId) && (
         existing().status == 'active' ||

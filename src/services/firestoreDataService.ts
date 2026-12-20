@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -1741,4 +1742,189 @@ export function summarizeOrganizationDetail(input: {
     branchAvailableProducts,
     branchOrders,
   };
+}
+
+
+// --- Organization applications & subscription plans ---
+// Prices decided by the platform owner (2026-12-20): basic 149,
+// professional 249, business 399 SAR/month; yearly = 10x monthly
+// (two months free); free trial 15 days. Activation is manual by the
+// platform admin — no account creation and no payment here.
+export type SubscriptionPlanId = 'trial' | 'basic' | 'professional' | 'business';
+export type BillingCycle = 'monthly' | 'yearly';
+export type OrganizationApplicationStatus = 'pending' | 'reviewing' | 'approved' | 'rejected';
+export type ApplicationBusinessType = 'restaurant' | 'cafe' | 'store' | 'other';
+
+export interface SubscriptionPlan {
+  id: SubscriptionPlanId;
+  monthlyPriceSar: number;
+  nameAr: string;
+  nameEn: string;
+  featuresAr: string[];
+  featuresEn: string[];
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  {
+    id: 'trial', monthlyPriceSar: 0, nameAr: 'التجريبية', nameEn: 'Trial',
+    featuresAr: ['مجانية 15 يوماً', 'فرع واحد', 'حتى 50 منتجاً', 'طلبات بالدفع عند الاستلام'],
+    featuresEn: ['Free for 15 days', 'One branch', 'Up to 50 products', 'Cash-on-delivery orders'],
+  },
+  {
+    id: 'basic', monthlyPriceSar: 149, nameAr: 'الأساسية', nameEn: 'Basic',
+    featuresAr: ['فرع واحد', 'حتى 200 منتج', 'العروض', 'استيراد المنيو من PDF'],
+    featuresEn: ['One branch', 'Up to 200 products', 'Offers', 'PDF menu import'],
+  },
+  {
+    id: 'professional', monthlyPriceSar: 249, nameAr: 'الاحترافية', nameEn: 'Professional',
+    featuresAr: ['حتى 3 فروع', 'منتجات غير محدودة', 'موظفون وصلاحيات', 'تقارير'],
+    featuresEn: ['Up to 3 branches', 'Unlimited products', 'Employees & permissions', 'Reports'],
+  },
+  {
+    id: 'business', monthlyPriceSar: 399, nameAr: 'الأعمال', nameEn: 'Business',
+    featuresAr: ['فروع غير محدودة', 'كل المزايا', 'دعم أولوية'],
+    featuresEn: ['Unlimited branches', 'All features', 'Priority support'],
+  },
+];
+
+export function planPriceSar(planId: SubscriptionPlanId, cycle: BillingCycle): number {
+  const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId);
+  if (!plan) return 0;
+  return cycle === 'yearly' ? plan.monthlyPriceSar * 10 : plan.monthlyPriceSar;
+}
+
+export interface OrganizationApplicationInput {
+  fullName: string;
+  email: string;
+  phone: string;
+  organizationName: string;
+  storeName: string;
+  businessType: ApplicationBusinessType;
+  city: string;
+  planId: SubscriptionPlanId;
+  billingCycle: BillingCycle;
+  notes: string;
+}
+
+export interface OrganizationApplication extends OrganizationApplicationInput {
+  id: string;
+  status: OrganizationApplicationStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ApplicationValidationErrors = Partial<Record<keyof OrganizationApplicationInput, string>>;
+
+export function validateOrganizationApplication(
+  input: OrganizationApplicationInput
+): ApplicationValidationErrors {
+  const errors: ApplicationValidationErrors = {};
+  const name = input.fullName.trim();
+  if (name.length < 2 || name.length > 120) errors.fullName = 'أدخل الاسم الكامل (حرفان على الأقل).';
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)
+    errors.email = 'أدخل بريداً إلكترونياً صحيحاً.';
+  const phone = input.phone.replace(/[\s-]/g, '');
+  if (!/^\+?\d{9,15}$/.test(phone)) errors.phone = 'أدخل رقم جوال صحيحاً (9 أرقام على الأقل).';
+  if (input.organizationName.trim().length < 2 || input.organizationName.trim().length > 160)
+    errors.organizationName = 'أدخل اسم المؤسسة.';
+  if (input.storeName.trim().length < 2 || input.storeName.trim().length > 160)
+    errors.storeName = 'أدخل اسم المتجر.';
+  if (!['restaurant', 'cafe', 'store', 'other'].includes(input.businessType))
+    errors.businessType = 'اختر نوع النشاط.';
+  if (input.city.trim().length < 2 || input.city.trim().length > 80)
+    errors.city = 'أدخل المدينة.';
+  if (!SUBSCRIPTION_PLANS.some((p) => p.id === input.planId))
+    errors.planId = 'اختر باقة.';
+  if (!['monthly', 'yearly'].includes(input.billingCycle))
+    errors.billingCycle = 'اختر دورة الفوترة.';
+  if (input.notes.trim().length > 1000) errors.notes = 'الملاحظات طويلة جداً (1000 حرف كحد أقصى).';
+  return errors;
+}
+
+/** Exact document shape allowed by firestore.rules hasOnly. */
+export function organizationApplicationToFirestore(
+  input: OrganizationApplicationInput,
+  id: string
+): Record<string, unknown> {
+  return {
+    id,
+    fullName: input.fullName.trim(),
+    email: input.email.trim().toLowerCase(),
+    phone: input.phone.replace(/[\s-]/g, ''),
+    organizationName: input.organizationName.trim(),
+    storeName: input.storeName.trim(),
+    businessType: input.businessType,
+    city: input.city.trim(),
+    planId: input.planId,
+    billingCycle: input.billingCycle,
+    notes: input.notes.trim(),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export function organizationApplicationFromFirestore(
+  id: string,
+  data: DocumentData
+): OrganizationApplication {
+  return {
+    id,
+    fullName: asString(data.fullName),
+    email: asString(data.email),
+    phone: asString(data.phone),
+    organizationName: asString(data.organizationName),
+    storeName: asString(data.storeName),
+    businessType: (['restaurant', 'cafe', 'store', 'other'].includes(data.businessType)
+      ? data.businessType
+      : 'other') as ApplicationBusinessType,
+    city: asString(data.city),
+    planId: (SUBSCRIPTION_PLANS.some((p) => p.id === data.planId)
+      ? data.planId
+      : 'trial') as SubscriptionPlanId,
+    billingCycle: data.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+    notes: asString(data.notes),
+    status: (['pending', 'reviewing', 'approved', 'rejected'].includes(data.status)
+      ? data.status
+      : 'pending') as OrganizationApplicationStatus,
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt),
+  };
+}
+
+export async function submitOrganizationApplication(
+  input: OrganizationApplicationInput
+): Promise<string> {
+  const errors = validateOrganizationApplication(input);
+  const first = Object.values(errors)[0];
+  if (first) throw new Error(first);
+  const db = requireDb();
+  const ref = doc(collection(db, 'organizationApplications'));
+  await setDoc(ref, organizationApplicationToFirestore(input, ref.id));
+  return ref.id;
+}
+
+export function subscribeOrganizationApplications(
+  onData: (apps: OrganizationApplication[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const db = requireDb();
+  const q = query(collection(db, 'organizationApplications'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => organizationApplicationFromFirestore(d.id, d.data()))),
+    (err) => onError(err instanceof Error ? err : new Error(String(err)))
+  );
+}
+
+export async function updateOrganizationApplicationStatus(
+  id: string,
+  status: OrganizationApplicationStatus
+): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'organizationApplications', id), {
+    status,
+    updatedAt: serverTimestamp(),
+  });
 }
