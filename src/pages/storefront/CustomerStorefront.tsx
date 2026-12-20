@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   History,
   Languages,
@@ -478,7 +476,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     );
   }, [db.orders, org.id, trackingQuery, lastPlacedOrder, session?.userId]);
 
-  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const cartCount = cart.reduce((s, c) => s + c.quantity, 0);
   const heroBanner = activeBanners.find((b) => b.imageDataUrl);
   const scrollToSection = (id: string) => {
@@ -587,15 +584,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <header className="sticky top-0 z-40 border-b border-[#E8E0CF] bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] backdrop-blur dark:border-stone-800 dark:bg-[#171512]/95">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={onExitStorefront}
-              className="shrink-0 rounded-full border border-[#E8E0CF] p-2 text-[#6B6252] transition hover:border-[#C9A227] hover:text-[#8A6508] dark:border-stone-700"
-              title={t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
-              aria-label={t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
-            >
-              <BackIcon className="h-4 w-4" />
-            </button>
             <button
               type="button"
               onClick={() => scrollToSection('store-home')}
@@ -1196,7 +1184,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
         <div className="border-t border-[#E8E0CF] py-5 text-center text-xs text-[#6B6252] dark:border-stone-800 dark:text-stone-500">
-          © {new Date().getFullYear()} {store.name} · {t(language, 'مدعوم بمنصة مِتجار', 'Powered by METJAR')}
+          © {new Date().getFullYear()} {store.name} · <a href="https://amoal2030.github.io/METJAR" className="font-semibold text-[#8A6508] underline-offset-4 transition hover:text-[#A67F1A] hover:underline dark:text-[#C9A227]">{t(language, 'مدعوم بمنصة مِتجار', 'Powered by METJAR')}</a>
         </div>
       </footer>
 
