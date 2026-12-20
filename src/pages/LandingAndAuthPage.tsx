@@ -237,7 +237,22 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       setLoginEmail(inviteEmail);
       setInvitePassword('');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t(language, 'تعذر إنشاء الحساب المدعو.', 'Registration failed.'), 'error');
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('auth/email-already-in-use')) {
+        setStaffSubMode('login');
+        setLoginEmail(inviteEmail);
+        setInvitePassword('');
+        showToast(
+          t(
+            language,
+            'هذا البريد لديه حساب بالفعل، فلا حاجة لإنشاء حساب جديد. سجّل الدخول بكلمة مرورك الحالية أو عبر Google بنفس البريد.',
+            'This email already has an account. Sign in with your current password or with Google using the same email.'
+          ),
+          'error'
+        );
+      } else {
+        showToast(message || t(language, 'تعذر إنشاء الحساب المدعو.', 'Registration failed.'), 'error');
+      }
     } finally {
       setBusy(false);
     }
