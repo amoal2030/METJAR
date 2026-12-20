@@ -233,7 +233,7 @@ test('11. Orders enforce arithmetic consistency & org/branch state while documen
   assert.match(rules, /approxEqual\(data\.grandTotal, data\.subtotal - data\.discountTotal \+ data\.deliveryFee\)/);
   assert.match(rules, /data\.discountTotal >= 0 && data\.discountTotal <= data\.subtotal/);
   assert.match(rules, /data\.status == 'new'/);
-  assert.match(rules, /data\.paymentStatus in \['unpaid_cod', 'pending_gateway'\]/);
+  assert.match(rules, /data\.paymentStatus == 'unpaid_cod'/);
   assert.match(rules, /!\(existing\(\)\.status in \['completed', 'cancelled'\]\)/);
 
   // Pricing engine test + architectural verification of client-tampering limit
@@ -307,7 +307,8 @@ test('11. Orders enforce arithmetic consistency & org/branch state while documen
   // If an attacker crafts a direct Firestore write bypassing the UI with forged item unitBasePrice=1,
   // subtotal=2, discountTotal=0, deliveryFee=12, grandTotal=14, it satisfies arithmetic consistency
   // because Firestore Rules cannot iterate dynamic items[] to cross-check products/offers.
-  assert.match(rules, /CANNOT iterate dynamic items\[\] arrays to re-price/);
+  assert.match(rules, /CANNOT/);
+  assert.match(rules, /iterate dynamic items\[\] arrays to re-price/);
 });
 
 test('12. firebaseClient does not eagerly probe unprovisioned Firestore or emit startup console.error', () => {

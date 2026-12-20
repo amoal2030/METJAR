@@ -42,6 +42,7 @@ import { generateId } from '../../services/storageService';
 import {
   ResolvedStorefront,
   fetchStorefrontBySlug,
+  subscribeCustomerOrders,
 } from '../../services/firestoreDataService';
 
 interface CartLineItem {
@@ -149,6 +150,26 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [trackingQuery, setTrackingQuery] = useState('');
   const [lastPlacedOrder, setLastPlacedOrder] = useState<Order | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  // The customer's own orders, live from Firestore (rules only allow
+  // listing orders whose customerUid is the signed-in user), so
+  // tracking survives refresh and reflects manager status changes.
+  const [ownOrders, setOwnOrders] = useState<Order[]>([]);
+  useEffect(() => {
+    if (!firebaseReady || !org || !session) {
+      setOwnOrders([]);
+      return;
+    }
+    try {
+      return subscribeCustomerOrders(org.id, session.userId, setOwnOrders, (error) =>
+        console.error('[METJAR] Customer orders subscription error:', error.message)
+      );
+    } catch (error) {
+      console.error('[METJAR] Customer orders subscription failed:', error);
+      return undefined;
+    }
+  }, [firebaseReady, org?.id, session?.userId]);
 
   useEffect(() => {
     if (session?.name && !customerName) {
@@ -164,22 +185,27 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   // and guard the not-yet-resolved org.
   const myOrders = useMemo(() => {
     if (!session || !org) return [];
-    return db.orders.filter((o) => o.orgId === org.id && o.customerUid === session.userId);
-  }, [db.orders, org, session]);
+    const merged = new Map<string, Order>();
+    for (const order of [...ownOrders, ...db.orders]) {
+      if (order.orgId === org.id && order.customerUid === session.userId) {
+        merged.set(order.id, order);
+      }
+    }
+    return [...merged.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [ownOrders, db.orders, org, session]);
 
   const trackedOrder = useMemo(() => {
     const q = trackingQuery.trim().toLowerCase();
-    if (!q) return lastPlacedOrder;
-    if (!org) return null;
+    if (!q) {
+      // Prefer the live Firestore copy so status changes show here.
+      return myOrders.find((o) => o.id === lastPlacedOrder?.id) ?? lastPlacedOrder;
+    }
     return (
-      db.orders.find(
-        (o) =>
-          o.orgId === org.id &&
-          o.customerUid === session?.userId &&
-          (o.orderNumber.toLowerCase() === q || o.customerPhone.toLowerCase() === q)
+      myOrders.find(
+        (o) => o.orderNumber.toLowerCase() === q || o.customerPhone.toLowerCase() === q
       ) ?? null
     );
-  }, [db.orders, org, trackingQuery, lastPlacedOrder, session?.userId]);
+  }, [myOrders, trackingQuery, lastPlacedOrder]);
 
   const handleCustomerGoogleLogin = async () => {
     setAuthBusy(true);
@@ -471,14 +497,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       ? activeBranch.deliveryFee
       : 0;
 
-  const handleCheckout = (e: React.FormEvent) => {
+  const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (placingOrder) return;
     if (!activeBranch) {
       showToast(t(language, 'لا يوجد فرع مفتوح حالياً.', 'No open branch available.'), 'error');
       return;
     }
+    setPlacingOrder(true);
+    setCheckoutError('');
     try {
-      const order = placeCustomerOrder({
+      const order = await placeCustomerOrder({
         orgId: org.id,
         storeSlug: store.slug,
         branchId: activeBranch.id,
@@ -507,7 +536,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         'success'
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Error', 'error');
+      // Honest failure: cart and idempotency key stay, so retrying
+      // cannot duplicate an order that did reach Firestore.
+      const message =
+        err instanceof Error
+          ? err.message
+          : t(language, 'تعذر إرسال الطلب؛ حاول مجدداً.', 'Could not submit the order; please retry.');
+      setCheckoutError(message);
+      showToast(message, 'error');
+    } finally {
+      setPlacingOrder(false);
     }
   };
 
@@ -1557,6 +1595,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                         />
 
+                        {checkoutError && (
+                          <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+                            {checkoutError}
+                          </p>
+                        )}
                         <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 p-3 text-xs space-y-1">
                           <div className="flex justify-between">
                             <span>{t(language, 'المجموع الفرعي', 'Subtotal')}</span>
@@ -1584,10 +1627,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <button
                     type="submit"
                     form="checkout-form"
-                    className="w-full py-3 rounded-xl text-white text-sm font-bold"
+                    disabled={placingOrder}
+                    className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-60"
                     style={{ backgroundColor: '#171512' }}
                   >
-                    {t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
+                    {placingOrder
+                      ? t(language, 'جاري إرسال الطلب...', 'Submitting order...')
+                      : t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
                   </button>
                 ) : (
                   <button

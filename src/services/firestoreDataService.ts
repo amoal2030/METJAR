@@ -39,7 +39,10 @@ import {
   StoreThemePalette,
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
+import { isValidOrderTransition } from './orderStatus';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
+
+export { allowedOrderTransitions, isValidOrderTransition } from './orderStatus';
 
 /**
  * Firestore is the source of truth for organizations, stores, branches,
@@ -1391,6 +1394,241 @@ export const subscribeOrders = (
     )
   );
   return () => unsubs.forEach((f) => f());
+};
+
+// ------------------------------------------------------------- real orders
+/**
+ * Real customer orders (2026-12-20). The document id is derived from
+ * the customer uid + idempotency key, so a retry (double tap, network
+ * retry, refresh mid-submit) targets the same document instead of
+ * creating a duplicate order; the order number is derived from that
+ * id, never from a local count that collides between customers.
+ *
+ * Honest limit (no Blaze/Cloud Functions yet): pricing is verified in
+ * the browser by verifyAndBuildOrderPricing and firestore.rules
+ * enforce totals consistency, an open branch, the branch delivery
+ * fee and cash-on-delivery only — but rules cannot re-price every
+ * line item against the catalog. Authoritative server re-pricing is
+ * required before any electronic payment is enabled.
+ */
+const sanitizeIdPart = (value: string): string =>
+  value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+
+export function orderDocumentId(customerUid: string, idempotencyKey: string): string {
+  const uid = sanitizeIdPart(customerUid);
+  const key = sanitizeIdPart(idempotencyKey);
+  if (!uid || !key) throw new Error('مفتاح إتمام الطلب غير صالح؛ حدّث الصفحة وحاول مجدداً.');
+  return `ord_${uid}_${key}`.slice(0, 128);
+}
+
+export function orderNumberForDocumentId(documentId: string): string {
+  // Two independent FNV-1a passes -> 8 base36 chars; deterministic for
+  // retries and practically collision-free across customers.
+  const hash = (seed: number): string => {
+    let h = seed;
+    for (let i = 0; i < documentId.length; i += 1) {
+      h ^= documentId.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(36).toUpperCase().padStart(4, '0').slice(-4);
+  };
+  return `MJ-${hash(0x811c9dc5)}${hash(0x01000193)}`;
+}
+
+/** Throws on any totals inconsistency the rules would also reject. */
+export function assertOrderTotalsConsistent(
+  order: Pick<Order, 'items' | 'subtotal' | 'discountTotal' | 'deliveryFee' | 'grandTotal' | 'fulfillmentType'>
+): void {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  if (order.items.length === 0) throw new Error('لا يمكن إرسال طلب فارغ.');
+  for (const item of order.items) {
+    const expected = round2(
+      item.quantity *
+        (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)
+    );
+    if (Math.abs(expected - round2(item.lineTotal)) > 0.01) {
+      throw new Error('مجاميع الطلب غير متسقة؛ حدّث السلة وحاول مجدداً.');
+    }
+  }
+  const linesTotal = round2(order.items.reduce((sum, item) => sum + item.lineTotal, 0));
+  if (Math.abs(linesTotal - round2(order.subtotal - order.discountTotal)) > 0.01) {
+    throw new Error('مجاميع الطلب غير متسقة؛ حدّث السلة وحاول مجدداً.');
+  }
+  if (order.discountTotal < 0 || order.discountTotal > order.subtotal) {
+    throw new Error('خصم الطلب غير صالح.');
+  }
+  if (order.fulfillmentType === 'pickup' && order.deliveryFee !== 0) {
+    throw new Error('طلب الاستلام لا يحمل رسوم توصيل.');
+  }
+  if (
+    Math.abs(
+      round2(order.subtotal - order.discountTotal + order.deliveryFee) - round2(order.grandTotal)
+    ) > 0.01
+  ) {
+    throw new Error('إجمالي الطلب غير متسق؛ حدّث السلة وحاول مجدداً.');
+  }
+}
+
+/**
+ * Exact document shape allowed by firestore.rules isValidOrderCreate
+ * (hasOnly). createdAt/updatedAt are serverTimestamp() so they equal
+ * request.time; the timeline entry keeps its ISO string timestamp.
+ */
+export function orderToFirestore(
+  order: Order,
+  timestamps: { createdAt: unknown; updatedAt: unknown } = {
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+): Record<string, unknown> {
+  assertOrderTotalsConsistent(order);
+  return {
+    orgId: order.orgId,
+    storeSlug: order.storeSlug,
+    branchId: order.branchId,
+    branchName: order.branchName,
+    customerId: order.customerId,
+    customerUid: order.customerUid,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    customerAddress: order.customerAddress,
+    fulfillmentType: order.fulfillmentType,
+    items: order.items,
+    subtotal: order.subtotal,
+    discountTotal: order.discountTotal,
+    deliveryFee: order.deliveryFee,
+    grandTotal: order.grandTotal,
+    status: 'new',
+    paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery',
+    notes: order.notes,
+    idempotencyKey: order.idempotencyKey,
+    orderNumber: order.orderNumber,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+    timeline: order.timeline,
+  };
+}
+
+/**
+ * Writes the order once. If the document already exists for the same
+ * customer + idempotency key (a retry), the stored order is returned
+ * unchanged instead of duplicating or erroring.
+ */
+export async function saveCustomerOrder(order: Order): Promise<Order> {
+  const db = requireDb();
+  const ref = doc(db, 'organizations', order.orgId, 'orders', order.id);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    const stored = orderFromFirestore(existing.id, order.orgId, existing.data());
+    if (stored.customerUid === order.customerUid && stored.idempotencyKey === order.idempotencyKey) {
+      return stored;
+    }
+    throw new Error('تعارض في معرف الطلب؛ حدّث الصفحة وحاول مجدداً.');
+  }
+  try {
+    await setDoc(ref, orderToFirestore(order));
+  } catch (error) {
+    // A concurrent submit of the same key turns our create into an
+    // update, which the rules deny for customers; if the stored
+    // document is this very order, the submit actually succeeded.
+    const raced = await getDoc(ref).catch(() => null);
+    if (raced?.exists()) {
+      const stored = orderFromFirestore(raced.id, order.orgId, raced.data());
+      if (stored.customerUid === order.customerUid && stored.idempotencyKey === order.idempotencyKey) {
+        return stored;
+      }
+    }
+    throw error;
+  }
+  const saved = await getDoc(ref);
+  return saved.exists() ? orderFromFirestore(saved.id, order.orgId, saved.data()) : order;
+}
+
+/**
+ * Customer contact record for the org, rules-compatible: the document
+ * id is the customer uid, a new record starts with zeroed stats, and
+ * updates touch contact fields only — ordersCount/totalSpent are
+ * never written by the customer (no stat inflation). Best-effort:
+ * callers must not fail a placed order if this record cannot save.
+ */
+export async function upsertCustomerRecordForOrder(order: Order): Promise<void> {
+  const db = requireDb();
+  const ref = doc(db, 'organizations', order.orgId, 'customers', order.customerUid);
+  const nowIso = new Date().toISOString();
+  const existing = await getDoc(ref);
+  if (!existing.exists()) {
+    await setDoc(ref, {
+      id: order.customerUid,
+      orgId: order.orgId,
+      uid: order.customerUid,
+      name: order.customerName,
+      phone: order.customerPhone,
+      lastAddress: order.customerAddress,
+      ordersCount: 0,
+      totalSpent: 0,
+      lastOrderAt: nowIso,
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+  await updateDoc(ref, {
+    name: order.customerName,
+    phone: order.customerPhone,
+    ...(order.customerAddress ? { lastAddress: order.customerAddress } : {}),
+    lastOrderAt: nowIso,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Manager/authorized-employee status change. Only status, timeline
+ * and updatedAt are written (the exact keys the rules allow), and the
+ * transition itself is validated against the order lifecycle.
+ */
+export async function updateOrderStatusInFirestore(
+  order: Order,
+  nextStatus: OrderStatus,
+  actor: { name: string; role: UserRole },
+  note = ''
+): Promise<Order> {
+  if (!isValidOrderTransition(order.status, nextStatus, order.fulfillmentType)) {
+    throw new Error('انتقال حالة الطلب هذا غير مسموح من الحالة الحالية.');
+  }
+  const db = requireDb();
+  const nowIso = new Date().toISOString();
+  const timeline = [
+    ...order.timeline,
+    { status: nextStatus, timestamp: nowIso, actorName: actor.name, actorRole: actor.role, note: note.trim() },
+  ];
+  await updateDoc(doc(db, 'organizations', order.orgId, 'orders', order.id), {
+    status: nextStatus,
+    timeline,
+    updatedAt: serverTimestamp(),
+  });
+  return { ...order, status: nextStatus, timeline, updatedAt: nowIso };
+}
+
+/**
+ * A signed-in customer's own orders in one organization, live. The
+ * query is constrained to their uid, which is exactly what the rules
+ * allow them to list — never another customer's orders.
+ */
+export const subscribeCustomerOrders = (
+  orgId: string,
+  customerUid: string,
+  onData: (items: Order[]) => void,
+  onError: ErrorHandler
+): Unsubscribe => {
+  const db = requireDb();
+  return onSnapshot(
+    query(
+      collection(db, 'organizations', orgId, 'orders'),
+      where('customerUid', '==', customerUid)
+    ),
+    (snap) => onData(snap.docs.map((d) => orderFromFirestore(d.id, orgId, d.data()))),
+    (err) => onError(err)
+  );
 };
 
 /** Rules: platform admin may flip isActive on manager/employee accounts only. */

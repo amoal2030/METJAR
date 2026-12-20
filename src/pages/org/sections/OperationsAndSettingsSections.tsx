@@ -40,6 +40,7 @@ import {
 } from '../../../utils/i18n';
 import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
+import { allowedOrderTransitions } from '../../../services/orderStatus';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -445,6 +446,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
   const canUpdateStatus = session?.role === 'organization_manager' || hasPermission('orders.update_status');
@@ -600,33 +602,34 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 ))}
               </div>
 
-              {/* Status Controls */}
-              {canUpdateStatus && (
+              {/* Status Controls: only lifecycle-valid next states */}
+              {canUpdateStatus && allowedOrderTransitions(ord.status, ord.fulfillmentType).length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
                   <span className="text-xs text-stone-500 me-1">{t(language, 'تغيير الحالة:', 'Set Status:')}</span>
-                  {ORDER_FLOW.map((st) => (
+                  {allowedOrderTransitions(ord.status, ord.fulfillmentType).map((st) => (
                     <button
                       key={st}
                       type="button"
-                      disabled={ord.status === st}
-                      onClick={() => {
+                      disabled={updatingOrderId === ord.id}
+                      onClick={async () => {
+                        setUpdatingOrderId(ord.id);
                         try {
-                          updateOrderStatus(org.id, ord.id, st);
+                          await updateOrderStatus(org.id, ord.id, st);
                           showToast(
                             t(language, `تم تحديث الطلب ${ord.orderNumber} إلى "${ORDER_STATUS_LABELS[st].ar}".`, `Order updated to ${ORDER_STATUS_LABELS[st].en}.`),
                             'success'
                           );
                         } catch (err) {
                           showToast(err instanceof Error ? err.message : 'Error', 'error');
+                        } finally {
+                          setUpdatingOrderId(null);
                         }
                       }}
-                      className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors ${
-                        ord.status === st
-                          ? 'bg-[#C9A227] text-[#171512] border-[#C9A227]'
-                          : 'border-stone-200 dark:border-stone-700 hover:border-[#C9A227]'
-                      }`}
+                      className="px-2.5 py-1 rounded text-xs font-semibold border transition-colors border-stone-200 dark:border-stone-700 hover:border-[#C9A227] disabled:opacity-50"
                     >
-                      {ORDER_STATUS_LABELS[st][language]}
+                      {updatingOrderId === ord.id
+                        ? t(language, 'جاري التحديث...', 'Updating...')
+                        : ORDER_STATUS_LABELS[st][language]}
                     </button>
                   ))}
                 </div>

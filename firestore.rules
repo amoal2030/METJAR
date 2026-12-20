@@ -383,15 +383,24 @@ service cloud.firestore {
         data.createdAt == request.time;
     }
 
-    // NOTE ARCHITECTURAL LIMITATION:
+    // NOTE ARCHITECTURAL LIMITATION (documented honestly, 2026-12-20):
     // Firestore Security Rules enforce arithmetic consistency, branch/org state, fulfillment delivery fee,
-    // and locked paymentStatus on order creation, but CANNOT iterate dynamic items[] arrays to re-price
-    // every line item against catalog products/offers. Authoritative item re-pricing requires a trusted
-    // server endpoint (Cloud Functions or verified backend server) prior to production payment capture.
+    // cash-on-delivery-only payment, idempotency/order-number shape, and lifecycle transitions, but CANNOT
+    // iterate dynamic items[] arrays to re-price every line item against catalog products/offers (only the
+    // first line is fully checked). A determined customer could still submit consistently-priced but
+    // under-priced lines. Authoritative server re-pricing (Cloud Functions / Blaze) is required before
+    // any electronic payment is enabled; until then orders are cash-on-delivery and the org confirms
+    // each order before preparing it.
     function isValidOrderCreate(data, orgId) {
-      return data.keys().hasAll(['orgId', 'branchId', 'customerUid', 'customerName', 'customerPhone', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt', 'timeline']) &&
+      return data.keys().hasAll(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
         data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
         data.orgId == orgId &&
+        data.storeSlug is string && data.storeSlug.size() >= 1 && data.storeSlug.size() <= 80 &&
+        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120 &&
+        data.customerId == data.customerUid &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
+        data.idempotencyKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.orderNumber is string && data.orderNumber.matches('^MJ-[A-Z0-9]{8}$') &&
         isValidId(data.branchId) &&
         isOrgActive(orgId) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
@@ -399,7 +408,7 @@ service cloud.firestore {
         data.customerUid == request.auth.uid &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
         data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 32 &&
-        (!('customerAddress' in data) || (data.customerAddress is string && data.customerAddress.size() <= 300)) &&
+        data.customerAddress is string && data.customerAddress.size() <= 300 &&
         data.fulfillmentType in ['pickup', 'delivery'] &&
         (
           (
@@ -410,27 +419,49 @@ service cloud.firestore {
           (
             data.fulfillmentType == 'delivery' &&
             get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsDelivery == true &&
-            'customerAddress' in data && data.customerAddress.size() >= 3 &&
+            data.customerAddress.size() >= 3 &&
             approxEqual(data.deliveryFee, get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.deliveryFee)
           )
         ) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
         data.items[0] is map &&
         data.items[0].productId is string && isValidId(data.items[0].productId) &&
-        data.items[0].quantity is number && data.items[0].quantity >= 1 &&
+        data.items[0].productName is string && data.items[0].productName.size() >= 1 && data.items[0].productName.size() <= 200 &&
+        data.items[0].quantity is number && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
+        data.items[0].unitBasePrice is number && data.items[0].unitBasePrice >= 0 &&
+        data.items[0].optionsTotal is number && data.items[0].optionsTotal >= 0 &&
+        data.items[0].addonsTotal is number && data.items[0].addonsTotal >= 0 &&
+        data.items[0].discountPerUnit is number && data.items[0].discountPerUnit >= 0 &&
         data.items[0].lineTotal is number && data.items[0].lineTotal >= 0 &&
+        approxEqual(data.items[0].lineTotal, data.items[0].quantity * (data.items[0].unitBasePrice + data.items[0].optionsTotal + data.items[0].addonsTotal - data.items[0].discountPerUnit)) &&
+        data.subtotal - data.discountTotal >= data.items[0].lineTotal - 0.01 &&
         data.subtotal is number && data.subtotal > 0 &&
         data.discountTotal is number && data.discountTotal >= 0 && data.discountTotal <= data.subtotal &&
         data.deliveryFee is number && data.deliveryFee >= 0 &&
         data.grandTotal is number && data.grandTotal >= 0 &&
         approxEqual(data.grandTotal, data.subtotal - data.discountTotal + data.deliveryFee) &&
         data.status == 'new' &&
-        data.paymentStatus in ['unpaid_cod', 'pending_gateway'] &&
-        data.paymentMethod in ['cash_on_delivery', 'moyasar_deferred'] &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        // Cash on delivery only until server re-pricing + a real
+        // gateway exist; no client may claim a gateway payment.
+        data.paymentStatus == 'unpaid_cod' &&
+        data.paymentMethod == 'cash_on_delivery' &&
+        data.notes is string && data.notes.size() <= 500 &&
         data.timeline is list && data.timeline.size() == 1 &&
+        data.timeline[0] is map && data.timeline[0].status == 'new' &&
         data.createdAt == request.time &&
         data.updatedAt == request.time;
+    }
+
+    // Mirrors src/services/orderStatus.ts: lifecycle transitions only,
+    // pickup never goes out for delivery, delivery is never ready for
+    // pickup, terminal states never move.
+    function isValidOrderTransition(fromStatus, toStatus, fulfillmentType) {
+      return (fromStatus == 'new' && toStatus in ['confirming', 'cancelled']) ||
+        (fromStatus == 'confirming' && toStatus in ['preparing', 'cancelled']) ||
+        (fromStatus == 'preparing' && fulfillmentType == 'pickup' && toStatus in ['ready_for_pickup', 'cancelled']) ||
+        (fromStatus == 'preparing' && fulfillmentType == 'delivery' && toStatus in ['out_for_delivery', 'cancelled']) ||
+        (fromStatus == 'ready_for_pickup' && toStatus in ['completed', 'cancelled']) ||
+        (fromStatus == 'out_for_delivery' && toStatus == 'completed');
     }
 
     function isValidOrderShapeForUpdate(data, orgId) {
@@ -918,6 +949,9 @@ service cloud.firestore {
             (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId))
           ) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt']) &&
+          isValidOrderTransition(existing().status, incoming().status, existing().fulfillmentType) &&
+          incoming().timeline.size() == existing().timeline.size() + 1 &&
+          incoming().timeline[incoming().timeline.size() - 1].status == incoming().status &&
           incoming().paymentStatus == existing().paymentStatus &&
           incoming().grandTotal == existing().grandTotal &&
           incoming().subtotal == existing().subtotal &&

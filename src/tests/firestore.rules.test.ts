@@ -735,13 +735,20 @@ test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/o
 
   const baseOrder = {
     orgId: 'org_a',
+    storeSlug: 'org_a',
     branchId: 'br_1',
+    branchName: 'Branch 1',
+    customerId: 'cust_google_uid',
     customerUid: 'cust_google_uid',
     customerName: 'Customer Google',
     customerPhone: '0551112233',
     customerAddress: 'Riyadh St 1',
     fulfillmentType: 'pickup',
-    items: [{ productId: 'prd_1', quantity: 1, lineTotal: 18 }],
+    items: [{
+      productId: 'prd_1', productName: 'Latte', quantity: 1,
+      unitBasePrice: 18, optionsTotal: 0, addonsTotal: 0,
+      discountPerUnit: 0, lineTotal: 18, selectedOptions: [], selectedAddons: [],
+    }],
     subtotal: 18,
     discountTotal: 0,
     deliveryFee: 0,
@@ -749,7 +756,10 @@ test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/o
     status: 'new',
     paymentStatus: 'unpaid_cod',
     paymentMethod: 'cash_on_delivery',
-    timeline: [{ status: 'new' }],
+    notes: '',
+    idempotencyKey: 'idem_rules_test_1',
+    orderNumber: 'MJ-ABCD1234',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Customer', actorRole: 'customer', note: '' }],
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -761,6 +771,7 @@ test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/o
   await assertFails(
     setDoc(doc(pwdCustDb, 'organizations', 'org_a', 'orders', 'ord_pwd_denied'), {
       ...baseOrder,
+      customerId: 'cust_pwd_uid',
       customerUid: 'cust_pwd_uid',
     })
   );
@@ -797,6 +808,58 @@ test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/o
     setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_closed_br'), {
       ...baseOrder,
       branchId: 'br_2',
+    })
+  );
+
+  // Gateway payment claims rejected: cash on delivery only this phase
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_gateway'), {
+      ...baseOrder,
+      paymentStatus: 'pending_gateway',
+      paymentMethod: 'moyasar_deferred',
+    })
+  );
+
+  // First line total inconsistent with its unit pricing rejected
+  await assertFails(
+    setDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_bad_line'), {
+      ...baseOrder,
+      items: [{ ...baseOrder.items[0], lineTotal: 1 }],
+      subtotal: 1,
+      grandTotal: 1,
+    })
+  );
+
+  // Lifecycle: manager may confirm a new order, but may not jump
+  // straight to completed, and the customer may not move it at all.
+  const mgrDb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const timelineEntry = (status: string) => ({
+    status, timestamp: new Date().toISOString(),
+    actorName: 'Manager A', actorRole: 'organization_manager', note: '',
+  });
+  await assertFails(
+    updateDoc(doc(mgrDb, 'organizations', 'org_a', 'orders', 'ord_valid_1'), {
+      status: 'completed',
+      timeline: [...baseOrder.timeline, timelineEntry('completed')],
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(googleCustDb, 'organizations', 'org_a', 'orders', 'ord_valid_1'), {
+      status: 'confirming',
+      timeline: [...baseOrder.timeline, timelineEntry('confirming')],
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(mgrDb, 'organizations', 'org_a', 'orders', 'ord_valid_1'), {
+      status: 'confirming',
+      timeline: [...baseOrder.timeline, timelineEntry('confirming')],
+      updatedAt: serverTimestamp(),
     })
   );
 });

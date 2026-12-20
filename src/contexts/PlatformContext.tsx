@@ -86,6 +86,11 @@ import {
   subscribeProducts,
   subscribeStores,
   updateOrganizationDoc,
+  orderDocumentId,
+  orderNumberForDocumentId,
+  saveCustomerOrder,
+  updateOrderStatusInFirestore,
+  upsertCustomerRecordForOrder,
 } from '../services/firestoreDataService';
 import {
   CartSelectionInput,
@@ -94,7 +99,6 @@ import {
   verifyAndBuildOrderPricing,
 } from '../services/pricingEngine';
 import { slugify } from '../utils/i18n';
-import { playNewOrderChime } from '../utils/soundAlert';
 
 export interface CreateStoreInput {
   orgName: string;
@@ -221,8 +225,8 @@ interface PlatformContextValue {
   deleteCustomDomain: (orgId: string, domainId: string) => void;
 
   // Orders & Customer Storefront
-  placeCustomerOrder: (input: PlaceOrderInput) => Order;
-  updateOrderStatus: (orgId: string, orderId: string, nextStatus: OrderStatus, note?: string) => void;
+  placeCustomerOrder: (input: PlaceOrderInput) => Promise<Order>;
+  updateOrderStatus: (orgId: string, orderId: string, nextStatus: OrderStatus, note?: string) => Promise<void>;
 
   // Maintenance
   resetCatalogCache: () => void;
@@ -1663,13 +1667,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const placeCustomerOrder = (input: PlaceOrderInput): Order => {
+  const placeCustomerOrder = async (input: PlaceOrderInput): Promise<Order> => {
     // Enforce authenticated Firebase Google session for customer orders
     if (!session) {
       throw new Error('يرجى تسجيل الدخول باستخدام حساب Google لإتمام الطلب.');
     }
     if (session.role === 'customer' && !session.providerIds.includes('google.com')) {
       throw new Error('العملاء مسموح لهم بإتمام الطلب عبر حساب Google فقط.');
+    }
+    if (input.paymentMethod !== 'cash_on_delivery') {
+      throw new Error('الدفع الإلكتروني غير مفعّل بعد؛ المتاح حالياً الدفع عند الاستلام فقط.');
     }
 
     const existing = db.orders.find(
@@ -1707,25 +1714,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
 
     const now = new Date().toISOString();
-    const orderNumber = `MJ-${(db.orders.filter((o) => o.orgId === input.orgId).length + 1001).toString()}`;
-    const phoneKey = input.customerPhone.trim();
-    const existingCustomer = db.customers.find(
-      (c) => c.orgId === input.orgId && (c.uid === session.userId || c.phone === phoneKey)
-    );
-    const customerId = existingCustomer?.id ?? generateId('cust');
-
+    // Document id + order number derive from uid + idempotency key:
+    // retries never duplicate, numbers never collide between customers.
+    const orderId = orderDocumentId(session.userId, input.idempotencyKey);
     const order: Order = {
-      id: generateId('ord'),
-      orderNumber,
+      id: orderId,
+      orderNumber: orderNumberForDocumentId(orderId),
       idempotencyKey: input.idempotencyKey,
       orgId: input.orgId,
       storeSlug: input.storeSlug,
       branchId: branch.id,
       branchName: branch.name,
-      customerId,
+      // The customer record document id is the uid (rules require it).
+      customerId: session.userId,
       customerUid: session.userId,
       customerName: input.customerName.trim(),
-      customerPhone: phoneKey,
+      customerPhone: input.customerPhone.trim(),
       customerAddress: input.customerAddress.trim(),
       fulfillmentType: input.fulfillmentType,
       items: verified.items,
@@ -1734,8 +1738,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deliveryFee: verified.deliveryFee,
       grandTotal: verified.grandTotal,
       status: 'new',
-      paymentStatus: input.paymentMethod === 'cash_on_delivery' ? 'unpaid_cod' : 'pending_gateway',
-      paymentMethod: input.paymentMethod,
+      paymentStatus: 'unpaid_cod',
+      paymentMethod: 'cash_on_delivery',
       notes: input.notes.trim(),
       createdAt: now,
       updatedAt: now,
@@ -1750,51 +1754,32 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ],
     };
 
-    setDb((prev) => {
-      const updatedCustomers = existingCustomer
-        ? prev.customers.map((c) =>
-            c.id === existingCustomer.id
-              ? {
-                  ...c,
-                  uid: session.userId,
-                  name: input.customerName.trim(),
-                  lastAddress: input.customerAddress.trim() || c.lastAddress,
-                  ordersCount: c.ordersCount + 1,
-                  totalSpent: Number((c.totalSpent + verified.grandTotal).toFixed(2)),
-                  lastOrderAt: now,
-                }
-              : c
-          )
-        : [
-            {
-              id: customerId,
-              orgId: input.orgId,
-              uid: session.userId,
-              name: input.customerName.trim(),
-              phone: phoneKey,
-              lastAddress: input.customerAddress.trim(),
-              ordersCount: 1,
-              totalSpent: verified.grandTotal,
-              lastOrderAt: now,
-            },
-            ...prev.customers,
-          ];
+    // Real write first: no local success before Firestore accepts the
+    // order, so the org dashboard subscription sees it live and it
+    // survives refresh. A failure throws and the cart stays intact.
+    const saved = await saveCustomerOrder(order);
 
-      return {
-        ...prev,
-        orders: [order, ...prev.orders],
-        customers: updatedCustomers,
-      };
-    });
-
-    if (soundAlertEnabled) {
-      playNewOrderChime();
+    // Contact record is best-effort and stats-free (rules forbid the
+    // customer from writing ordersCount/totalSpent).
+    try {
+      await upsertCustomerRecordForOrder(saved);
+    } catch (error) {
+      console.error('[METJAR] Customer record save failed:', error);
     }
 
-    return order;
+    setDb((prev) => ({
+      ...prev,
+      orders: [saved, ...prev.orders.filter((o) => o.id !== saved.id)],
+    }));
+    return saved;
   };
 
-  const updateOrderStatus = (orgId: string, orderId: string, nextStatus: OrderStatus, note = '') => {
+  const updateOrderStatus = async (
+    orgId: string,
+    orderId: string,
+    nextStatus: OrderStatus,
+    note = ''
+  ): Promise<void> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('orders.update_status')) {
       throw new Error('لا تملك صلاحية تغيير حالة الطلب.');
@@ -1809,28 +1794,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error('لا يمكنك تعديل طلب خاص بفرع غير مرتبط بك.');
     }
 
-    const now = new Date().toISOString();
+    // Firestore first (validates the lifecycle transition); local
+    // state only mirrors a write the rules accepted, so the customer
+    // tracking subscription reflects the same status.
+    const updated = await updateOrderStatusInFirestore(
+      targetOrder,
+      nextStatus,
+      { name: session?.name ?? 'Employee', role: session?.role ?? 'employee' },
+      note
+    );
     setDb((prev) => ({
       ...prev,
-      orders: prev.orders.map((o) =>
-        o.id === orderId && o.orgId === orgId
-          ? {
-              ...o,
-              status: nextStatus,
-              updatedAt: now,
-              timeline: [
-                ...o.timeline,
-                {
-                  status: nextStatus,
-                  timestamp: now,
-                  actorName: session?.name ?? 'Employee',
-                  actorRole: session?.role ?? 'employee',
-                  note: note.trim(),
-                },
-              ],
-            }
-          : o
-      ),
+      orders: prev.orders.map((o) => (o.id === orderId && o.orgId === orgId ? updated : o)),
       auditLogs: [
         appendAudit(prev, orgId, 'org.order_status_updated', `${targetOrder.orderNumber} -> ${nextStatus}`),
         ...prev.auditLogs,
