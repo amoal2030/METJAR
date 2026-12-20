@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Language, ThemeMode } from '../types/metjar';
+import { safeLocalStorage } from '../services/safeStorage';
 
 interface ThemeContextValue {
   language: Language;
@@ -18,20 +19,12 @@ const THEME_KEY = 'metjar_theme';
 
 // Storage can throw on access (blocked cookies/storage, some private
 // modes). Theme/language are preferences, never a reason to blank the
-// whole app, so every access is guarded and falls back to defaults.
+// whole app, so access goes through safeLocalStorage, which never throws.
 function readPreference(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+  return safeLocalStorage.get(key);
 }
 function writePreference(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Preference simply will not persist in this browser.
-  }
+  safeLocalStorage.set(key, value);
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

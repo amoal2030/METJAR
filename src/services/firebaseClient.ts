@@ -36,6 +36,12 @@ export interface FirebaseClientServices {
 }
 
 let cachedServices: FirebaseClientServices | null = null;
+let firebaseInitError: string | null = null;
+
+/** Last Firebase initialization failure, for honest in-page errors. */
+export function getFirebaseInitError(): string | null {
+  return firebaseInitError;
+}
 
 export function getFirebaseServices(): FirebaseClientServices | null {
   const status = getFirebaseEnvStatus();
@@ -47,11 +53,19 @@ export function getFirebaseServices(): FirebaseClientServices | null {
     return cachedServices;
   }
 
-  const env = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<
-    string,
-    string | undefined
-  >;
-  const firebaseConfig = {
+  // Initialization must never crash rendering: in storage/tracking-
+  // blocked browsers (private windows, Edge prevention) Auth/Firestore
+  // setup can throw while touching IndexedDB. Degrade to "no Firebase"
+  // so the public storefront shell still renders with an in-page
+  // error/retry instead of a whole-app crash. A later call retries,
+  // since the block may be transient.
+  try {
+
+    const env = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<
+      string,
+      string | undefined
+    >;
+    const firebaseConfig = {
     apiKey: env.VITE_FIREBASE_API_KEY!,
     authDomain: env.VITE_FIREBASE_AUTH_DOMAIN!,
     projectId: env.VITE_FIREBASE_PROJECT_ID!,
@@ -60,13 +74,19 @@ export function getFirebaseServices(): FirebaseClientServices | null {
     appId: env.VITE_FIREBASE_APP_ID!,
   };
 
-  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-  const auth = getAuth(app);
-  const databaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
-  const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const databaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
+    const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 
-  cachedServices = { app, auth, db };
-  return cachedServices;
+    cachedServices = { app, auth, db };
+    firebaseInitError = null;
+    return cachedServices;
+  } catch (error) {
+    firebaseInitError = error instanceof Error ? error.message : String(error);
+    console.error('[METJAR] Firebase initialization failed:', firebaseInitError);
+    return null;
+  }
 }
 
 export async function testFirestoreConnection(

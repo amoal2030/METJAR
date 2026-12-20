@@ -380,7 +380,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!firebaseReady || session?.role !== 'platform_admin') return;
     const onError = (error: Error) =>
       console.error('[METJAR] Firestore subscription error:', error.message);
-    const unsubs = [
+    let unsubs: Unsubscribe[] = [];
+    try {
+      unsubs = [
       subscribePlatformAccounts(
         (items) => setDb((prev) => ({ ...prev, accounts: items })),
         onError
@@ -389,7 +391,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (items) => setDb((prev) => ({ ...prev, invitations: items })),
         onError
       ),
-    ];
+      ];
+    } catch (error) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
     return () => unsubs.forEach((f) => f());
   }, [firebaseReady, session?.role]);
 

@@ -116,11 +116,17 @@ const AppRouter: React.FC = () => {
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
-  { failed: boolean }
+  { failed: boolean; message: string | null }
 > {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
+  state = { failed: false, message: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    // Surface the actual error (message only, no user data) in small
+    // print so a screenshot from an affected browser identifies the
+    // cause instead of a generic failure.
+    return {
+      failed: true,
+      message: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    };
   }
   componentDidCatch(error: unknown) {
     console.error('[METJAR] Render failure:', error);
@@ -140,6 +146,11 @@ class AppErrorBoundary extends React.Component<
         >
           إعادة التحميل
         </button>
+        {this.state.message && (
+          <p dir="ltr" className="break-words text-center font-mono text-[11px] leading-relaxed text-[#6B6252]">
+            {this.state.message}
+          </p>
+        )}
       </BrandState>
     );
   }

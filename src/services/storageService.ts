@@ -1,15 +1,13 @@
 import { MetjarDatabaseState } from '../types/metjar';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
+import { safeLocalStorage } from './safeStorage';
 
 const DB_STORAGE_KEY = 'metjar_catalog_cache_v2';
 
 // Clean up legacy local auth/session keys so localStorage is never used as an auth/role source of truth.
-try {
-  localStorage.removeItem('metjar_session_v1');
-  localStorage.removeItem('metjar_platform_db_v1');
-} catch {
-  // Ignore storage errors
-}
+// Module init must never throw in storage-blocked/private browsers.
+safeLocalStorage.remove('metjar_session_v1');
+safeLocalStorage.remove('metjar_platform_db_v1');
 
 export function createEmptyDatabaseState(): MetjarDatabaseState {
   return {
@@ -42,7 +40,7 @@ export function createEmptyDatabaseState(): MetjarDatabaseState {
 
 export function loadDatabaseState(): MetjarDatabaseState {
   try {
-    const raw = localStorage.getItem(DB_STORAGE_KEY);
+    const raw = safeLocalStorage.get(DB_STORAGE_KEY);
     if (!raw) return createEmptyDatabaseState();
     const parsed = JSON.parse(raw) as Partial<MetjarDatabaseState>;
     return {
@@ -80,15 +78,19 @@ export function saveDatabaseState(state: MetjarDatabaseState): void {
       accounts: [],
       invitations: [],
     };
-    localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(sanitized));
+    safeLocalStorage.set(DB_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // Ignore storage quota issues
   }
 }
 
 export function generateId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
+    }
+  } catch {
+    // randomUUID can throw where crypto is restricted; fall through.
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
