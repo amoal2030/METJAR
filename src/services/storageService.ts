@@ -60,6 +60,12 @@ export function loadDatabaseState(): MetjarDatabaseState {
       })),
       // Never load accounts or privileged role assignments from localStorage!
       accounts: [],
+      // Never load orders/customers from localStorage either: they are
+      // per-account Firestore data, and a stale cache resurrects phantom
+      // orders (e.g. MJ-1001) for whoever signs in next on this browser.
+      // Live subscriptions in PlatformContext are their only source.
+      orders: [],
+      customers: [],
       platformSettings: {
         ...createEmptyDatabaseState().platformSettings,
         ...(parsed.platformSettings ?? {}),
@@ -72,11 +78,16 @@ export function loadDatabaseState(): MetjarDatabaseState {
 
 export function saveDatabaseState(state: MetjarDatabaseState): void {
   try {
-    // Strip accounts & invitations from any browser cache so roles are never persisted in localStorage
+    // Strip accounts & invitations from any browser cache so roles are
+    // never persisted in localStorage; strip orders & customers too so
+    // one account's order/customer data can never reappear from cache
+    // under another account (or signed out) on the same browser.
     const sanitized: MetjarDatabaseState = {
       ...state,
       accounts: [],
       invitations: [],
+      orders: [],
+      customers: [],
     };
     safeLocalStorage.set(DB_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {

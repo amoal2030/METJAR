@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx --test src/tests/authAndRules.test.ts src/tests/firestoreDataService.test.ts src/tests/pricingEngine.test.ts src/tests/storefrontRouting.test.ts src/tests/menuPdfImport.test.ts src/tests/authSessionGate.test.ts src/tests/safeStorage.test.ts src/tests/hooksOrder.test.ts",
+    "test": "tsx --test src/tests/authAndRules.test.ts src/tests/firestoreDataService.test.ts src/tests/pricingEngine.test.ts src/tests/storefrontRouting.test.ts src/tests/menuPdfImport.test.ts src/tests/authSessionGate.test.ts src/tests/safeStorage.test.ts src/tests/hooksOrder.test.ts src/tests/storageService.test.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-metjar \"tsx --test src/tests/firestore.rules.test.ts\""
   },
   "dependencies": {

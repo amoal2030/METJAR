@@ -279,6 +279,19 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsubscribe;
   }, [refreshInvitations]);
 
+  // Orders/customers belong to the signed-in account: drop them from
+  // memory whenever the session identity changes (sign-in, sign-out,
+  // role/org switch) so one account's data never lingers into the next
+  // account on the same page. Authorized subscriptions below repopulate
+  // them from Firestore; nothing is restored from localStorage.
+  useEffect(() => {
+    setDb((prev) =>
+      prev.orders.length === 0 && prev.customers.length === 0
+        ? prev
+        : { ...prev, orders: [], customers: [] }
+    );
+  }, [session?.userId, session?.role, session?.orgId]);
+
   // Firestore is the source of truth for organizations/stores/branches/
   // categories/products/option groups/add-on groups/branch overrides/
   // offers. localStorage only caches the last snapshot for a
@@ -309,16 +322,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] })), onError),
         subscribeOffers(orgId, (items) =>
           setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] })), onError),
-        // Real order counts/list for the platform-admin console; rules
-        // allow the active platform admin to list any org's orders.
-        ...(session?.role === 'platform_admin'
+        // Orders/customers are live Firestore data only (never cached;
+        // see storageService). Rules allow listing them to the platform
+        // admin (any org) and to the org's own manager (handleOrgs only
+        // ever feeds a manager their own org, and the orgId check below
+        // keeps that explicit). An employee may list orders only with
+        // 'orders.view' and only for assigned branches (empty branchIds
+        // = all branches), so their subscription is branch-constrained;
+        // customers are never subscribed for employees (rules deny it),
+        // so no unauthorized subscription fails silently for them. A
+        // customer/guest subscribes to neither.
+        ...(session?.role === 'platform_admin' ||
+        (session?.role === 'organization_manager' && session.orgId === orgId)
           ? [
               subscribeOrders(orgId, (items) =>
                 setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })), onError),
               subscribeCustomers(orgId, (items) =>
                 setDb((prev) => ({ ...prev, customers: [...items, ...prev.customers.filter((x) => x.orgId !== orgId)] })), onError),
             ]
-          : []),
+          : session?.role === 'employee' &&
+              session.orgId === orgId &&
+              session.permissions.includes('orders.view')
+            ? [
+                subscribeOrders(
+                  orgId,
+                  (items) =>
+                    setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })),
+                  onError,
+                  session.branchIds
+                ),
+              ]
+            : []),
       ]);
     };
 
@@ -335,14 +369,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addonGroups: prev.addonGroups.filter((x) => ids.has(x.orgId)),
         branchOverrides: prev.branchOverrides.filter((x) => ids.has(x.orgId)),
         offers: prev.offers.filter((x) => ids.has(x.orgId)),
-        orders:
-          session?.role === 'platform_admin'
-            ? prev.orders.filter((x) => ids.has(x.orgId))
-            : prev.orders,
-        customers:
-          session?.role === 'platform_admin'
-            ? prev.customers.filter((x) => ids.has(x.orgId))
-            : prev.customers,
+        // Prune orders/customers to organizations that still exist for
+        // every role: keeping them for non-admins is what let a cached
+        // phantom order survive into an org manager's dashboard.
+        orders: prev.orders.filter((x) => ids.has(x.orgId)),
+        customers: prev.customers.filter((x) => ids.has(x.orgId)),
       }));
       orgs.forEach((o) => ensureOrgSubs(o.id));
       for (const [id, fns] of orgSubs) {
@@ -371,7 +402,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       orgSubs.forEach((fns) => fns.forEach((f) => f()));
       orgSubs.clear();
     };
-  }, [firebaseReady, session?.role, session?.orgId]);
+  }, [
+    firebaseReady,
+    session?.role,
+    session?.orgId,
+    // Employee orders subscription also depends on their permission and
+    // branch assignment; joined keys keep the deps primitive/stable.
+    session?.permissions.join(','),
+    session?.branchIds.join(','),
+  ]);
 
   // Platform-admin oversight: real manager/employee accounts and manager
   // invitations from Firestore (rules: active platform admin only). Without

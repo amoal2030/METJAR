@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ShoppingBag,
+  Link2,
   Trash2,
   Upload,
   Users,
@@ -25,6 +26,7 @@ import { Branch, Organization, StoreProfile, StoreThemePalette } from '../../../
 import { extractPalettesFromLogo } from '../../../utils/colorExtractor';
 import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
 import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
+import { storefrontUrl } from '../../../utils/storefrontRouting';
 
 interface SectionCommonProps {
   org: Organization;
@@ -51,26 +53,81 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
     .filter((o) => o.status !== 'cancelled')
     .reduce((sum, o) => sum + o.grandTotal, 0);
 
-  const checklist = [
+  const categories = db.categories.filter((c) => c.orgId === org.id);
+  const offers = db.offers.filter((o) => o.orgId === org.id && o.isActive);
+  const { showToast } = useToast();
+
+  const copyStoreLink = async () => {
+    const url = storefrontUrl(store.slug, window.location.origin);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(t(language, 'تم نسخ رابط متجرك. شاركه مع عملائك.', 'Store link copied. Share it with your customers.'), 'success');
+    } catch {
+      showToast(url, 'success');
+    }
+  };
+
+  // Guided setup: each step's state comes from real data, never assumed.
+  const steps = [
     {
-      done: Boolean(store.logoDataUrl),
-      label: t(language, 'رفع شعار المؤسسة وتنسيق الهوية البصرية', 'Upload organization logo & brand colors'),
+      done: Boolean(store.name.trim() && store.description.trim()),
+      optional: false,
+      title: t(language, 'بيانات متجرك وشكله', 'Your store details & look'),
+      desc: t(language, 'الاسم والوصف والشعار والألوان التي يراها العميل.', 'Name, description, logo and colors your customer sees.'),
+      action: t(language, 'افتح بيانات المتجر', 'Open store details'),
       target: 'store_profile',
     },
     {
       done: branches.length > 0,
-      label: t(language, 'إضافة فرع واحد على الأقل لاستقبال الطلبات', 'Add at least one branch'),
+      optional: false,
+      title: t(language, 'فرعك', 'Your branch'),
+      desc: t(language, 'العنوان ورقم التواصل وساعات العمل.', 'Address, contact number and working hours.'),
+      action: t(language, 'أضف فرعاً', 'Add a branch'),
       target: 'branches',
     },
     {
-      done: products.length > 0,
-      label: t(language, 'إضافة التصنيفات والمنتجات إلى الكتالوج', 'Add categories and products'),
+      done: categories.length > 0 && products.length > 0,
+      optional: false,
+      title: t(language, 'تصنيفاتك ومنتجاتك', 'Categories & products'),
+      desc:
+        categories.length === 0
+          ? t(language, 'لا تصنيفات بعد. أضف تصنيفاً ثم منتجاتك، أو استورد المنيو من ملف PDF.', 'No categories yet. Add one, then your products, or import the menu from a PDF.')
+          : products.length === 0
+            ? t(language, 'التصنيفات جاهزة، بقيت المنتجات أو استيراد المنيو من PDF.', 'Categories are ready; add products or import the menu from a PDF.')
+            : t(language, 'منيوك ظاهر للعملاء.', 'Your menu is visible to customers.'),
+      action: t(language, 'افتح المنتجات', 'Open products'),
       target: 'products',
     },
+    {
+      done: offers.length > 0,
+      optional: true,
+      title: t(language, 'عرض يجذب عملاءك (اختياري)', 'An offer for your customers (optional)'),
+      desc: t(language, 'خصم أو سعر خاص لفترة محدودة.', 'A discount or special price for a limited time.'),
+      action: t(language, 'أنشئ عرضاً', 'Create an offer'),
+      target: 'offers',
+    },
+    {
+      done: categories.length > 0 && products.length > 0 && branches.length > 0,
+      optional: false,
+      title: t(language, 'شارك رابط متجرك', 'Share your store link'),
+      desc: t(language, 'انسخ الرابط وأرسله لعملائك ليطلبوا مباشرة.', 'Copy the link and send it to customers so they can order.'),
+      action: t(language, 'انسخ رابط المتجر', 'Copy store link'),
+      target: 'copy_link',
+    },
   ];
+  const requiredSteps = steps.filter((x) => !x.optional);
+  const doneCount = requiredSteps.filter((x) => x.done).length;
+  const progress = Math.round((doneCount / requiredSteps.length) * 100);
+  const nextStep = steps.findIndex((x) => !x.done);
 
   return (
     <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-black">{t(language, `مرحباً بك في ${store.name}`, `Welcome to ${store.name}`)}</h2>
+        <p className="mt-1 text-sm text-stone-500">
+          {t(language, 'هذه صفحتك الرئيسية: أكمل الخطوات بالترتيب، وتابع طلباتك ومبيعاتك من هنا.', 'Your home page: follow the steps in order, and track orders and sales here.')}
+        </p>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           label={t(language, 'إجمالي المبيعات', 'Gross Sales')}
@@ -105,35 +162,55 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold">{t(language, 'تجهيز المتجر', 'Store Launch Checklist')}</h2>
+            <h3 className="text-base font-bold">{t(language, 'خطوات تجهيز متجرك', 'Set up your store, step by step')}</h3>
             <button
               type="button"
               onClick={() => onOpenStorefront(store.slug)}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
             >
-              <span>{t(language, 'معاينة', 'Preview')}</span>
+              <span>{t(language, 'شاهد متجرك', 'View your store')}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="space-y-2.5">
-            {checklist.map((item) => (
-              <button
-                key={item.target}
-                type="button"
-                onClick={() => onNavigate(item.target)}
-                className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-stone-200 dark:border-stone-800 hover:border-[#C9A227] text-start transition-colors"
-              >
-                <span className="text-xs sm:text-sm font-medium">{item.label}</span>
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
-                    item.done ? 'bg-[#C9A227] text-[#171512]' : 'bg-stone-100 dark:bg-stone-800 text-stone-400'
-                  }`}
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </span>
-              </button>
-            ))}
+          <div>
+            <div className="flex justify-between text-xs text-stone-500 mb-1.5">
+              <span>{t(language, `أنجزت ${doneCount} من ${requiredSteps.length} خطوات أساسية`, `${doneCount} of ${requiredSteps.length} essential steps done`)}</span>
+              <span className="font-bold text-[#8A6508] dark:text-[#C9A227]">{progress}%</span>
+            </div>
+            <div className="h-2.5 rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-[#C9A227] transition-all" style={{ width: `${progress}%` }} />
+            </div>
           </div>
+          <ol className="space-y-2.5">
+            {steps.map((step, i) => (
+              <li
+                key={step.target + i}
+                className={`flex items-start gap-3 p-3 rounded-xl border ${i === nextStep ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-800'}`}
+              >
+                <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-black ${step.done ? 'bg-[#C9A227] text-[#171512]' : 'bg-stone-100 dark:bg-stone-800 text-stone-500'}`}>
+                  {step.done ? <Check className="w-4 h-4" /> : i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold">
+                    {step.title}
+                    {step.done && <span className="ms-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">{t(language, 'تم', 'Done')}</span>}
+                    {i === nextStep && <span className="ms-2 text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">{t(language, 'خطوتك التالية', 'Your next step')}</span>}
+                  </div>
+                  <p className="text-xs text-stone-500 mt-0.5 leading-relaxed">{step.desc}</p>
+                  {!step.done && (
+                    <button
+                      type="button"
+                      onClick={() => (step.target === 'copy_link' ? void copyStoreLink() : onNavigate(step.target))}
+                      className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${i === nextStep ? 'bg-[#C9A227] text-[#171512] hover:bg-[#A67F1A]' : 'border border-stone-300 dark:border-stone-700 hover:border-[#C9A227]'}`}
+                    >
+                      {step.target === 'copy_link' && <Link2 className="w-3.5 h-3.5" />}
+                      {step.action}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
 
         <div className="lg:col-span-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
@@ -196,13 +273,61 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
   );
 };
 
+const IDENTITY_PRESETS: Array<{
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+  palette: StoreThemePalette;
+}> = [
+  {
+    id: 'classic',
+    nameAr: 'كلاسيكي أسود وذهبي',
+    nameEn: 'Classic black & gold',
+    descAr: 'الاختيار الافتراضي الفاخر، يناسب أغلب المطاعم والمتاجر.',
+    descEn: 'The luxury default, suits most restaurants and stores.',
+    palette: { primary: '#171512', secondary: '#24211C', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
+  },
+  {
+    id: 'emerald',
+    nameAr: 'أخضر زمردي وذهبي',
+    nameEn: 'Emerald & gold',
+    descAr: 'هادئ وراقٍ، جميل للمقاهي والمأكولات الصحية.',
+    descEn: 'Calm and refined, lovely for cafes and healthy food.',
+    palette: { primary: '#0A3D2C', secondary: '#14532D', accent: '#C9A227', surface: '#F7F5EE', acceptedFromLogo: false },
+  },
+  {
+    id: 'burgundy',
+    nameAr: 'عنابي وذهبي',
+    nameEn: 'Burgundy & gold',
+    descAr: 'دافئ وفخم، يناسب الحلويات والمطاعم الراقية.',
+    descEn: 'Warm and rich, suits desserts and fine dining.',
+    palette: { primary: '#3B0F1E', secondary: '#6D1F3C', accent: '#D4A24C', surface: '#FBF6F0', acceptedFromLogo: false },
+  },
+  {
+    id: 'navy',
+    nameAr: 'كحلي وذهبي',
+    nameEn: 'Navy & gold',
+    descAr: 'رسمي وموثوق، يناسب المتاجر والخدمات.',
+    descEn: 'Formal and trustworthy, suits stores and services.',
+    palette: { primary: '#0F1E3A', secondary: '#1D3A6E', accent: '#C9A227', surface: '#F5F7FB', acceptedFromLogo: false },
+  },
+];
+
+const samePalette = (a: StoreThemePalette, b: StoreThemePalette) =>
+  a.primary.toLowerCase() === b.primary.toLowerCase() &&
+  a.secondary.toLowerCase() === b.secondary.toLowerCase() &&
+  a.accent.toLowerCase() === b.accent.toLowerCase() &&
+  a.surface.toLowerCase() === b.surface.toLowerCase();
+
 export const StoreProfileSection: React.FC<{
   org: Organization;
   store: StoreProfile;
   onOpenStorefront: (slug: string) => void;
-}> = ({ store, onOpenStorefront }) => {
+}> = ({ org, store, onOpenStorefront }) => {
   const { language } = useTheme();
-  const { updateStoreProfile } = usePlatform();
+  const { db, updateStoreProfile } = usePlatform();
   const { showToast } = useToast();
 
   const [name, setName] = useState(store.name);
@@ -213,290 +338,334 @@ export const StoreProfileSection: React.FC<{
   const [suggestions, setSuggestions] = useState<StoreThemePalette[]>(store.suggestedPalettes);
   const [suggestionIdx, setSuggestionIdx] = useState<number>(store.activeSuggestionIndex);
   const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const sampleProduct = db.products.find((p) => p.orgId === store.orgId && p.isVisibleInStore);
+  const liveUrl = storefrontUrl(slug || store.slug, window.location.origin);
+  const slugChanged = slug.trim() !== store.slug;
+
+  const markDirty = () => setSaved(false);
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async () => {
       const originalDataUrl = String(reader.result);
-      // Preserve original uploaded logo file verbatim!
+      // Preserve the original uploaded logo file verbatim.
       setLogoDataUrl(originalDataUrl);
+      markDirty();
       setExtracting(true);
-      const proposals = await extractPalettesFromLogo(originalDataUrl);
-      setSuggestions(proposals);
-      setSuggestionIdx(0);
-      if (proposals[0]) {
-        setPalette(proposals[0]);
+      try {
+        const proposals = await extractPalettesFromLogo(originalDataUrl);
+        setSuggestions(proposals);
+        setSuggestionIdx(0);
+      } finally {
+        setExtracting(false);
       }
-      setExtracting(false);
       showToast(
-        t(
-          language,
-          'تم حفظ الشعار الأصلي واقتراح لوحة ألوان متناسقة منه.',
-          'Original logo preserved and matching color palette suggested.'
-        ),
+        t(language, 'تم رفع شعارك. اختر ألواناً جاهزة أو «ألوان من شعاري» ثم احفظ.', 'Logo uploaded. Pick a ready theme or "Colors from my logo", then save.'),
         'success'
       );
     };
     reader.readAsDataURL(file);
   };
 
-  const handleNextSuggestion = () => {
-    if (suggestions.length === 0) return;
-    const nextIdx = (suggestionIdx + 1) % suggestions.length;
-    setSuggestionIdx(nextIdx);
-    setPalette(suggestions[nextIdx]);
-  };
-
-  const handleAcceptSuggestion = async () => {
-    const accepted = { ...palette, acceptedFromLogo: true };
-    setPalette(accepted);
+  const save = async (paletteToSave: StoreThemePalette) => {
+    setSaving(true);
     try {
       await updateStoreProfile(store.orgId, {
-      name,
-      slug,
-      description,
-      logoDataUrl,
-      palette: accepted,
-      suggestedPalettes: suggestions,
-      activeSuggestionIndex: suggestionIdx,
-      });
-      showToast(t(language, 'تم اعتماد لوحة الألوان وحفظ الهوية البصرية.', 'Palette accepted and saved.'), 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
-    }
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await updateStoreProfile(store.orgId, {
-        name,
-        slug,
+        name: name.trim(),
+        slug: slug.trim(),
         description,
         logoDataUrl,
-        palette,
+        palette: paletteToSave,
         suggestedPalettes: suggestions,
         activeSuggestionIndex: suggestionIdx,
       });
-      showToast(t(language, 'تم حفظ بيانات المتجر والهوية البصرية.', 'Store profile saved.'), 'success');
+      setSaved(true);
+      showToast(t(language, 'تم الحفظ. افتح متجرك لترى الشكل الجديد.', 'Saved. Open your store to see the new look.'), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+      showToast(
+        err instanceof Error ? err.message : t(language, 'تعذر الحفظ، حاول مرة أخرى.', 'Could not save, please try again.'),
+        'error'
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    void save(palette);
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(liveUrl);
+      showToast(t(language, 'تم نسخ رابط متجرك.', 'Store link copied.'), 'success');
+    } catch {
+      showToast(liveUrl, 'success');
+    }
+  };
+
+  const fieldHelp = 'mt-1 text-[11px] leading-relaxed text-stone-500';
+  const inputCls =
+    'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2.5 text-sm focus:border-[#C9A227] focus:outline-none';
+
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleSave}
-        className="xl:col-span-7 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-5"
+        className="xl:col-span-7 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-6"
       >
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'بيانات المتجر والهوية البصرية الذكية', 'Store Details & Smart Identity')}</h2>
-          <p className="mt-1 text-xs text-stone-500">
-            {t(
-              language,
-              'ارفع شعار المؤسسة الأصلي وسنقترح لك ألواناً متناسقة دون تعديل ملف الشعار أو تشويهه.',
-              'Upload your original logo to receive palette suggestions while keeping the original file intact.'
-            )}
+          <h2 className="text-lg font-black">{t(language, 'بيانات متجرك وشكله', 'Your store details & look')}</h2>
+          <p className="mt-1 text-sm text-stone-500">
+            {t(language, 'كل ما تكتبه هنا يراه عميلك في صفحة متجرك. غيّر، شاهد المعاينة، ثم اضغط «حفظ».', 'Everything here is what your customer sees. Edit, watch the preview, then press Save.')}
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'اسم المتجر', 'Store Name')}</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-            />
+            <label className="block text-sm font-bold mb-1" htmlFor="store-name">{t(language, 'اسم المتجر', 'Store name')}</label>
+            <input id="store-name" type="text" required value={name} onChange={(e) => { setName(e.target.value); markDirty(); }} className={inputCls} />
+            <p className={fieldHelp}>{t(language, 'الاسم الكبير الذي يظهر أعلى صفحة متجرك.', 'The big name at the top of your store page.')}</p>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'الرابط الافتراضي', 'Store Slug')}</label>
-            <input
-              type="text"
-              required
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
-            />
+            <label className="block text-sm font-bold mb-1" htmlFor="store-slug">{t(language, 'رابط متجرك', 'Your store link')}</label>
+            <input id="store-slug" type="text" required dir="ltr" value={slug} onChange={(e) => { setSlug(e.target.value); markDirty(); }} className={`${inputCls} font-mono-num text-start`} />
+            <p className={fieldHelp}>
+              {t(language, 'الكلمة الإنجليزية في نهاية رابط متجرك:', 'The English word at the end of your store link:')}{' '}
+              <span dir="ltr" className="font-semibold text-[#8A6508] dark:text-[#C9A227] break-all">{liveUrl}</span>
+              {slugChanged && (
+                <span className="block mt-1 font-semibold text-amber-700 dark:text-amber-400">
+                  {t(language, 'تنبيه: تغيير الرابط يعني أن الرابط القديم لن يعمل بعد الحفظ.', 'Note: changing it means the old link will stop working after saving.')}
+                </span>
+              )}
+            </p>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium mb-1">{t(language, 'وصف المتجر', 'Store Description')}</label>
+          <label className="block text-sm font-bold mb-1" htmlFor="store-desc">{t(language, 'وصف قصير لمتجرك', 'Short description')}</label>
           <textarea
+            id="store-desc"
             rows={2}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t(language, 'نبذة مختصرة تظهر في واجهة المتجر للعملاء...', 'Short store tagline for customers...')}
-            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+            onChange={(e) => { setDescription(e.target.value); markDirty(); }}
+            placeholder={t(language, 'مثال: بروستد مقرمش ووجبات عائلية تصل ساخنة إلى بابك', 'Example: Crispy broasted chicken and family meals, delivered hot')}
+            className={inputCls}
           />
+          <p className={fieldHelp}>{t(language, 'جملة واحدة ترحّب بعميلك تحت اسم المتجر.', 'One welcoming sentence under your store name.')}</p>
         </div>
 
-        {/* Original Logo Upload */}
-        <div className="p-4 rounded-xl border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 space-y-3">
+        <div className="p-4 rounded-2xl border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {logoDataUrl ? (
-                <img
-                  src={logoDataUrl}
-                  alt={name}
-                  referrerPolicy="no-referrer"
-                  className="w-14 h-14 rounded-xl object-contain bg-white border border-stone-200 p-1"
-                />
+                <img src={logoDataUrl} alt={name} referrerPolicy="no-referrer" className="w-14 h-14 rounded-full object-contain bg-white border border-[#E8E0CF] p-1" />
               ) : (
-                <div className="w-14 h-14 rounded-xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700 flex items-center justify-center text-stone-400">
+                <div className="w-14 h-14 rounded-full bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700 flex items-center justify-center text-stone-400">
                   <Upload className="w-5 h-5" />
                 </div>
               )}
               <div>
-                <div className="text-sm font-semibold">{t(language, 'شعار المؤسسة (الملف الأصلي)', 'Organization Logo (Original)')}</div>
-                <div className="text-xs text-stone-500">PNG / JPG / SVG / WebP</div>
+                <div className="text-sm font-bold">{t(language, 'شعار متجرك', 'Your logo')}</div>
+                <div className="text-xs text-stone-500">
+                  {t(language, 'يظهر بجانب اسم متجرك. صورة مربعة واضحة هي الأفضل.', 'Shown beside your store name. A clear square image works best.')}
+                </div>
               </div>
             </div>
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold cursor-pointer transition-colors">
+            <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-sm font-bold cursor-pointer transition-colors">
               <Upload className="w-4 h-4" />
-              <span>{extracting ? t(language, 'جاري التحليل...', 'Analyzing...') : t(language, 'رفع الشعار', 'Upload Logo')}</span>
+              <span>{extracting ? t(language, 'لحظة...', 'One moment...') : logoDataUrl ? t(language, 'غيّر الشعار', 'Change logo') : t(language, 'ارفع الشعار', 'Upload logo')}</span>
               <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
             </label>
           </div>
-
-          {suggestions.length > 0 && (
-            <div className="pt-3 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] flex items-center gap-1.5">
-                <Palette className="w-4 h-4" />
-                {t(language, `اقتراح ألوان (${suggestionIdx + 1}/${suggestions.length})`, `Palette Proposal (${suggestionIdx + 1}/${suggestions.length})`)}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleNextSuggestion}
-                  className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold hover:border-[#C9A227]"
-                >
-                  {t(language, 'اقتراح آخر', 'Another Suggestion')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAcceptSuggestion}
-                  className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-bold"
-                >
-                  {t(language, 'قبول الاقتراح', 'Accept Suggestion')}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Manual Palette Tweaking */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(
-            [
-              ['primary', t(language, 'الرئيسي', 'Primary')],
-              ['secondary', t(language, 'الثانوي', 'Secondary')],
-              ['accent', t(language, 'التمييز', 'Accent')],
-              ['surface', t(language, 'الخلفية', 'Surface')],
-            ] as const
-          ).map(([key, label]) => (
-            <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 p-2.5">
-              <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={palette[key]}
-                  onChange={(e) => setPalette({ ...palette, [key]: e.target.value, acceptedFromLogo: false })}
-                  className="w-8 h-8 rounded border-0 cursor-pointer bg-transparent"
-                />
-                <span className="text-xs font-mono-num uppercase">{palette[key]}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+        <fieldset>
+          <legend className="text-sm font-bold">{t(language, 'ألوان متجرك', 'Your store colors')}</legend>
+          <p className={fieldHelp}>{t(language, 'اختر شكلاً جاهزاً بضغطة واحدة، وشاهد النتيجة في المعاينة مباشرة.', 'Pick a ready look in one tap and see it in the preview instantly.')}</p>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {IDENTITY_PRESETS.map((preset) => {
+              const active = samePalette(palette, preset.palette);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setPalette(preset.palette); markDirty(); }}
+                  className={`text-start p-3.5 rounded-2xl border-2 transition ${active ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}
+                >
+                  <span className="flex items-center gap-1.5 mb-2" aria-hidden="true">
+                    {[preset.palette.primary, preset.palette.secondary, preset.palette.accent, preset.palette.surface].map((c) => (
+                      <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
+                    ))}
+                    {active && <Check className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />}
+                  </span>
+                  <span className="block text-sm font-bold">{t(language, preset.nameAr, preset.nameEn)}</span>
+                  <span className="block text-xs text-stone-500 mt-0.5">{t(language, preset.descAr, preset.descEn)}</span>
+                </button>
+              );
+            })}
+            {suggestions.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={palette.acceptedFromLogo}
+                onClick={() => {
+                  const next = suggestions[suggestionIdx] ?? suggestions[0];
+                  setPalette({ ...next, acceptedFromLogo: true });
+                  markDirty();
+                }}
+                className={`text-start p-3.5 rounded-2xl border-2 transition ${palette.acceptedFromLogo ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}
+              >
+                <span className="flex items-center gap-1.5 mb-2" aria-hidden="true">
+                  {[suggestions[suggestionIdx]?.primary, suggestions[suggestionIdx]?.secondary, suggestions[suggestionIdx]?.accent, suggestions[suggestionIdx]?.surface]
+                    .filter(Boolean)
+                    .map((c) => (
+                      <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
+                    ))}
+                  <Palette className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
+                </span>
+                <span className="block text-sm font-bold">{t(language, 'ألوان من شعاري', 'Colors from my logo')}</span>
+                <span className="block text-xs text-stone-500 mt-0.5">
+                  {t(language, 'ألوان مقترحة تلقائياً من شعارك.', 'Colors suggested automatically from your logo.')}
+                </span>
+                {suggestions.length > 1 && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="inline-block mt-2 text-xs font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const nextIdx = (suggestionIdx + 1) % suggestions.length;
+                      setSuggestionIdx(nextIdx);
+                      setPalette({ ...suggestions[nextIdx], acceptedFromLogo: true });
+                      markDirty();
+                    }}
+                  >
+                    {t(language, `جرّب اقتراحاً آخر (${suggestionIdx + 1}/${suggestions.length})`, `Try another (${suggestionIdx + 1}/${suggestions.length})`)}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => onOpenStorefront(store.slug)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold"
-          >
-            <ExternalLink className="w-4 h-4" />
-            <span>{t(language, 'فتح صفحة المتجر الحية', 'Open Live Storefront')}</span>
-          </button>
+          <details className="mt-4 rounded-xl border border-stone-200 dark:border-stone-800 p-3.5">
+            <summary className="cursor-pointer text-sm font-bold">{t(language, 'تخصيص الألوان بنفسي (للمتقدمين)', 'Customize colors myself (advanced)')}</summary>
+            <p className={fieldHelp}>{t(language, 'لست مضطراً لفتح هذا القسم؛ الأشكال الجاهزة أعلاه تكفي.', 'You do not need this; the ready looks above are enough.')}</p>
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(
+                [
+                  ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
+                  ['secondary', t(language, 'لون ثانٍ', 'Second color')],
+                  ['accent', t(language, 'لون الأزرار', 'Button color')],
+                  ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 p-2.5">
+                  <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label={label}
+                      value={palette[key]}
+                      onChange={(e) => { setPalette({ ...palette, [key]: e.target.value, acceptedFromLogo: false }); markDirty(); }}
+                      className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
+                    />
+                    <span className="text-[11px] font-mono-num uppercase">{palette[key]}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        </fieldset>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
             type="submit"
-            className="px-5 py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold"
+            disabled={saving}
+            className="px-6 py-3 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-black"
           >
-            {t(language, 'حفظ التغييرات', 'Save Changes')}
+            {saving ? t(language, 'جاري الحفظ...', 'Saving...') : t(language, 'حفظ', 'Save')}
+          </button>
+          {saved && (
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
+              <Check className="w-4 h-4" /> {t(language, 'تم الحفظ', 'Saved')}
+            </span>
+          )}
+          <span className="flex-1" />
+          <button type="button" onClick={() => void copyLink()} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-sm font-bold hover:border-[#C9A227]">
+            <Link2 className="w-4 h-4" /> {t(language, 'انسخ رابط متجرك', 'Copy store link')}
+          </button>
+          <button type="button" onClick={() => onOpenStorefront(store.slug)} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]">
+            <ExternalLink className="w-4 h-4" /> {t(language, 'افتح متجرك كما يراه العميل', 'Open your store as customers see it')}
           </button>
         </div>
       </form>
 
-      {/* Live Storefront Preview Card */}
-      <div className="xl:col-span-5 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
-        <h3 className="text-base font-bold">{t(language, 'معاينة شكل المتجر بالهوية المختارة', 'Live Storefront Preview')}</h3>
-        <div
-          className="rounded-xl overflow-hidden border border-stone-200 dark:border-stone-700"
-          style={{ backgroundColor: palette.surface }}
-        >
-          <div
-            className="px-4 py-3.5 flex items-center justify-between text-white"
-            style={{ backgroundColor: palette.primary }}
-          >
+      {/* Mini preview mirroring the real customer storefront */}
+      <div className="xl:col-span-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3 xl:sticky xl:top-6">
+        <h3 className="text-base font-black">{t(language, 'هكذا سيرى عميلك متجرك', 'How your customer will see your store')}</h3>
+        <p className="text-xs text-stone-500">{t(language, 'معاينة مباشرة تتحدث أثناء الكتابة، قبل الحفظ.', 'A live preview that updates as you type, before saving.')}</p>
+        <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: palette.surface }}>
+          {/* White header like the storefront */}
+          <div className="bg-white px-4 py-3 flex items-center justify-between gap-2 border-b border-[#E8E0CF]">
             <div className="flex items-center gap-2.5 min-w-0">
               {logoDataUrl ? (
-                <img
-                  src={logoDataUrl}
-                  alt={name}
-                  referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 shrink-0"
-                />
+                <img src={logoDataUrl} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-contain bg-white border border-[#E8E0CF] p-0.5 shrink-0" />
               ) : (
-                <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0"
-                  style={{ backgroundColor: palette.secondary }}
-                >
-                  {name.slice(0, 1)}
-                </div>
+                <span className="w-10 h-10 rounded-full flex items-center justify-center font-black shrink-0" style={{ backgroundColor: palette.primary, color: palette.accent }}>
+                  {name.trim().slice(0, 1) || 'م'}
+                </span>
               )}
-              <span className="font-bold text-sm truncate">{name}</span>
+              <span className="min-w-0">
+                <span className="block font-black text-sm text-[#171512] truncate">{name || t(language, 'اسم متجرك', 'Your store')}</span>
+                <span className="block text-[10px]" style={{ color: palette.accent }}>{t(language, 'الرئيسية · الوجبات المميزة · المنيو', 'Home · Featured · Menu')}</span>
+              </span>
             </div>
-            <span
-              className="px-2.5 py-1 rounded text-[11px] font-bold"
-              style={{ backgroundColor: palette.accent, color: '#171512' }}
-            >
-              {t(language, 'السلة (0)', 'Cart (0)')}
+            <span className="px-3 py-1.5 rounded-full text-[11px] font-black shrink-0" style={{ backgroundColor: palette.accent, color: '#171512' }}>
+              {t(language, 'السلة', 'Cart')}
             </span>
           </div>
-
-          <div className="p-4 space-y-3">
-            <div
-              className="rounded-lg p-4 text-white"
-              style={{ backgroundColor: palette.secondary }}
-            >
-              <div className="text-sm font-bold">{name}</div>
-              <div className="text-xs opacity-90 mt-1">
-                {description || t(language, 'وصف المتجر الترحيبي للعملاء', 'Welcome description for customers')}
-              </div>
+          {/* Dark hero like the storefront */}
+          <div className="px-5 py-6 text-white" style={{ background: `linear-gradient(135deg, ${palette.primary}, ${palette.secondary})` }}>
+            <div className="text-[10px] font-bold tracking-wide" style={{ color: palette.accent }}>{t(language, 'أهلاً بك في', 'Welcome to')}</div>
+            <div className="mt-1 text-xl font-black leading-snug">{name || t(language, 'اسم متجرك', 'Your store')}</div>
+            <p className="mt-1.5 text-xs leading-relaxed opacity-90">
+              {description || t(language, 'وصفك القصير سيظهر هنا ليرحّب بعميلك.', 'Your short description will welcome customers here.')}
+            </p>
+            <span className="inline-block mt-3 px-4 py-2 rounded-full text-xs font-black" style={{ backgroundColor: palette.accent, color: '#171512' }}>
+              {t(language, 'اطلب الآن', 'Order now')}
+            </span>
+          </div>
+          {/* Product card like the storefront */}
+          <div className="p-4">
+            <div className="text-center text-xs font-black mb-3" style={{ color: palette.accent }}>
+              {t(language, 'الوجبات المميزة', 'Featured meals')}
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg bg-white p-3 border border-stone-200 text-[#171512]">
-                <div className="h-16 rounded bg-stone-100 mb-2" />
-                <div className="text-xs font-bold">{t(language, 'بطاقة منتج', 'Product Card')}</div>
-                <div className="text-[11px] mt-1 font-bold" style={{ color: palette.secondary }}>
-                  0.00
+            <div className="rounded-2xl bg-white border border-[#E8E0CF] overflow-hidden max-w-[240px] mx-auto">
+              {sampleProduct?.imageDataUrl ? (
+                <img src={sampleProduct.imageDataUrl} alt={sampleProduct.name} referrerPolicy="no-referrer" className="h-24 w-full object-cover" />
+              ) : (
+                <div className="h-24 flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 40%, ${palette.secondary}, ${palette.primary})` }}>
+                  <span className="w-12 h-12 rounded-full border-2 flex items-center justify-center font-black text-lg" style={{ borderColor: palette.accent, color: palette.accent }}>
+                    {(sampleProduct?.name ?? name).trim().slice(0, 1) || 'م'}
+                  </span>
                 </div>
-              </div>
-              <div className="rounded-lg bg-white p-3 border border-stone-200 text-[#171512]">
-                <div className="h-16 rounded bg-stone-100 mb-2" />
-                <div className="text-xs font-bold">{t(language, 'زر الطلب', 'Primary CTA')}</div>
-                <div
-                  className="mt-2 py-1 rounded text-center text-[11px] text-white font-semibold"
-                  style={{ backgroundColor: palette.primary }}
-                >
-                  {t(language, 'أضف للسلة', 'Add to Cart')}
+              )}
+              <div className="p-3 text-[#171512]">
+                <div className="text-sm font-black truncate">{sampleProduct?.name ?? t(language, 'منتجك المميز', 'Your featured product')}</div>
+                <div className="mt-1 flex items-center justify-between">
+                  <span className="text-sm font-black" style={{ color: palette.accent }}>
+                    {sampleProduct ? formatCurrency(sampleProduct.basePrice, org.currency, language) : '—'}
+                  </span>
+                  <span className="px-3 py-1 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: palette.primary }}>
+                    {t(language, 'اطلب الآن', 'Order now')}
+                  </span>
                 </div>
               </div>
             </div>
@@ -576,7 +745,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'إدارة الفروع', 'Branches Management')}</h2>
+          <div><h2 className="text-lg font-black">{t(language, 'فروعك', 'Your branches')}</h2><p className="text-sm text-stone-500 mt-0.5">{t(language, 'كل فرع يستقبل الطلبات بعنوانه وساعات عمله.', 'Each branch receives orders with its own address and hours.')}</p></div>
           <p className="text-xs text-stone-500">
             {t(language, 'أضف فروع المؤسسة وحدد ساعات العمل وخيارات الاستلام والتوصيل لكل فرع.', 'Add organization branches with hours and pickup/delivery rules.')}
           </p>

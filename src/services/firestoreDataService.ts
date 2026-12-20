@@ -1349,17 +1349,48 @@ export function subscribeManagerInvitations(
   );
 }
 
+/**
+ * Orders for one organization. Platform admins and the org manager may
+ * list the whole collection (firestore.rules). An employee may only list
+ * orders of branches they are assigned to (empty branchIds = all
+ * branches), and Firestore rejects a list query it cannot prove stays
+ * inside the rules, so callers pass the employee's branchIds and the
+ * query is constrained with where('branchId', 'in', ...) — chunked at
+ * Firestore's 30-value 'in' limit and merged by order id.
+ */
 export const subscribeOrders = (
   orgId: string,
   onData: (items: Order[]) => void,
-  onError: ErrorHandler
+  onError: ErrorHandler,
+  branchIds?: string[]
 ): Unsubscribe => {
   const db = requireDb();
-  return onSnapshot(
-    collection(db, 'organizations', orgId, 'orders'),
-    (snap) => onData(snap.docs.map((d) => orderFromFirestore(d.id, orgId, d.data()))),
-    (err) => onError(err)
+  const ordersRef = collection(db, 'organizations', orgId, 'orders');
+  if (!branchIds || branchIds.length === 0) {
+    return onSnapshot(
+      ordersRef,
+      (snap) => onData(snap.docs.map((d) => orderFromFirestore(d.id, orgId, d.data()))),
+      (err) => onError(err)
+    );
+  }
+  const chunks: string[][] = [];
+  for (let i = 0; i < branchIds.length; i += 30) {
+    chunks.push(branchIds.slice(i, i + 30));
+  }
+  const byChunk = new Map<number, Order[]>();
+  const unsubs = chunks.map((chunk, index) =>
+    onSnapshot(
+      query(ordersRef, where('branchId', 'in', chunk)),
+      (snap) => {
+        byChunk.set(index, snap.docs.map((d) => orderFromFirestore(d.id, orgId, d.data())));
+        const merged = new Map<string, Order>();
+        byChunk.forEach((items) => items.forEach((o) => merged.set(o.id, o)));
+        onData([...merged.values()]);
+      },
+      (err) => onError(err)
+    )
   );
+  return () => unsubs.forEach((f) => f());
 };
 
 /** Rules: platform admin may flip isActive on manager/employee accounts only. */

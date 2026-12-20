@@ -90,6 +90,14 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     setStaffSubMode('login');
     setPendingLink(null);
     setVerificationNotice(null);
+    // Never carry credentials across portals: the platform admin's email
+    // must not appear pre-filled in the org-manager/employee portal
+    // (and vice versa). Each portal's inputs also have distinct
+    // name/id/autoComplete section tokens below so the browser's own
+    // autofill keeps the portals' saved logins apart.
+    setLoginEmail('');
+    setLoginPassword('');
+    setLinkConfirmPassword('');
   };
 
   const handleCustomerGoogleSignIn = async () => {
@@ -502,6 +510,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       </div>
                     </div>
                     <input
+                      id={`${pendingLink.portalRole}-link-password`}
+                      name={`${pendingLink.portalRole}-link-password`}
+                      autoComplete={`section-${pendingLink.portalRole} current-password`}
                       type="password"
                       required
                       value={linkConfirmPassword}
@@ -603,12 +614,25 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
                     {staffSubMode === 'login' ? (
                       <>
-                        <form onSubmit={(e) => void handlePortalEmailLogin(e)} className="space-y-3">
+                        {/* key remounts the form per portal so no input node
+                            (or browser autofill) is shared between the
+                            employee and org-manager portals. */}
+                        <form
+                          key={portalRole}
+                          onSubmit={(e) => void handlePortalEmailLogin(e)}
+                          className="space-y-3"
+                        >
                           <div>
-                            <label className="block text-xs font-medium mb-1">
+                            <label
+                              htmlFor={`${portalRole}-login-email`}
+                              className="block text-xs font-medium mb-1"
+                            >
                               {t(language, 'البريد الإلكتروني', 'Email Address')}
                             </label>
                             <input
+                              id={`${portalRole}-login-email`}
+                              name={`${portalRole}-email`}
+                              autoComplete={`section-${portalRole} username`}
                               type="email"
                               required
                               value={loginEmail}
@@ -618,10 +642,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-medium mb-1">
+                            <label
+                              htmlFor={`${portalRole}-login-password`}
+                              className="block text-xs font-medium mb-1"
+                            >
                               {t(language, 'كلمة المرور', 'Password')}
                             </label>
                             <input
+                              id={`${portalRole}-login-password`}
+                              name={`${portalRole}-password`}
+                              autoComplete={`section-${portalRole} current-password`}
                               type="password"
                               required
                               value={loginPassword}
@@ -658,7 +688,11 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         </button>
                       </>
                     ) : (
-                      <form onSubmit={(e) => void handleRegisterInvited(e)} className="space-y-3">
+                      <form
+                        key={`${portalRole}-invite`}
+                        onSubmit={(e) => void handleRegisterInvited(e)}
+                        className="space-y-3"
+                      >
                         <p className="text-xs text-stone-500 dark:text-stone-400">
                           {t(
                             language,
@@ -667,10 +701,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           )}
                         </p>
                         <div>
-                          <label className="block text-xs font-medium mb-1">
+                          <label
+                            htmlFor={`${portalRole}-invite-name`}
+                            className="block text-xs font-medium mb-1"
+                          >
                             {t(language, 'الاسم الكامل', 'Full Name')}
                           </label>
                           <input
+                            id={`${portalRole}-invite-name`}
+                            name={`${portalRole}-invite-name`}
+                            autoComplete={`section-${portalRole}-invite name`}
                             type="text"
                             required
                             value={inviteName}
@@ -679,10 +719,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium mb-1">
+                          <label
+                            htmlFor={`${portalRole}-invite-email`}
+                            className="block text-xs font-medium mb-1"
+                          >
                             {t(language, 'البريد الإلكتروني المدعو', 'Invited Email')}
                           </label>
                           <input
+                            id={`${portalRole}-invite-email`}
+                            name={`${portalRole}-invite-email`}
+                            autoComplete={`section-${portalRole}-invite username`}
                             type="email"
                             required
                             value={inviteEmail}
@@ -691,10 +737,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium mb-1">
+                          <label
+                            htmlFor={`${portalRole}-invite-password`}
+                            className="block text-xs font-medium mb-1"
+                          >
                             {t(language, 'تعيين كلمة مرور (8 أحرف فأكثر)', 'Create Password (min 8 chars)')}
                           </label>
                           <input
+                            id={`${portalRole}-invite-password`}
+                            name={`${portalRole}-invite-password`}
+                            autoComplete={`section-${portalRole}-invite new-password`}
                             type="password"
                             required
                             minLength={8}
@@ -731,12 +783,22 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                       </p>
                     </div>
 
-                    <form onSubmit={(e) => void handlePortalEmailLogin(e)} className="space-y-3">
+                    <form
+                      key="platform_admin"
+                      onSubmit={(e) => void handlePortalEmailLogin(e)}
+                      className="space-y-3"
+                    >
                       <div>
-                        <label className="block text-xs font-medium mb-1">
+                        <label
+                          htmlFor="platform-admin-login-email"
+                          className="block text-xs font-medium mb-1"
+                        >
                           {t(language, 'البريد الإلكتروني', 'Admin Email')}
                         </label>
                         <input
+                          id="platform-admin-login-email"
+                          name="platform-admin-email"
+                          autoComplete="section-platform-admin username"
                           type="email"
                           required
                           value={loginEmail}
@@ -746,10 +808,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium mb-1">
+                        <label
+                          htmlFor="platform-admin-login-password"
+                          className="block text-xs font-medium mb-1"
+                        >
                           {t(language, 'كلمة المرور', 'Password')}
                         </label>
                         <input
+                          id="platform-admin-login-password"
+                          name="platform-admin-password"
+                          autoComplete="section-platform-admin current-password"
                           type="password"
                           required
                           value={loginPassword}

@@ -77,7 +77,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
         <div>
           <h2 className="text-lg font-bold">{t(language, 'التصنيفات', 'Categories')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'ابدأ بإضافة تصنيفات متجرك الخاصة لتنظيم المنتجات.', 'Create custom store categories to organize your catalog.')}
+            {t(language, 'جمّع منتجاتك في مجموعات (مثل: مشروبات، حلويات) ليسهل على العميل تصفحها.', 'Group your products (e.g. drinks, desserts) so customers can browse easily.')}
           </p>
         </div>
         <button
@@ -94,7 +94,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
         <EmptyState
           icon={FolderTree}
           title={t(language, 'لا توجد تصنيفات بعد', 'No categories yet')}
-          description={t(language, 'كل متجر يبدأ بدون تصنيفات افتراضية. أضف أول تصنيف الآن.', 'Stores start with zero default categories. Add your first category now.')}
+          description={t(language, 'ستظهر تصنيفاتك هنا بعد إضافتها. ابدأ بأول تصنيف لتنظيم منتجاتك.', 'Your categories will appear here once you add them. Start with your first one to organize your products.')}
           actionLabel={t(language, 'إضافة تصنيف', 'Add Category')}
           onAction={() => openModal()}
         />
@@ -284,7 +284,12 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
       {/* Option Groups (Sizes / Variants) */}
       <div className="space-y-4">
         <form onSubmit={handleSaveOptionGroup} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
-          <h2 className="text-base font-bold">{t(language, 'مجموعات الخيارات (مثل: الحجم / النوع)', 'Option Groups (Sizes / Variants)')}</h2>
+          <div>
+            <h2 className="text-base font-bold">{t(language, 'الخيارات', 'Options')}</h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              {t(language, 'اختيارات يختار منها العميل عند الطلب، مثل الحجم: صغير أو كبير.', 'Choices the customer picks when ordering, like size: small or large.')}
+            </p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
               type="text"
@@ -373,6 +378,13 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
           </button>
         </form>
 
+        {optionGroups.length === 0 ? (
+          <EmptyState
+            icon={Layers}
+            title={t(language, 'لا توجد خيارات بعد', 'No options yet')}
+            description={t(language, 'ستظهر مجموعات الخيارات التي تنشئها هنا، لتختار منها عند إضافة منتج. املأ النموذج بالأعلى ثم اضغط «حفظ».', 'Option groups you create will appear here, ready to attach to a product. Fill in the form above and press Save.')}
+          />
+        ) : (
         <div className="space-y-2">
           {optionGroups.map((g) => (
             <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
@@ -395,12 +407,18 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Addon Groups */}
       <div className="space-y-4">
         <form onSubmit={handleSaveAddonGroup} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
-          <h2 className="text-base font-bold">{t(language, 'مجموعات الإضافات المدفوعة والاختيارية', 'Product Addon Groups')}</h2>
+          <div>
+            <h2 className="text-base font-bold">{t(language, 'الإضافات', 'Add-ons')}</h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              {t(language, 'أشياء إضافية يستطيع العميل إضافتها لطلبه، مثل جبن إضافي بسعر محدد.', 'Extras the customer can add to their order, like extra cheese for a set price.')}
+            </p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
               type="text"
@@ -476,6 +494,13 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
           </button>
         </form>
 
+        {addonGroups.length === 0 ? (
+          <EmptyState
+            icon={Plus}
+            title={t(language, 'لا توجد إضافات بعد', 'No add-ons yet')}
+            description={t(language, 'ستظهر مجموعات الإضافات التي تنشئها هنا، لتختار منها عند إضافة منتج. املأ النموذج بالأعلى ثم اضغط «حفظ».', 'Add-on groups you create will appear here, ready to attach to a product. Fill in the form above and press Save.')}
+          />
+        ) : (
         <div className="space-y-2">
           {addonGroups.map((g) => (
             <div key={g.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-start justify-between gap-3">
@@ -498,6 +523,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
             </div>
           ))}
         </div>
+        )}
       </div>
     </div>
   );
@@ -573,9 +599,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'إدارة المنتجات', 'Products Catalog')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'المنتجات', 'Products')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'أضف منتجات مؤسستك واربطها بالتصنيفات والخيارات والإضافات.', 'Add organization products with categories, options, and addons.')}
+            {t(language, 'كل ما تبيعه في متجرك: أضفه هنا مع سعره وصورته وتصنيفه.', 'Everything you sell in your store: add it here with its price, photo, and category.')}
           </p>
         </div>
         <button
@@ -593,8 +619,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
       {products.length === 0 ? (
         <EmptyState
           icon={Package}
-          title={t(language, 'لا توجد منتجات في هذا المتجر بعد', 'No products in this store yet')}
-          description={t(language, 'يبدأ كل متجر فارغاً تماماً. أضف منتجك الأول ليظهر في واجهة العملاء.', 'Every store starts completely empty. Add your first product now.')}
+          title={t(language, 'لا توجد منتجات بعد', 'No products yet')}
+          description={t(language, 'ستظهر منتجاتك هنا، ويراها عملاؤك في المتجر. أضف أول منتج للبدء.', 'Your products will appear here and customers will see them in your store. Add your first product to get started.')}
           actionLabel={t(language, 'إضافة منتج', 'Add Product')}
           onAction={() => openModal()}
         />
@@ -847,9 +873,9 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'العروض والخصومات', 'Offers & Discounts')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'العروض', 'Offers')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'خصم بنسبة أو مبلغ ثابت أو سعر خاص، مع حساب الخصم والتحقق منه موثوقاً في التسعير.', 'Percentage, fixed, or special price offers enforced canonically at checkout.')}
+            {t(language, 'خصومات على منتجاتك تشجع العملاء على الشراء، وتُحسب تلقائياً عند الدفع.', 'Discounts on your products that encourage customers to buy, applied automatically at checkout.')}
           </p>
         </div>
         <button
@@ -865,8 +891,8 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
       {offers.length === 0 ? (
         <EmptyState
           icon={Tag}
-          title={t(language, 'لا توجد عروض حالياً', 'No offers created yet')}
-          description={t(language, 'أنشئ عروضاً على منتجات محددة أو على فروع معينة لزيادة المبيعات.', 'Create targeted product or branch discounts.')}
+          title={t(language, 'لا توجد عروض بعد', 'No offers yet')}
+          description={t(language, 'ستظهر عروضك هنا بعد إنشائها. جرّب خصماً على منتج أو فرع معين لزيادة مبيعاتك.', 'Your offers will appear here once created. Try a discount on a product or branch to boost sales.')}
           actionLabel={t(language, 'إضافة عرض', 'Create Offer')}
           onAction={() => setModalOpen(true)}
         />
@@ -1072,18 +1098,32 @@ export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) =
   const { db } = usePlatform();
   const history = db.offerHistory.filter((h) => h.orgId === org.id);
 
+  const heading = (
+    <div>
+      <h2 className="text-lg font-bold">{t(language, 'سجل العروض', 'Offers History')}</h2>
+      <p className="text-xs text-stone-500">
+        {t(language, 'كل تغيير تجريه على عروضك يُسجَّل هنا تلقائياً، لتعرف ماذا تغيّر ومتى.', 'Every change you make to your offers is recorded here automatically, so you can see what changed and when.')}
+      </p>
+    </div>
+  );
+
   if (history.length === 0) {
     return (
-      <EmptyState
-        icon={History}
-        title={t(language, 'سجل العروض فارغ', 'Offers history is empty')}
-        description={t(language, 'سيتم توثيق كل إضافة أو تعديل أو تفعيل/تعطيل للعروض هنا تلقائياً.', 'All offer creations, updates, and toggles are automatically logged here.')}
-      />
+      <div className="space-y-4">
+        {heading}
+        <EmptyState
+          icon={History}
+          title={t(language, 'لا يوجد سجل بعد', 'Nothing here yet')}
+          description={t(language, 'عند إضافة عرض أو تعديله أو إيقافه سيظهر ذلك هنا. أنشئ عرضاً من قسم «العروض» للبدء.', 'When you add, edit, or pause an offer, it will show up here. Create an offer in the Offers section to get started.')}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
+    <div className="space-y-4">
+      {heading}
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
@@ -1106,6 +1146,7 @@ export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) =
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 };
@@ -1172,9 +1213,9 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'الإعلانات والبنرات', 'Ads & Banners')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'الإعلانات', 'Banners')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'بنرات ترويجية أعلى واجهة المتجر يمكن توجيهها إلى منتج أو تصنيف أو عرض أو فرع.', 'Promotional storefront banners linked to products, categories, offers, or branches.')}
+            {t(language, 'صور إعلانية تظهر أعلى متجرك، ويمكن أن تنقل العميل لمنتج أو عرض عند الضغط عليها.', 'Promotional images shown at the top of your store; tapping one can take customers to a product or offer.')}
           </p>
         </div>
         <button
@@ -1190,8 +1231,8 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
       {banners.length === 0 ? (
         <EmptyState
           icon={ImageIcon}
-          title={t(language, 'لا توجد بنرات إعلانية بعد', 'No banners created yet')}
-          description={t(language, 'أضف إعلاناً ليظهر أعلى واجهة المتجر مع ربطه بوجهة محددة.', 'Add a banner to showcase promotions at the top of your storefront.')}
+          title={t(language, 'لا توجد إعلانات بعد', 'No banners yet')}
+          description={t(language, 'ستظهر إعلاناتك هنا، ويراها عملاؤك أعلى المتجر. أضف أول إعلان للبدء.', 'Your banners will appear here, and customers will see them at the top of your store. Add your first one to get started.')}
           actionLabel={t(language, 'إضافة إعلان', 'Add Banner')}
           onAction={() => setModalOpen(true)}
         />

@@ -114,12 +114,12 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'إدارة الموظفين والدعوات', 'Employees & Invitations')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'الموظفون', 'Employees')}</h2>
           <p className="text-xs text-stone-500">
             {t(
               language,
-              'إصدار دعوات موظفين مربوطة بفروع ومهام محددة دون منح أي صلاحيات إدارية تلقائياً.',
-              'Issue verified employee invitations bound to specific branches and granular permissions.'
+              'ادعُ موظفيك بالبريد، وحدد لكل واحد فرعه والمهام المسموحة له فقط.',
+              'Invite your employees by email, and set each one\'s branch and allowed tasks.'
             )}
           </p>
         </div>
@@ -135,7 +135,12 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
 
       {employeeInvites.length > 0 && (
         <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
-          <h3 className="text-sm font-bold">{t(language, 'دعوات الموظفين', 'Employee Invitations')}</h3>
+          <div>
+            <h3 className="text-sm font-bold">{t(language, 'الدعوات', 'Invitations')}</h3>
+            <p className="text-xs text-stone-500 mt-0.5">
+              {t(language, 'الدعوات التي أرسلتها ومن فعّل حسابه منها.', 'Invitations you sent and who has activated their account.')}
+            </p>
+          </div>
           <div className="space-y-2.5">
             {employeeInvites.map((inv) => (
               <div
@@ -197,8 +202,8 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       {employeeList.length === 0 && employeeInvites.length === 0 ? (
         <EmptyState
           icon={Users}
-          title={t(language, 'لا يوجد موظفون مضافون بعد', 'No employees yet')}
-          description={t(language, 'أرسل دعوة لموظفي الفروع لاستقبال الطلبات أو إدارة المخزون وفق الصلاحيات.', 'Invite branch employees scoped to specific branches and tasks.')}
+          title={t(language, 'لا يوجد موظفون بعد', 'No employees yet')}
+          description={t(language, 'سيظهر موظفوك ودعواتهم هنا بعد إرسال أول دعوة، ليتمكنوا من مساعدتك في الطلبات والمخزون.', 'Your employees and their invitations will appear here after you send the first invite, so they can help with orders and stock.')}
           actionLabel={t(language, 'دعوة موظف', 'Invite Employee')}
           onAction={() => setModalOpen(true)}
         />
@@ -331,20 +336,28 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
 
   if (staffList.length === 0) {
     return (
-      <EmptyState
-        icon={Shield}
-        title={t(language, 'لا يوجد موظفون لتعديل صلاحياتهم', 'No staff members to configure')}
-        description={t(language, 'أضف موظفين أولاً من قسم الموظفين ثم خصص صلاحياتهم هنا.', 'Create staff members first, then customize their permissions matrix here.')}
-      />
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'صلاحيات الموظفين', 'Employee Permissions')}</h2>
+          <p className="text-xs text-stone-500">
+            {t(language, 'حدد ما يستطيع كل موظف رؤيته وفعله، وفي أي فرع.', 'Choose what each employee can see and do, and in which branch.')}
+          </p>
+        </div>
+        <EmptyState
+          icon={Shield}
+          title={t(language, 'لا يوجد موظفون بعد', 'No employees yet')}
+          description={t(language, 'عند إضافة موظفين من قسم «الموظفون» سيظهرون هنا لتحديد صلاحيات كل واحد منهم.', 'Once you add employees in the Employees section, they will appear here so you can set each one\'s permissions.')}
+        />
+      </div>
     );
   }
 
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-bold">{t(language, 'مصفوفة الصلاحيات وربط الفروع', 'Permissions & Branch Binding Matrix')}</h2>
+        <h2 className="text-lg font-bold">{t(language, 'صلاحيات الموظفين', 'Employee Permissions')}</h2>
         <p className="text-xs text-stone-500">
-          {t(language, 'لا يملك الموظفون أي صلاحيات إدارية (مثل الفوترة أو حذف المؤسسة أو إعدادات الدفع).', 'Staff never inherit administrative or payment secret access.')}
+          {t(language, 'حدد ما يستطيع كل موظف رؤيته وفعله، وفي أي فرع. لا يصل الموظفون أبداً لإعدادات الدفع أو حذف المؤسسة.', 'Choose what each employee can see and do, and in which branch. Employees never get access to payment settings or deleting the organization.')}
         </p>
       </div>
 
@@ -452,12 +465,12 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'إدارة الطلبات والتنبيهات', 'Orders & Live Pipeline')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'الطلبات', 'Orders')}</h2>
           <p className="text-xs text-stone-500">
             {t(
               language,
-              'تسجيل كامل لتوقيت كل حالة واسم الموظف المنفذ. حالة الدفع محمية ولا يمكن تعديلها يدوياً.',
-              'Full timestamped status audit per order. Payment status is locked against manual tampering.'
+              'طلبات عملائك في مكان واحد: تابعها وغيّر حالتها خطوة بخطوة. حالة الدفع لا تُعدَّل يدوياً.',
+              'Your customers\' orders in one place: follow them and update their status step by step. Payment status cannot be edited by hand.'
             )}
           </p>
         </div>
@@ -518,8 +531,8 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
       {orders.length === 0 ? (
         <EmptyState
           icon={ShoppingBag}
-          title={t(language, 'لا توجد طلبات مطابقة', 'No matching orders')}
-          description={t(language, 'عند إرسال طلب من واجهة المتجر سيظهر هنا مع تنبيه فوري.', 'Orders submitted from the storefront will appear here with instant alerts.')}
+          title={t(language, 'لا توجد طلبات هنا', 'No orders here')}
+          description={t(language, 'عندما يطلب عميل من متجرك سيظهر طلبه هنا فوراً. إن كنت تستخدم الفلاتر بالأعلى، جرّب إظهار كل الطلبات.', 'When a customer orders from your store, their order will appear here right away. If you are using the filters above, try showing all orders.')}
         />
       ) : (
         <div className="space-y-4">
@@ -648,18 +661,32 @@ export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { db } = usePlatform();
   const customers = db.customers.filter((c) => c.orgId === org.id);
 
+  const heading = (
+    <div>
+      <h2 className="text-lg font-bold">{t(language, 'العملاء', 'Customers')}</h2>
+      <p className="text-xs text-stone-500">
+        {t(language, 'من اشترى منك من قبل: أسماؤهم وأرقامهم وكم طلبوا وأنفقوا.', 'People who have bought from you: their names, phone numbers, orders, and spending.')}
+      </p>
+    </div>
+  );
+
   if (customers.length === 0) {
     return (
-      <EmptyState
-        icon={Users}
-        title={t(language, 'لا يوجد عملاء مسجلون بعد', 'No customers yet')}
-        description={t(language, 'يتم إنشاء سجل العملاء تلقائياً فقط عند إتمام طلبات حقيقية.', 'Customer records are built strictly from real submitted orders.')}
-      />
+      <div className="space-y-4">
+        {heading}
+        <EmptyState
+          icon={Users}
+          title={t(language, 'لا يوجد عملاء بعد', 'No customers yet')}
+          description={t(language, 'سيظهر عملاؤك هنا تلقائياً بعد أول طلب حقيقي من متجرك، دون أن تحتاج لإضافتهم بنفسك.', 'Your customers will appear here automatically after their first real order from your store; you do not need to add them yourself.')}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
+    <div className="space-y-4">
+      {heading}
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
@@ -684,6 +711,7 @@ export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 };
@@ -706,9 +734,9 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold">{t(language, 'بوابة الدفع Moyasar الخاصة بالمؤسسة', 'Organization Moyasar Gateway')}</h2>
+              <h2 className="text-lg font-bold">{t(language, 'الدفع عبر Moyasar', 'Moyasar Payments')}</h2>
               <p className="text-xs text-stone-500">
-                {t(language, 'المدفوعات تذهب مباشرة إلى حساب التاجر الخاص بمؤسستك وليس لحساب المنصة.', 'Payments settle directly into your organization merchant account.')}
+                {t(language, 'استقبل مدفوعات عملائك بالبطاقة، وتذهب مباشرة إلى حسابك أنت لا إلى حساب المنصة.', 'Accept card payments from your customers; the money goes directly to your own account, not the platform\'s.')}
               </p>
             </div>
           </div>
@@ -791,6 +819,12 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
 
   return (
     <div className="space-y-6 max-w-4xl">
+      <div>
+        <h2 className="text-lg font-bold">{t(language, 'رابط المتجر', 'Store Link')}</h2>
+        <p className="text-xs text-stone-500">
+          {t(language, 'هذا هو عنوان متجرك على الإنترنت الذي تشاركه مع عملائك، ويمكنك ربط نطاقك الخاص إن أردت.', 'This is your store\'s address on the internet to share with customers; you can also connect your own domain if you like.')}
+        </p>
+      </div>
       <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-2">
         <div className="text-xs text-stone-500">{t(language, 'الرابط الافتراضي المجاني (متاح دائماً)', 'Free Default Storefront URL (Always Available)')}</div>
         <div className="font-mono-num text-sm font-bold text-[#8A6508] dark:text-[#C9A227]">
@@ -802,7 +836,12 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
       </div>
 
       <form onSubmit={handleAdd} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
-        <h2 className="text-base font-bold">{t(language, 'ربط نطاق خاص اختياري', 'Link Optional Custom Domain')}</h2>
+        <div>
+          <h3 className="text-base font-bold">{t(language, 'نطاق خاص (اختياري)', 'Custom Domain (Optional)')}</h3>
+          <p className="text-xs text-stone-500 mt-0.5">
+            {t(language, 'إن كان لديك نطاق خاص بك (مثل shop.example.com) يمكنك ربطه بمتجرك بدل الرابط الافتراضي.', 'If you own a domain (like shop.example.com), you can connect it to your store instead of the default link.')}
+          </p>
+        </div>
         <div className="flex flex-wrap gap-3">
           <input
             type="text"
@@ -818,7 +857,13 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
         </div>
       </form>
 
-      {domains.length > 0 && (
+      {domains.length === 0 ? (
+        <EmptyState
+          icon={Globe}
+          title={t(language, 'لا يوجد نطاق خاص بعد', 'No custom domain yet')}
+          description={t(language, 'متجرك يعمل بالرابط الافتراضي بالأعلى، وهذا يكفي تماماً. إن أردت نطاقك الخاص، اكتبه في الخانة بالأعلى واضغط «إضافة النطاق» وسيظهر هنا.', 'Your store already works with the default link above, and that is perfectly fine. If you want your own domain, type it in the box above and press Add Domain; it will appear here.')}
+        />
+      ) : (
         <div className="space-y-3">
           {domains.map((dom) => (
             <div key={dom.id} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-3">
@@ -926,9 +971,9 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'التقارير والتحليلات', 'Reports & Analytics')}</h2>
+          <h2 className="text-lg font-bold">{t(language, 'التقارير', 'Reports')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'بيانات معزولة تماماً لمؤسستك مع التصفية والتصدير بصيغة CSV.', 'Strictly isolated to your organization with date/branch filters and CSV export.')}
+            {t(language, 'أرقام مبيعاتك ببساطة: كم طلباً وكم بعت، مع إمكانية التصفية بالفرع والتاريخ وتنزيلها ملفاً.', 'Your sales numbers in plain form: how many orders and how much you sold, filterable by branch and date and downloadable as a file.')}
           </p>
         </div>
         <button
@@ -1003,9 +1048,12 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       </div>
 
       <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
-        <h3 className="text-base font-bold mb-3">{t(language, 'المنتجات الأكثر طلباً', 'Top Ordered Products')}</h3>
+        <h3 className="text-base font-bold">{t(language, 'المنتجات الأكثر طلباً', 'Top Ordered Products')}</h3>
+        <p className="text-xs text-stone-500 mt-0.5 mb-3">
+          {t(language, 'أكثر منتجاتك مبيعاً ضمن الفترة والفرع المختارين بالأعلى.', 'Your best-selling products for the period and branch selected above.')}
+        </p>
         {topProducts.length === 0 ? (
-          <p className="text-xs text-stone-500">{t(language, 'لا توجد مبيعات مسجلة ضمن الفلتر المحدد.', 'No product sales recorded for this filter.')}</p>
+          <p className="text-xs text-stone-500">{t(language, 'ستظهر منتجاتك الأكثر مبيعاً هنا بعد أول طلبات. إن غيّرت الفلاتر بالأعلى ولم يظهر شيء، جرّب فترة أوسع.', 'Your best-selling products will appear here after your first orders. If nothing shows with the filters above, try a wider date range.')}</p>
         ) : (
           <div className="space-y-2">
             {topProducts.map((tp) => (
@@ -1053,7 +1101,12 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <form onSubmit={handleSave} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
-        <h2 className="text-lg font-bold">{t(language, 'إعدادات المؤسسة', 'Organization Settings')}</h2>
+        <div>
+          <h2 className="text-lg font-bold">{t(language, 'الإعدادات العامة', 'General Settings')}</h2>
+          <p className="text-xs text-stone-500 mt-0.5">
+            {t(language, 'اسم مؤسستك ونشاطها وعملتها ورسوم التوصيل الافتراضية.', 'Your organization\'s name, business type, currency, and default delivery fee.')}
+          </p>
+        </div>
         <div>
           <label className="block text-xs font-medium mb-1">{t(language, 'اسم المؤسسة', 'Organization Name')}</label>
           <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
@@ -1083,9 +1136,14 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
       </form>
 
       <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3">
-        <h3 className="text-base font-bold">{t(language, 'سجل تدقيق المؤسسة', 'Organization Audit Log')}</h3>
+        <div>
+          <h3 className="text-base font-bold">{t(language, 'سجل التغييرات', 'Change Log')}</h3>
+          <p className="text-xs text-stone-500 mt-0.5">
+            {t(language, 'أهم التغييرات التي حدثت في مؤسستك، ومن قام بها ومتى.', 'The main changes made in your organization, who made them, and when.')}
+          </p>
+        </div>
         {orgAudit.length === 0 ? (
-          <p className="text-xs text-stone-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit logs yet.')}</p>
+          <p className="text-xs text-stone-500">{t(language, 'ستظهر التغييرات المهمة هنا تلقائياً عند حدوثها، مثل تعديل الإعدادات.', 'Important changes will appear here automatically as they happen, such as editing settings.')}</p>
         ) : (
           <div className="space-y-2.5 max-h-[300px] overflow-y-auto">
             {orgAudit.map((log) => (
