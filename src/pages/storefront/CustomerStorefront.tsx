@@ -13,6 +13,12 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Clock,
+  Phone,
+  Sparkles,
+  Truck,
+  User,
+  UtensilsCrossed,
   ShoppingBag,
   Sun,
   Tag,
@@ -198,7 +204,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     );
   }
 
-  const palette = store.palette;
   const dbCategories = db.categories.filter((c) => c.orgId === org.id && c.isVisible);
   const categories = (dbCategories.length > 0
     ? dbCategories
@@ -235,7 +240,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   // Products filtered strictly by selected branch availability!
   const dbProducts = db.products.filter((p) => p.orgId === org.id && p.isVisibleInStore);
-  const visibleBranchProducts = (dbProducts.length > 0
+  const allBranchProducts = (dbProducts.length > 0
     ? dbProducts
     : (resolved?.products ?? []).filter((p) => p.isVisibleInStore)
   )
@@ -256,18 +261,22 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           };
       return { product, pricing };
     })
-    .filter(({ product, pricing }) => {
-      // Rule §12: Never show products unavailable in the selected branch as available
-      if (!pricing.isAvailableInBranch) return false;
-      if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        return (
-          product.name.toLowerCase().includes(q) || product.description.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    .filter(({ pricing }) => pricing.isAvailableInBranch);
+
+  const visibleBranchProducts = allBranchProducts.filter(({ product }) => {
+    if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        product.name.toLowerCase().includes(q) || product.description.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const featuredProducts = [...allBranchProducts]
+    .sort((a, b) => b.pricing.discountPerUnit - a.pricing.discountPerUnit)
+    .slice(0, 6);
 
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
@@ -470,277 +479,726 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   }, [db.orders, org.id, trackingQuery, lastPlacedOrder, session?.userId]);
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
+  const cartCount = cart.reduce((s, c) => s + c.quantity, 0);
+  const heroBanner = activeBanners.find((b) => b.imageDataUrl);
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const navItems = [
+    { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
+    { id: 'store-featured', ar: 'الوجبات المميزة', en: 'Featured' },
+    { id: 'store-menu', ar: 'المنيو', en: 'Menu' },
+    { id: 'store-about', ar: 'من نحن', en: 'About' },
+    { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
+  ];
+
+  const renderProductCard = (
+    { product, pricing }: (typeof visibleBranchProducts)[number],
+    featured = false
+  ) => (
+    <article
+      key={`${featured ? 'featured' : 'menu'}-${product.id}`}
+      className="group flex flex-col overflow-hidden rounded-[1.4rem] border border-[#E8E0CF] bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] transition duration-300 hover:-translate-y-1 hover:border-[#C9A227]/70 hover:shadow-[0_18px_45px_rgb(23_21_18/0.13)] dark:border-stone-800 dark:bg-stone-900"
+    >
+      <button
+        type="button"
+        onClick={() => openProductDetail(product)}
+        className="relative block w-full text-start focus-visible:outline-none"
+        aria-label={`${t(language, 'عرض', 'View')} ${product.name}`}
+      >
+        {product.imageDataUrl ? (
+          <img
+            src={product.imageDataUrl}
+            alt={product.name}
+            referrerPolicy="no-referrer"
+            className="h-52 w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="relative flex h-52 w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#3a3325_0,#24211C_55%,#171512_100%)]">
+            <div className="absolute h-36 w-36 rounded-full border border-[#C9A227]/35" />
+            <div className="absolute h-28 w-28 rounded-full border border-[#C9A227]/25" />
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-[#FAF7F0] text-3xl font-black text-[#8A6508] shadow-xl">
+              {product.name.trim().slice(0, 1) || 'م'}
+            </div>
+            <UtensilsCrossed className="absolute bottom-4 end-4 h-5 w-5 text-[#C9A227]/80" />
+          </div>
+        )}
+        {pricing.appliedOffer && (
+          <span className="absolute start-4 top-4 rounded-full bg-[#C9A227] px-3 py-1 text-[11px] font-black text-[#171512] shadow">
+            {pricing.appliedOffer.title}
+          </span>
+        )}
+      </button>
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex-1">
+          <h3 className="text-base font-black leading-7 text-[#171512] dark:text-white">{product.name}</h3>
+          {product.description ? (
+            <p className="mt-1 line-clamp-2 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
+              {product.description}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
+              {t(language, 'محضّر بعناية في فرعنا، ويصلك طازجاً.', 'Prepared with care at our branch and served fresh.')}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t border-[#E8E0CF] pt-4 dark:border-stone-800">
+          <div className="font-mono-num">
+            <span className="text-lg font-black text-[#8A6508] dark:text-[#C9A227]">
+              {formatCurrency(pricing.discountedPrice, org.currency, language)}
+            </span>
+            {pricing.discountPerUnit > 0 && (
+              <span className="ms-2 text-xs text-stone-400 line-through">
+                {formatCurrency(pricing.effectiveBasePrice, org.currency, language)}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => openProductDetail(product)}
+            className="rounded-full bg-[#171512] px-4 py-2 text-xs font-black text-[#FAF7F0] transition hover:bg-[#8A6508] dark:bg-[#C9A227] dark:text-[#171512] dark:hover:bg-[#A67F1A]"
+          >
+            {t(language, 'اطلب الآن', 'Order now')}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+
+  const sectionHeading = (title: string, subtitle?: string) => (
+    <div className="mx-auto mb-8 max-w-2xl text-center">
+      <h2 className="text-3xl font-black tracking-tight text-[#8A6508] dark:text-[#C9A227] sm:text-4xl">
+        {title}
+      </h2>
+      <div className="mx-auto mt-4 flex w-36 items-center gap-2" aria-hidden="true">
+        <span className="h-px flex-1 bg-[#C9A227]/50" />
+        <span className="h-2 w-2 rotate-45 bg-[#C9A227]" />
+        <span className="h-px flex-1 bg-[#C9A227]/50" />
+      </div>
+      {subtitle && (
+        <p className="mt-4 text-sm leading-7 text-[#6B6252] dark:text-stone-400">{subtitle}</p>
+      )}
+    </div>
+  );
 
   return (
-    <div
-      className="min-h-screen text-[#171512] dark:text-stone-100"
-      style={{ backgroundColor: theme === 'dark' ? '#0C0A09' : palette.surface }}
-    >
-      {/* Top 3-Zone Storefront Header */}
-      <header
-        className="sticky top-0 z-30 text-white border-b border-white/10"
-        style={{ backgroundColor: palette.primary }}
-      >
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen bg-[#FAF7F0] text-[#171512] dark:bg-[#0C0A09] dark:text-stone-100">
+      {/* Classic storefront header */}
+      <header className="sticky top-0 z-40 border-b border-[#E8E0CF] bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] backdrop-blur dark:border-stone-800 dark:bg-[#171512]/95">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={onExitStorefront}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 transition-colors shrink-0"
+              className="shrink-0 rounded-full border border-[#E8E0CF] p-2 text-[#6B6252] transition hover:border-[#C9A227] hover:text-[#8A6508] dark:border-stone-700"
               title={t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
+              aria-label={t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
             >
-              <BackIcon className="w-4 h-4" />
+              <BackIcon className="h-4 w-4" />
             </button>
-            {store.logoDataUrl ? (
-              <img
-                src={store.logoDataUrl}
-                alt={store.name}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-lg object-contain bg-white p-0.5 shrink-0"
-              />
-            ) : (
-              <div
-                className="w-10 h-10 rounded-lg flex items-center justify-center font-bold text-base shrink-0"
-                style={{ backgroundColor: palette.secondary }}
-              >
-                {store.name.slice(0, 1)}
-              </div>
-            )}
-            <span className="text-base sm:text-lg font-bold truncate">{store.name}</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('store-home')}
+              className="flex min-w-0 items-center gap-3 text-start"
+            >
+              {store.logoDataUrl ? (
+                <img
+                  src={store.logoDataUrl}
+                  alt={store.name}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-full border border-[#E8E0CF] bg-white object-contain p-1"
+                />
+              ) : (
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#171512] text-lg font-black text-[#C9A227] ring-2 ring-[#C9A227]/40">
+                  {store.name.trim().slice(0, 1)}
+                </span>
+              )}
+              <span className="min-w-0">
+                <span className="block truncate text-base font-black sm:text-lg">{store.name}</span>
+                <span className="block truncate text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
+                  {org.name}
+                </span>
+              </span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <nav className="hidden items-center gap-7 lg:flex" aria-label={t(language, 'أقسام المتجر', 'Store sections')}>
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="text-sm font-bold text-[#3f382c] transition hover:text-[#8A6508] dark:text-stone-200 dark:hover:text-[#C9A227]"
+              >
+                {t(language, item.ar, item.en)}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                scrollToSection('store-menu');
+                window.setTimeout(() => document.getElementById('store-search')?.focus(), 450);
+              }}
+              className="rounded-full p-2.5 transition hover:bg-[#FAF7F0] hover:text-[#8A6508] dark:hover:bg-stone-800"
+              aria-label={t(language, 'بحث', 'Search')}
+            >
+              <Search className="h-5 w-5" />
+            </button>
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
-              className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold whitespace-nowrap"
+              className="hidden rounded-full px-3 py-2 text-xs font-black transition hover:bg-[#FAF7F0] hover:text-[#8A6508] dark:hover:bg-stone-800 sm:block"
             >
-              {t(language, 'تتبع الطلب', 'Track Order')}
+              {t(language, 'تتبع الطلب', 'Track order')}
             </button>
             <button
               type="button"
               onClick={toggleLanguage}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20"
+              className="rounded-full p-2.5 transition hover:bg-[#FAF7F0] hover:text-[#8A6508] dark:hover:bg-stone-800"
               aria-label="Language"
             >
-              <Languages className="w-4 h-4" />
+              <Languages className="h-5 w-5" />
             </button>
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20"
+              className="hidden rounded-full p-2.5 transition hover:bg-[#FAF7F0] hover:text-[#8A6508] dark:hover:bg-stone-800 sm:block"
               aria-label="Theme"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => (session ? setTrackingOpen(true) : void handleCustomerGoogleLogin())}
+              disabled={authBusy}
+              className="rounded-full p-2.5 transition hover:bg-[#FAF7F0] hover:text-[#8A6508] disabled:opacity-50 dark:hover:bg-stone-800"
+              aria-label={session ? t(language, 'حسابي وطلباتي', 'My account and orders') : t(language, 'تسجيل الدخول', 'Sign in')}
+              title={session?.email ?? t(language, 'تسجيل الدخول', 'Sign in')}
+            >
+              <User className="h-5 w-5" />
             </button>
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap"
-              style={{ backgroundColor: palette.accent, color: '#171512' }}
+              className="relative rounded-full bg-[#C9A227] p-2.5 text-[#171512] shadow-sm transition hover:bg-[#A67F1A]"
+              aria-label={t(language, 'سلة المشتريات', 'Cart')}
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span className="tabular-nums">{cart.reduce((s, c) => s + c.quantity, 0)}</span>
+              <ShoppingBag className="h-5 w-5" />
+              {cartCount > 0 && (
+                <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#171512] px-1 text-[10px] font-black text-white">
+                  {cartCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
+        <nav
+          className="flex gap-5 overflow-x-auto border-t border-[#E8E0CF]/70 px-4 py-2 lg:hidden dark:border-stone-800"
+          aria-label={t(language, 'أقسام المتجر', 'Store sections')}
+        >
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => scrollToSection(item.id)}
+              className="whitespace-nowrap text-xs font-black text-[#3f382c] dark:text-stone-200"
+            >
+              {t(language, item.ar, item.en)}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setTrackingOpen(true)}
+            className="whitespace-nowrap text-xs font-black text-[#8A6508] dark:text-[#C9A227]"
+          >
+            {t(language, 'تتبع الطلب', 'Track order')}
+          </button>
+        </nav>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 space-y-8">
-        {/* Branch Selector & Search Bar */}
-        <section className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-500">
-              <MapPin className="w-4 h-4" style={{ color: palette.secondary }} />
-              <span>{t(language, 'الفرع المختار:', 'Selected Branch:')}</span>
+      {/* Luxury hero */}
+      <section id="store-home" className="scroll-mt-28 overflow-hidden bg-[#100e0b] text-white">
+        <div className="relative mx-auto grid max-w-[1280px] items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-20">
+          <div className="pointer-events-none absolute -start-24 top-0 h-72 w-72 rounded-full bg-[#C9A227]/15 blur-3xl" />
+          <div className="pointer-events-none absolute -end-20 bottom-0 h-80 w-80 rounded-full bg-[#C9A227]/10 blur-3xl" />
+          <div className="relative">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#C9A227]/40 bg-white/5 px-4 py-1.5 text-xs font-black text-[#E7C65A]">
+              <Sparkles className="h-4 w-4" />
+              {org.name}
             </div>
-            {branches.length === 0 ? (
-              <span className="text-xs font-semibold text-amber-600">
-                {t(language, 'لا توجد فروع مفتوحة حالياً', 'No open branches right now')}
-              </span>
-            ) : (
-              <select
-                value={activeBranch?.id ?? ''}
-                onChange={(e) => {
-                  setSelectedBranchId(e.target.value);
-                  setCart([]);
-                }}
-                className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs sm:text-sm font-semibold"
+            <h1 className="max-w-2xl text-4xl font-black leading-[1.25] tracking-tight sm:text-5xl lg:text-6xl">
+              {store.description?.trim()
+                ? store.name
+                : t(language, 'وجبات رئيسية بنكهة فاخرة، تصلك ساخنة', 'Signature dishes with a luxurious taste, served hot')}
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-8 text-stone-300">
+              {store.description?.trim() ||
+                t(
+                  language,
+                  `في ${store.name} تُعدّ أطباقنا بعناية وبأجود المكونات، لتستمتع بمائدة راقية في بيتك.`,
+                  `At ${store.name}, our dishes are prepared with care and the finest ingredients for a refined table at home.`
+                )}
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => scrollToSection('store-menu')}
+                className="rounded-full bg-[#C9A227] px-7 py-3 text-sm font-black text-[#171512] shadow-lg shadow-[#C9A227]/20 transition hover:bg-[#A67F1A]"
               >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} — {b.workingHours}
-                  </option>
-                ))}
-              </select>
+                {t(language, 'اطلب الآن', 'Order now')}
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('store-featured')}
+                className="rounded-full border border-white/25 bg-white/5 px-7 py-3 text-sm font-black text-white transition hover:border-[#C9A227] hover:text-[#E7C65A]"
+              >
+                {t(language, 'الوجبات المميزة', 'Featured dishes')}
+              </button>
+            </div>
+            {activeBranch && (
+              <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-stone-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-[#C9A227]" /> {activeBranch.name}
+                  {activeBranch.address ? ` · ${activeBranch.address}` : ''}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-[#C9A227]" /> {activeBranch.workingHours}
+                </span>
+              </div>
             )}
           </div>
 
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="w-4 h-4 text-stone-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t(language, 'ابحث عن منتج...', 'Search products...')}
-              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-[#FAF7F0] dark:bg-stone-950 ps-9 pe-3 py-2 text-sm"
-            />
+          <div className="relative mx-auto w-full max-w-[520px]">
+            <div className="absolute -inset-3 rounded-[2rem] border border-[#C9A227]/35" aria-hidden="true" />
+            <div className="relative flex min-h-[320px] items-center justify-center overflow-hidden rounded-[1.7rem] bg-[#FAF7F0] shadow-2xl sm:min-h-[400px]">
+              {heroBanner?.imageDataUrl ? (
+                <img
+                  src={heroBanner.imageDataUrl}
+                  alt={heroBanner.title}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : store.logoDataUrl ? (
+                <div className="relative flex h-64 w-64 items-center justify-center rounded-full border border-[#E8E0CF] bg-white shadow-inner sm:h-80 sm:w-80">
+                  <div className="absolute inset-4 rounded-full border border-[#C9A227]/40" />
+                  <img
+                    src={store.logoDataUrl}
+                    alt={store.name}
+                    referrerPolicy="no-referrer"
+                    className="max-h-[65%] max-w-[65%] object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="relative flex h-64 w-64 items-center justify-center rounded-full bg-[#171512] shadow-inner sm:h-80 sm:w-80">
+                  <div className="absolute inset-4 rounded-full border border-[#C9A227]/50" />
+                  <div className="absolute inset-10 rounded-full border border-[#C9A227]/25" />
+                  <span className="text-8xl font-black text-[#C9A227]">{store.name.trim().slice(0, 1)}</span>
+                </div>
+              )}
+            </div>
+            {activeOffers[0] && (
+              <div className="absolute -bottom-5 start-6 rounded-2xl bg-[#C9A227] px-5 py-3 text-[#171512] shadow-xl">
+                <div className="text-[11px] font-bold">{t(language, 'عرض الفرع', 'Branch offer')}</div>
+                <div className="text-sm font-black">{activeOffers[0].title}</div>
+              </div>
+            )}
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Active Banners */}
+      {/* Branch information strip */}
+      <section className="border-b border-[#E8E0CF] bg-white dark:border-stone-800 dark:bg-stone-900">
+        <div className="mx-auto grid max-w-[1280px] gap-4 px-4 py-5 sm:px-6 md:grid-cols-2 xl:grid-cols-4">
+          <label className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]">
+              <MapPin className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
+                {t(language, 'الفرع المختار', 'Selected branch')}
+              </span>
+              {branches.length === 0 ? (
+                <span className="block text-sm font-black text-amber-700 dark:text-amber-300">
+                  {t(language, 'لا توجد فروع مفتوحة حالياً', 'No open branches right now')}
+                </span>
+              ) : (
+                <select
+                  value={activeBranch?.id ?? ''}
+                  onChange={(e) => {
+                    setSelectedBranchId(e.target.value);
+                    setCart([]);
+                  }}
+                  className="mt-0.5 w-full bg-transparent text-sm font-black outline-none"
+                  aria-label={t(language, 'اختيار الفرع', 'Select branch')}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </span>
+          </label>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]">
+              <Clock className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
+                {t(language, 'ساعات العمل والحالة', 'Hours & status')}
+              </span>
+              <span className="block text-sm font-black">
+                {activeBranch
+                  ? `${activeBranch.workingHours} · ${t(language, 'مفتوح الآن', 'Open now')}`
+                  : t(language, 'غير متاح', 'Unavailable')}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]">
+              <Truck className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
+                {t(language, 'التوصيل والاستلام', 'Delivery & pickup')}
+              </span>
+              <span className="block text-sm font-black">
+                {activeBranch?.supportsDelivery
+                  ? `${t(language, 'رسم التوصيل', 'Delivery fee')} ${formatCurrency(activeBranch.deliveryFee, org.currency, language)}`
+                  : t(language, 'استلام من الفرع', 'Branch pickup')}
+                {activeBranch?.supportsPickup && activeBranch?.supportsDelivery
+                  ? ` · ${t(language, 'استلام متاح', 'Pickup available')}`
+                  : ''}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]">
+              <Phone className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
+                {t(language, 'تواصل مع الفرع', 'Branch contact')}
+              </span>
+              {activeBranch?.phone ? (
+                <a href={`tel:${activeBranch.phone}`} className="block text-sm font-black hover:text-[#8A6508]" dir="ltr">
+                  {activeBranch.phone}
+                </a>
+              ) : (
+                <span className="block text-sm font-black">{activeBranch?.address || store.name}</span>
+              )}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <main className="mx-auto max-w-[1280px] space-y-16 px-4 py-12 sm:px-6">
+        {/* Banners */}
         {activeBanners.length > 0 && (
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {activeBanners.map((banner) => (
               <button
                 key={banner.id}
                 type="button"
                 onClick={() => handleBannerClick(banner)}
-                className="group relative rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 text-start min-h-[160px] flex items-end"
-                style={{ backgroundColor: palette.secondary }}
+                className="group relative flex min-h-[170px] items-end overflow-hidden rounded-[1.4rem] bg-[#171512] text-start shadow-lg"
               >
                 {banner.imageDataUrl && (
                   <img
                     src={banner.imageDataUrl}
                     alt={banner.title}
                     referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                   />
                 )}
-                <div className="relative z-10 w-full p-5 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white">
-                  <h2 className="text-lg font-bold">{banner.title}</h2>
-                  {banner.description && (
-                    <p className="text-xs text-stone-200 mt-1">{banner.description}</p>
-                  )}
+                <div className="relative z-10 w-full bg-gradient-to-t from-black/85 via-black/40 to-transparent p-6 text-white">
+                  <h2 className="text-xl font-black">{banner.title}</h2>
+                  {banner.description && <p className="mt-1 text-sm text-stone-200">{banner.description}</p>}
                 </div>
               </button>
             ))}
           </section>
         )}
 
-        {/* Active Offers Strip */}
+        {/* Offers */}
         {activeOffers.length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-base font-bold flex items-center gap-2">
-              <Tag className="w-4 h-4" style={{ color: palette.secondary }} />
-              <span>{t(language, 'العروض المتاحة في هذا الفرع', 'Active Offers')}</span>
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <section>
+            {sectionHeading(
+              t(language, 'عروض الفرع', 'Branch offers'),
+              t(language, 'عروض مختارة متاحة الآن في فرعك.', 'Selected offers available now at your branch.')
+            )}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {activeOffers.map((offer) => (
                 <div
                   key={offer.id}
-                  className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4"
+                  className="rounded-[1.3rem] border border-[#C9A227]/40 bg-[#171512] p-6 text-white shadow-lg"
                 >
-                  <div className="font-bold text-sm">{offer.title}</div>
-                  {offer.description && <p className="text-xs text-stone-500 mt-1">{offer.description}</p>}
+                  <Tag className="mb-4 h-6 w-6 text-[#C9A227]" />
+                  <div className="text-lg font-black">{offer.title}</div>
+                  {offer.description && <p className="mt-2 text-sm leading-7 text-stone-300">{offer.description}</p>}
                 </div>
               ))}
             </div>
           </section>
         )}
 
-        {/* Categories Filter */}
-        {categories.length > 0 && (
-          <section className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryId('all')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                selectedCategoryId === 'all'
-                  ? 'text-white'
-                  : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800'
-              }`}
-              style={selectedCategoryId === 'all' ? { backgroundColor: palette.primary } : undefined}
-            >
-              {t(language, 'الكل', 'All')}
-            </button>
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategoryId(cat.id)}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                  selectedCategoryId === cat.id
-                    ? 'text-white'
-                    : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800'
-                }`}
-                style={selectedCategoryId === cat.id ? { backgroundColor: palette.primary } : undefined}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </section>
-        )}
-
-        {/* Products Grid */}
-        <section>
-          {visibleBranchProducts.length === 0 ? (
-            <EmptyState
-              icon={Package}
-              title={t(language, 'لا توجد منتجات متاحة للعرض حالياً', 'No available products in this branch')}
-              description={t(
-                language,
-                'يبدأ كل متجر فارغاً حتى يضيف مدير المؤسسة المنتجات ويفعلها للفرع المختار.',
-                'Products appear here once added by the organization manager and enabled for this branch.'
-              )}
-            />
+        {/* Featured */}
+        <section id="store-featured" className="scroll-mt-32">
+          {sectionHeading(
+            t(language, 'الوجبات المميزة', 'Featured dishes'),
+            t(
+              language,
+              'أطباقنا الرئيسية الأكثر طلباً، محضّرة طازجة كل يوم.',
+              'Our most loved signature dishes, prepared fresh every day.'
+            )
+          )}
+          {featuredProducts.length === 0 ? (
+            <div className="rounded-[1.4rem] border border-dashed border-[#C9A227]/50 bg-white px-6 py-14 text-center dark:bg-stone-900">
+              <UtensilsCrossed className="mx-auto h-10 w-10 text-[#C9A227]" />
+              <h3 className="mt-4 text-lg font-black">
+                {t(language, 'المنيو يُجهّز الآن', 'The menu is being prepared')}
+              </h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#6B6252] dark:text-stone-400">
+                {t(
+                  language,
+                  'لا توجد منتجات متاحة في هذا الفرع بعد. تابعنا قريباً لتجربة أطباقنا المميزة.',
+                  'No products are available at this branch yet. Check back soon for our featured dishes.'
+                )}
+              </p>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {visibleBranchProducts.map(({ product, pricing }) => (
-                <div
-                  key={product.id}
-                  onClick={() => openProductDetail(product)}
-                  className="cursor-pointer rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden hover:-translate-y-0.5 transition-transform flex flex-col"
+            <>
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {featuredProducts.map((item) => renderProductCard(item, true))}
+              </div>
+              <div className="mt-9 text-center">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('store-menu')}
+                  className="rounded-full bg-[#C9A227] px-7 py-3 text-sm font-black text-[#171512] shadow transition hover:bg-[#A67F1A]"
                 >
-                  {product.imageDataUrl ? (
-                    <img
-                      src={product.imageDataUrl}
-                      alt={product.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-52 object-cover bg-stone-100"
-                    />
-                  ) : (
-                    <div className="w-full h-52 bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-stone-400">
-                      <Package className="w-10 h-10" />
-                    </div>
-                  )}
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div>
-                      {pricing.appliedOffer && (
-                        <div className="text-[11px] font-semibold mb-1" style={{ color: palette.secondary }}>
-                          {pricing.appliedOffer.title}
-                        </div>
-                      )}
-                      <h3 className="text-base font-bold">{product.name}</h3>
-                      {product.description && (
-                        <p className="mt-1 text-xs text-stone-500 line-clamp-2">{product.description}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100 dark:border-stone-800">
-                      <div className="font-mono-num">
-                        <span className="text-base font-bold" style={{ color: palette.primary }}>
-                          {formatCurrency(pricing.discountedPrice, org.currency, language)}
-                        </span>
-                        {pricing.discountPerUnit > 0 && (
-                          <span className="ms-2 text-xs text-stone-400 line-through">
-                            {formatCurrency(pricing.effectiveBasePrice, org.currency, language)}
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white"
-                        style={{ backgroundColor: palette.secondary }}
-                      >
-                        {t(language, 'اطلب الآن', 'Select')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  {t(language, 'عرض جميع الوجبات', 'View all dishes')}
+                </button>
+              </div>
+            </>
           )}
         </section>
+
+        {/* Full menu */}
+        <section id="store-menu" className="scroll-mt-32">
+          {sectionHeading(
+            t(language, 'منيو المتجر', 'Store menu'),
+            t(language, 'اختر تصنيفك المفضل أو ابحث عن طبقك.', 'Choose a category or search for your dish.')
+          )}
+
+          <div className="sticky top-[104px] z-30 -mx-4 border-y border-[#E8E0CF] bg-[#FAF7F0]/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:top-[73px] dark:border-stone-800 dark:bg-[#0C0A09]/95">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex gap-2 overflow-x-auto pb-1 md:pb-0" role="tablist" aria-label={t(language, 'تصنيفات المنيو', 'Menu categories')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCategoryId === 'all'}
+                  onClick={() => setSelectedCategoryId('all')}
+                  className={`whitespace-nowrap rounded-full px-5 py-2 text-xs font-black transition ${
+                    selectedCategoryId === 'all'
+                      ? 'bg-[#171512] text-[#E7C65A]'
+                      : 'border border-[#E8E0CF] bg-white hover:border-[#C9A227] dark:border-stone-700 dark:bg-stone-900'
+                  }`}
+                >
+                  {t(language, 'الكل', 'All')}
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedCategoryId === cat.id}
+                    onClick={() => setSelectedCategoryId(cat.id)}
+                    className={`whitespace-nowrap rounded-full px-5 py-2 text-xs font-black transition ${
+                      selectedCategoryId === cat.id
+                        ? 'bg-[#171512] text-[#E7C65A]'
+                        : 'border border-[#E8E0CF] bg-white hover:border-[#C9A227] dark:border-stone-700 dark:bg-stone-900'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full shrink-0 md:w-72">
+                <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                <input
+                  id="store-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t(language, 'ابحث عن منتج...', 'Search products...')}
+                  className="w-full rounded-full border border-[#E8E0CF] bg-white py-2.5 pe-4 ps-10 text-sm outline-none transition focus:border-[#C9A227] focus:ring-4 focus:ring-[#C9A227]/15 dark:border-stone-700 dark:bg-stone-900"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-8">
+            {visibleBranchProducts.length === 0 ? (
+              <div className="rounded-[1.4rem] border border-dashed border-[#C9A227]/50 bg-white px-6 py-14 text-center dark:bg-stone-900">
+                <Search className="mx-auto h-10 w-10 text-[#C9A227]" />
+                <h3 className="mt-4 text-lg font-black">
+                  {searchQuery.trim() || selectedCategoryId !== 'all'
+                    ? t(language, 'لا نتائج مطابقة', 'No matching results')
+                    : t(language, 'لا منتجات بعد', 'No products yet')}
+                </h3>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#6B6252] dark:text-stone-400">
+                  {searchQuery.trim() || selectedCategoryId !== 'all'
+                    ? t(language, 'جرّب كلمة بحث أخرى أو اعرض كل التصنيفات.', 'Try another search or view all categories.')
+                    : t(
+                        language,
+                        'يظهر المنيو هنا فور إضافة المنتجات وتفعيلها لهذا الفرع.',
+                        'The menu appears here once products are added and enabled for this branch.'
+                      )}
+                </p>
+                {(searchQuery.trim() || selectedCategoryId !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategoryId('all');
+                    }}
+                    className="mt-5 rounded-full bg-[#171512] px-6 py-2.5 text-xs font-black text-[#E7C65A]"
+                  >
+                    {t(language, 'عرض كل المنيو', 'View full menu')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleBranchProducts.map((item) => renderProductCard(item))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* About */}
+        <section id="store-about" className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-[#171512] text-white shadow-xl">
+          <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[auto_1fr]">
+            {store.logoDataUrl ? (
+              <img
+                src={store.logoDataUrl}
+                alt={store.name}
+                referrerPolicy="no-referrer"
+                className="mx-auto h-36 w-36 rounded-full border border-[#C9A227]/40 bg-white object-contain p-4"
+              />
+            ) : (
+              <div className="mx-auto flex h-36 w-36 items-center justify-center rounded-full border border-[#C9A227]/50 text-6xl font-black text-[#C9A227]">
+                {store.name.trim().slice(0, 1)}
+              </div>
+            )}
+            <div className="text-center lg:text-start">
+              <div className="text-xs font-black tracking-wide text-[#E7C65A]">
+                {t(language, 'من نحن', 'About us')}
+              </div>
+              <h2 className="mt-2 text-3xl font-black">{store.name}</h2>
+              <p className="mt-4 max-w-3xl text-sm leading-8 text-stone-300">
+                {store.description?.trim() ||
+                  t(
+                    language,
+                    `${store.name} وجهتك لمائدة راقية تجمع النكهة الأصيلة والتحضير الطازج وخدمة تليق بضيوفنا في ${activeBranch?.name ?? org.name}.`,
+                    `${store.name} is your destination for a refined table of authentic flavor, fresh preparation, and service worthy of our guests.`
+                  )}
+              </p>
+            </div>
+          </div>
+        </section>
       </main>
+
+      {/* Classic footer */}
+      <footer id="store-contact" className="scroll-mt-32 border-t border-[#E8E0CF] bg-[#F3EBDD] dark:border-stone-800 dark:bg-[#171512]">
+        <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div className="flex items-center gap-3">
+              {store.logoDataUrl ? (
+                <img
+                  src={store.logoDataUrl}
+                  alt={store.name}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 rounded-full bg-white object-contain p-1"
+                />
+              ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#171512] text-lg font-black text-[#C9A227]">
+                  {store.name.trim().slice(0, 1)}
+                </span>
+              )}
+              <span className="text-lg font-black">{store.name}</span>
+            </div>
+            <p className="mt-4 text-sm leading-7 text-[#6B6252] dark:text-stone-400">
+              {store.description?.trim() ||
+                t(
+                  language,
+                  'وجبات رئيسية تُحضّر بعناية وتُقدّم بنكهة فاخرة.',
+                  'Signature dishes prepared with care and served with a luxurious taste.'
+                )}
+            </p>
+          </div>
+          <nav aria-label={t(language, 'روابط سريعة', 'Quick links')}>
+            <h3 className="font-black">{t(language, 'روابط سريعة', 'Quick links')}</h3>
+            <ul className="mt-4 space-y-2.5 text-sm text-[#6B6252] dark:text-stone-400">
+              {navItems.map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => scrollToSection(item.id)} className="transition hover:text-[#8A6508] dark:hover:text-[#C9A227]">
+                    {t(language, item.ar, item.en)}
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button type="button" onClick={() => setTrackingOpen(true)} className="transition hover:text-[#8A6508] dark:hover:text-[#C9A227]">
+                  {t(language, 'تتبع الطلب', 'Track order')}
+                </button>
+              </li>
+            </ul>
+          </nav>
+          <div>
+            <h3 className="font-black">{t(language, 'الشؤون القانونية', 'Legal')}</h3>
+            <ul className="mt-4 space-y-2.5 text-sm text-[#6B6252] dark:text-stone-400">
+              <li>{t(language, 'سياسة الخصوصية', 'Privacy policy')}</li>
+              <li>{t(language, 'شروط الخدمة', 'Terms of service')}</li>
+              <li>{t(language, 'الدفع عند الاستلام', 'Cash on delivery')}</li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-black">{t(language, 'اتصل بنا', 'Contact us')}</h3>
+            <ul className="mt-4 space-y-3 text-sm text-[#6B6252] dark:text-stone-400">
+              {activeBranch?.address && (
+                <li className="flex gap-2">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />
+                  <span>
+                    {activeBranch.name} · {activeBranch.address}
+                  </span>
+                </li>
+              )}
+              {activeBranch?.phone && (
+                <li>
+                  <a href={`tel:${activeBranch.phone}`} className="flex gap-2 transition hover:text-[#8A6508]" dir="ltr">
+                    <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />
+                    <span>{activeBranch.phone}</span>
+                  </a>
+                </li>
+              )}
+              {activeBranch?.workingHours && (
+                <li className="flex gap-2">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />
+                  <span>{activeBranch.workingHours}</span>
+                </li>
+              )}
+            </ul>
+          </div>
+        </div>
+        <div className="border-t border-[#E8E0CF] py-5 text-center text-xs text-[#6B6252] dark:border-stone-800 dark:text-stone-500">
+          © {new Date().getFullYear()} {store.name} · {t(language, 'مدعوم بمنصة مِتجار', 'Powered by METJAR')}
+        </div>
+      </footer>
 
       {/* Product Detail & Options Modal */}
       <Modal
@@ -912,7 +1370,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 type="button"
                 onClick={handleAddToCart}
                 className="px-6 py-2.5 rounded-lg text-white text-sm font-semibold"
-                style={{ backgroundColor: palette.primary }}
+                style={{ backgroundColor: '#171512' }}
               >
                 {t(language, 'إضافة إلى السلة', 'Add to Cart')}
               </button>
@@ -1104,7 +1562,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     type="submit"
                     form="checkout-form"
                     className="w-full py-3 rounded-xl text-white text-sm font-bold"
-                    style={{ backgroundColor: palette.primary }}
+                    style={{ backgroundColor: '#171512' }}
                   >
                     {t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
                   </button>
