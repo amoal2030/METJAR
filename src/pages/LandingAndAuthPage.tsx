@@ -30,12 +30,13 @@ import { AuthPortalRole, RoleInvitation } from '../types/metjar';
 import { t } from '../utils/i18n';
 import { storefrontPath } from '../utils/storefrontRouting';
 import {
+  PLAN_TERMS_AR,
+  PLAN_TERMS_EN,
   SUBSCRIPTION_PLANS,
-  planPriceSar,
+  organizationApplicationWhatsAppUrl,
   submitOrganizationApplication,
   validateOrganizationApplication,
   type ApplicationBusinessType,
-  type BillingCycle,
   type OrganizationApplicationInput,
   type SubscriptionPlanId,
 } from '../services/firestoreDataService';
@@ -91,19 +92,20 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   const [busy, setBusy] = useState(false);
 
   // Open-organization application
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [applicationOpen, setApplicationOpen] = useState(false);
   const [applicationSent, setApplicationSent] = useState(false);
+  const [applicationSaveFailed, setApplicationSaveFailed] = useState(false);
   const [applicationErrors, setApplicationErrors] = useState<Record<string, string>>({});
   const [application, setApplication] = useState<OrganizationApplicationInput>({
     fullName: '', email: '', phone: '', organizationName: '', storeName: '',
-    businessType: 'restaurant', city: '', planId: 'trial', billingCycle: 'monthly', notes: '',
+    businessType: 'restaurant', city: '', planId: 'starter', notes: '',
   });
 
   const openApplication = (planId: SubscriptionPlanId) => {
-    setApplication((a) => ({ ...a, planId, billingCycle }));
+    setApplication((a) => ({ ...a, planId }));
     setApplicationOpen(true);
     setApplicationSent(false);
+    setApplicationSaveFailed(false);
     requestAnimationFrame(() =>
       document.getElementById('open-organization')?.scrollIntoView({ behavior: 'smooth' })
     );
@@ -114,24 +116,27 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     const errors = validateOrganizationApplication(application);
     setApplicationErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    const whatsappUrl = organizationApplicationWhatsAppUrl(application);
     setBusy(true);
+    let saved = true;
     try {
       await submitOrganizationApplication(application);
-      setApplicationSent(true);
-      showToast(
-        t(language, 'تم استلام طلبك، سيتواصل فريق مِتجار معك لتفعيل مؤسستك.', 'Request received; the METJAR team will contact you to activate your organization.'),
-        'success'
-      );
-    } catch (err) {
-      showToast(
-        err instanceof Error && /permission/i.test(err.message)
-          ? t(language, 'تعذر حفظ الطلب حالياً، جرّب بعد قليل أو تواصل معنا مباشرة.', 'Could not save the request right now; please try again shortly.')
-          : err instanceof Error ? err.message : t(language, 'تعذر إرسال الطلب.', 'Could not submit the request.'),
-        'error'
-      );
+    } catch {
+      // Firestore rules for applications may not be published yet; never
+      // lose the customer — WhatsApp below still carries the full request.
+      saved = false;
     } finally {
       setBusy(false);
     }
+    setApplicationSaveFailed(!saved);
+    setApplicationSent(true);
+    showToast(
+      saved
+        ? t(language, 'تم استلام طلبك، نحوّلك الآن إلى واتساب لإكمال فتح حسابك في مِتجار.', 'Request received; redirecting you to WhatsApp to finish opening your METJAR account.')
+        : t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن لا يضيع طلبك: نحوّلك إلى واتساب لإرساله مباشرة.', 'We could not save the request on the platform right now, but it is not lost: redirecting you to WhatsApp to send it directly.'),
+      saved ? 'success' : 'error'
+    );
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   };
 
   const activeStores = db.stores.filter((store) => {
@@ -948,41 +953,43 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
       {/* Subscription Plans */}
       <section id="pricing" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
-              {t(language, 'باقات مِتجار', 'METJAR Plans')}
-            </h2>
-            <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-              {t(language, 'ابدأ مجاناً 15 يوماً، واختر باقتك. السنوي بشهرين مجاناً، والتفعيل يدوياً بعد التواصل معك.', 'Start free for 15 days and pick your plan. Yearly includes two free months; activation is manual after we contact you.')}
-            </p>
-          </div>
-          <div className="inline-flex rounded-full border border-[#E8E0CF] dark:border-stone-700 bg-white dark:bg-stone-900 p-1" role="group" aria-label={t(language, 'دورة الفوترة', 'Billing cycle')}>
-            {(['monthly', 'yearly'] as BillingCycle[]).map((cycle) => (
-              <button key={cycle} type="button" onClick={() => setBillingCycle(cycle)}
-                className={billingCycle === cycle
-                  ? 'px-4 py-1.5 rounded-full bg-[#171512] text-[#C9A227] text-sm font-bold'
-                  : 'px-4 py-1.5 rounded-full text-sm font-semibold text-stone-600 dark:text-stone-300'}>
-                {cycle === 'monthly' ? t(language, 'شهري', 'Monthly') : t(language, 'سنوي — شهران مجاناً', 'Yearly — 2 months free')}
-              </button>
-            ))}
-          </div>
+        <div className="mb-6">
+          <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
+            {t(language, 'باقات الاشتراك في مِتجار', 'METJAR Subscription Plans')}
+          </h2>
+          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+            {t(language, 'للمطاعم والمقاهي والسوبرماركت ومتاجر التجزئة. ابدأ بتجربة مجانية 15 يوماً، والأسعار شهرية قبل ضريبة القيمة المضافة إن انطبقت، ودون أجهزة كاشير POS في أي باقة.', 'For restaurants, cafes, supermarkets and retail stores. Start with a 15-day free trial; monthly prices before VAT if applicable, with no POS cashier devices in any plan.')}
+          </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {SUBSCRIPTION_PLANS.map((plan) => {
-            const price = planPriceSar(plan.id, billingCycle);
-            const featured = plan.id === 'professional';
+            const featured = plan.id === 'business';
             return (
               <div key={plan.id} className={featured
                 ? 'rounded-2xl bg-[#171512] text-white p-6 flex flex-col gap-4 border-2 border-[#C9A227] shadow-lg'
                 : 'rounded-2xl bg-white dark:bg-stone-900 p-6 flex flex-col gap-4 border border-[#E8E0CF] dark:border-stone-800'}>
-                <h3 className={featured ? 'text-lg font-bold text-[#C9A227]' : 'text-lg font-bold text-[#171512] dark:text-white'}>
-                  {language === 'ar' ? plan.nameAr : plan.nameEn}
-                </h3>
                 <div>
-                  <span className="text-3xl font-extrabold">{price === 0 ? t(language, 'مجاناً', 'Free') : price}</span>
-                  {price > 0 && <span className="text-sm opacity-70"> {t(language, 'ر.س', 'SAR')} / {billingCycle === 'monthly' ? t(language, 'شهر', 'month') : t(language, 'سنة', 'year')}</span>}
-                  {plan.id === 'trial' && <span className="text-sm opacity-70"> · {t(language, '15 يوماً', '15 days')}</span>}
+                  <p className={featured ? 'text-xs font-semibold text-[#C9A227]/80' : 'text-xs font-semibold text-stone-500 dark:text-stone-400'}>
+                    {language === 'ar' ? plan.taglineAr : plan.taglineEn}
+                  </p>
+                  <h3 className={featured ? 'text-lg font-bold text-[#C9A227]' : 'text-lg font-bold text-[#171512] dark:text-white'}>
+                    {language === 'ar' ? plan.nameAr : plan.nameEn}
+                  </h3>
+                </div>
+                <div>
+                  {plan.monthlyPriceSar === null ? (
+                    <span className="text-3xl font-extrabold">{t(language, 'سعر مخصص', 'Custom price')}</span>
+                  ) : (
+                    <>
+                      <span className="text-3xl font-extrabold">{plan.monthlyPriceSar}</span>
+                      <span className="text-sm opacity-70"> {t(language, 'ر.س / شهرياً', 'SAR / month')}</span>
+                    </>
+                  )}
+                  <p className="mt-1 text-xs opacity-70">
+                    {plan.extraBranchFeeSar === null
+                      ? t(language, 'الفرع الإضافي حسب الاتفاق', 'Extra branch by agreement')
+                      : t(language, `الفرع الإضافي ${plan.extraBranchFeeSar} ر.س شهرياً`, `Extra branch ${plan.extraBranchFeeSar} SAR/month`)}
+                  </p>
                 </div>
                 <ul className="space-y-2 text-sm flex-1">
                   {(language === 'ar' ? plan.featuresAr : plan.featuresEn).map((f) => (
@@ -999,6 +1006,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             );
           })}
         </div>
+        <div className="mt-6 rounded-2xl border border-[#E8E0CF] dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
+          <h3 className="font-bold text-[#171512] dark:text-white">{t(language, 'شروط الاشتراك', 'Subscription terms')}</h3>
+          <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm text-stone-600 dark:text-stone-400">
+            {(language === 'ar' ? PLAN_TERMS_AR : PLAN_TERMS_EN).map((term) => (
+              <li key={term} className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 mt-0.5 text-[#C9A227] shrink-0" />{term}
+              </li>
+            ))}
+          </ul>
+        </div>
       </section>
 
       {/* Open Organization Application */}
@@ -1007,13 +1024,21 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           <div className="rounded-2xl bg-[#171512] text-white p-6 sm:p-8 border border-[#C9A227]/50">
             <h2 className="text-xl font-bold text-[#C9A227]">{t(language, 'طلب فتح مؤسسة جديدة', 'Open a new organization')}</h2>
             <p className="mt-1 text-sm text-stone-300">
-              {t(language, 'عبّئ البيانات وسيتواصل فريق مِتجار معك لتفعيل مؤسستك. لا دفع الآن ولا إنشاء حساب في هذه الخطوة.', 'Fill in your details and the METJAR team will contact you to activate your organization. No payment or account creation now.')}
+              {t(language, 'عبّئ البيانات واختر باقتك، وبعد الإرسال نحوّلك إلى واتساب لإكمال فتح حسابك في مِتجار. لا دفع الآن.', 'Fill in your details and pick your plan; after submitting we redirect you to WhatsApp to finish opening your METJAR account. No payment now.')}
             </p>
             {applicationSent ? (
               <div className="mt-6 rounded-xl bg-white/10 border border-[#C9A227]/60 p-5 text-center">
                 <CheckCircle2 className="w-10 h-10 text-[#C9A227] mx-auto mb-2" />
-                <p className="font-bold">{t(language, 'تم استلام طلبك بنجاح', 'Your request was received')}</p>
-                <p className="text-sm text-stone-300 mt-1">{t(language, 'سيتواصل فريق مِتجار معك لتفعيل مؤسستك.', 'The METJAR team will contact you to activate your organization.')}</p>
+                <p className="font-bold">{applicationSaveFailed
+                  ? t(language, 'أكمل طلبك عبر واتساب', 'Finish your request on WhatsApp')
+                  : t(language, 'تم استلام طلبك بنجاح', 'Your request was received')}</p>
+                <p className="text-sm text-stone-300 mt-1">{applicationSaveFailed
+                  ? t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن بياناتك جاهزة في رسالة واتساب؛ أرسلها ليصل طلبك مباشرة ولا يضيع.', 'The request could not be saved on the platform right now, but your details are ready in a WhatsApp message; send it so your request reaches us directly.')
+                  : t(language, 'حوّلناك إلى واتساب لإكمال فتح حسابك في مِتجار؛ إن لم تُفتح المحادثة اضغط الزر التالي.', 'We redirected you to WhatsApp to finish opening your METJAR account; if the chat did not open, tap the button below.')}</p>
+                <a href={organizationApplicationWhatsAppUrl(application)} target="_blank" rel="noopener noreferrer"
+                  className="mt-4 inline-block px-6 py-3 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white font-bold text-sm">
+                  {t(language, 'إكمال الطلب عبر واتساب', 'Continue on WhatsApp')}
+                </a>
               </div>
             ) : (
               <form onSubmit={handleSubmitApplication} className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4" noValidate>
@@ -1051,18 +1076,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                     className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]">
                     {SUBSCRIPTION_PLANS.map((plan) => (
                       <option key={plan.id} value={plan.id}>
-                        {(language === 'ar' ? plan.nameAr : plan.nameEn)} — {plan.monthlyPriceSar === 0 ? t(language, 'مجاناً 15 يوماً', 'Free 15 days') : `${planPriceSar(plan.id, application.billingCycle)} ${t(language, 'ر.س', 'SAR')}`}
+                        {(language === 'ar' ? plan.nameAr : plan.nameEn)} — {plan.monthlyPriceSar === null ? t(language, 'سعر مخصص', 'Custom price') : `${plan.monthlyPriceSar} ${t(language, 'ر.س/شهر', 'SAR/month')}`}
                       </option>
                     ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-sm font-semibold">{t(language, 'دورة الفوترة', 'Billing cycle')}</span>
-                  <select value={application.billingCycle}
-                    onChange={(e) => setApplication((a) => ({ ...a, billingCycle: e.target.value as BillingCycle }))}
-                    className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]">
-                    <option value="monthly">{t(language, 'شهري', 'Monthly')}</option>
-                    <option value="yearly">{t(language, 'سنوي — شهران مجاناً', 'Yearly — 2 months free')}</option>
                   </select>
                 </label>
                 <label className="block sm:col-span-2">

@@ -1746,52 +1746,120 @@ export function summarizeOrganizationDetail(input: {
 
 
 // --- Organization applications & subscription plans ---
-// Prices decided by the platform owner (2026-12-20): basic 149,
-// professional 249, business 399 SAR/month; yearly = 10x monthly
-// (two months free); free trial 15 days. Activation is manual by the
-// platform admin — no account creation and no payment here.
-export type SubscriptionPlanId = 'trial' | 'basic' | 'professional' | 'business';
-export type BillingCycle = 'monthly' | 'yearly';
+// Approved plan (owner, 2026-12-20): monthly only, no yearly billing,
+// prices before VAT if applicable, 15-day free trial for every new
+// store, and no POS devices in any plan. Starter 99, Business 249,
+// Professional 499 SAR/month, Enterprise custom. Activation is manual
+// by the platform admin — no account creation and no payment here.
+export type SubscriptionPlanId = 'starter' | 'business' | 'professional' | 'enterprise';
 export type OrganizationApplicationStatus = 'pending' | 'reviewing' | 'approved' | 'rejected';
 export type ApplicationBusinessType = 'restaurant' | 'cafe' | 'store' | 'other';
 
 export interface SubscriptionPlan {
   id: SubscriptionPlanId;
-  monthlyPriceSar: number;
+  /** null = custom price (enterprise). */
+  monthlyPriceSar: number | null;
+  /** null = by agreement (enterprise). */
+  extraBranchFeeSar: number | null;
   nameAr: string;
   nameEn: string;
+  taglineAr: string;
+  taglineEn: string;
   featuresAr: string[];
   featuresEn: string[];
 }
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
-    id: 'trial', monthlyPriceSar: 0, nameAr: 'التجريبية', nameEn: 'Trial',
-    featuresAr: ['مجانية 15 يوماً', 'فرع واحد', 'حتى 50 منتجاً', 'طلبات بالدفع عند الاستلام'],
-    featuresEn: ['Free for 15 days', 'One branch', 'Up to 50 products', 'Cash-on-delivery orders'],
+    id: 'starter', monthlyPriceSar: 99, extraBranchFeeSar: 49,
+    nameAr: 'باقة البداية', nameEn: 'Starter Plan',
+    taglineAr: 'للمشاريع الناشئة', taglineEn: 'For new projects',
+    featuresAr: [
+      'متجر إلكتروني متكامل', 'فرع واحد', '500 منتج نشط', 'موظفان',
+      'إدارة المنتجات والتصنيفات', 'إدارة الطلبات والعملاء', 'إدارة المخزون',
+      'كوبونات وخصومات', 'إعداد التوصيل والاستلام', 'تقارير المبيعات الأساسية',
+      'قالب جاهز مع تخصيص أساسي',
+    ],
+    featuresEn: [
+      'Complete online store', 'One branch', '500 active products', 'Two employees',
+      'Product & category management', 'Order & customer management', 'Inventory management',
+      'Coupons & discounts', 'Delivery & pickup setup', 'Basic sales reports',
+      'Ready template with basic customization',
+    ],
   },
   {
-    id: 'basic', monthlyPriceSar: 149, nameAr: 'الأساسية', nameEn: 'Basic',
-    featuresAr: ['فرع واحد', 'حتى 200 منتج', 'العروض', 'استيراد المنيو من PDF'],
-    featuresEn: ['One branch', 'Up to 200 products', 'Offers', 'PDF menu import'],
+    id: 'business', monthlyPriceSar: 249, extraBranchFeeSar: 49,
+    nameAr: 'باقة الأعمال', nameEn: 'Business Plan',
+    taglineAr: 'للمتاجر المتنامية', taglineEn: 'For growing stores',
+    featuresAr: [
+      'جميع مزايا باقة البداية', '3 فروع', '3,000 منتج نشط', '10 موظفين',
+      'مخزون مستقل لكل فرع', 'نقل المخزون بين الفروع', 'المشتريات والموردون',
+      'شاشة تجهيز طلبات المطاعم', 'إدارة السائقين والتوصيل', 'الباركود والفواتير',
+      'تقارير تشغيلية ومالية متقدمة', 'تخصيص أوسع للمتجر',
+    ],
+    featuresEn: [
+      'All Starter features', '3 branches', '3,000 active products', '10 employees',
+      'Independent inventory per branch', 'Inventory transfer between branches',
+      'Purchasing & suppliers', 'Restaurant order preparation screen',
+      'Driver & delivery management', 'Barcode & invoices',
+      'Advanced operational & financial reports', 'Wider store customization',
+    ],
   },
   {
-    id: 'professional', monthlyPriceSar: 249, nameAr: 'الاحترافية', nameEn: 'Professional',
-    featuresAr: ['حتى 3 فروع', 'منتجات غير محدودة', 'موظفون وصلاحيات', 'تقارير'],
-    featuresEn: ['Up to 3 branches', 'Unlimited products', 'Employees & permissions', 'Reports'],
+    id: 'professional', monthlyPriceSar: 499, extraBranchFeeSar: 39,
+    nameAr: 'باقة الاحتراف', nameEn: 'Professional Plan',
+    taglineAr: 'للأنشطة الكبيرة', taglineEn: 'For large businesses',
+    featuresAr: [
+      'جميع مزايا باقة الأعمال', '5 فروع', '10,000 منتج نشط', '25 موظفاً',
+      'إدارة متقدمة للمخزون والمستودعات', 'برامج الولاء والنقاط',
+      'تقارير الأرباح والتكاليف', 'صلاحيات تفصيلية للموظفين',
+      'أدوات تسويقية متقدمة', 'تخصيص أوسع للتصميم', 'أولوية الدعم الفني',
+      'تجهيز أساسي للمتجر مشمول',
+    ],
+    featuresEn: [
+      'All Business features', '5 branches', '10,000 active products', '25 employees',
+      'Advanced inventory & warehouse management', 'Loyalty & points programs',
+      'Profit & cost reports', 'Detailed employee permissions',
+      'Advanced marketing tools', 'Wider design customization', 'Priority support',
+      'Basic store setup included',
+    ],
   },
   {
-    id: 'business', monthlyPriceSar: 399, nameAr: 'الأعمال', nameEn: 'Business',
-    featuresAr: ['فروع غير محدودة', 'كل المزايا', 'دعم أولوية'],
-    featuresEn: ['Unlimited branches', 'All features', 'Priority support'],
+    id: 'enterprise', monthlyPriceSar: null, extraBranchFeeSar: null,
+    nameAr: 'باقة المؤسسات', nameEn: 'Enterprise Plan',
+    taglineAr: 'للمؤسسات والسلاسل', taglineEn: 'For enterprises & chains',
+    featuresAr: [
+      'عدد فروع ومنتجات وموظفين حسب الاتفاق', 'إدارة مركزية متعددة الفروع',
+      'تقارير موحدة لجميع الفروع', 'تكاملات API وربط الأنظمة', 'صلاحيات متقدمة',
+      'تجهيز موسع للمنصة', 'مدير حساب ودعم مخصص',
+    ],
+    featuresEn: [
+      'Branches, products & employees by agreement', 'Central multi-branch management',
+      'Unified reports for all branches', 'API integrations & system linking',
+      'Advanced permissions', 'Extended platform setup', 'Account manager & dedicated support',
+    ],
   },
 ];
 
-export function planPriceSar(planId: SubscriptionPlanId, cycle: BillingCycle): number {
-  const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId);
-  if (!plan) return 0;
-  return cycle === 'yearly' ? plan.monthlyPriceSar * 10 : plan.monthlyPriceSar;
-}
+export const PLAN_TERMS_AR: string[] = [
+  'تجربة مجانية 15 يوماً لكل متجر جديد.',
+  'لا توجد أجهزة كاشير POS في أي باقة.',
+  'الأسعار شهرية وقبل ضريبة القيمة المضافة إن انطبقت.',
+  'كل متجر يبدأ فارغاً، وصاحب النشاط يضيف منتجاته.',
+  'بيانات كل مؤسسة مستقلة عن غيرها.',
+  'خدمات تجهيز المتجر والتصميم وإدخال المنتجات برسوم مستقلة وفق نطاق الخدمة.',
+];
+export const PLAN_TERMS_EN: string[] = [
+  '15-day free trial for every new store.',
+  'No POS cashier devices in any plan.',
+  'Monthly prices, before VAT if applicable.',
+  'Every store starts empty; the owner adds their products.',
+  'Each organization\'s data is fully independent.',
+  'Store setup, design and product-entry services are billed separately by scope.',
+];
+
+/** WhatsApp number that receives open-organization requests. */
+export const METJAR_WHATSAPP_NUMBER = '966541821068';
 
 export interface OrganizationApplicationInput {
   fullName: string;
@@ -1802,7 +1870,6 @@ export interface OrganizationApplicationInput {
   businessType: ApplicationBusinessType;
   city: string;
   planId: SubscriptionPlanId;
-  billingCycle: BillingCycle;
   notes: string;
 }
 
@@ -1836,10 +1903,33 @@ export function validateOrganizationApplication(
     errors.city = 'أدخل المدينة.';
   if (!SUBSCRIPTION_PLANS.some((p) => p.id === input.planId))
     errors.planId = 'اختر باقة.';
-  if (!['monthly', 'yearly'].includes(input.billingCycle))
-    errors.billingCycle = 'اختر دورة الفوترة.';
   if (input.notes.trim().length > 1000) errors.notes = 'الملاحظات طويلة جداً (1000 حرف كحد أقصى).';
   return errors;
+}
+
+const BUSINESS_TYPE_AR: Record<ApplicationBusinessType, string> = {
+  restaurant: 'مطعم', cafe: 'مقهى', store: 'متجر', other: 'أخرى',
+};
+
+/** Prefilled WhatsApp message + link carrying the application details. */
+export function organizationApplicationWhatsAppUrl(input: OrganizationApplicationInput): string {
+  const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId);
+  const planLabel = plan
+    ? `${plan.nameAr}${plan.monthlyPriceSar === null ? ' (سعر مخصص)' : ` (${plan.monthlyPriceSar} ر.س/شهر)`}`
+    : input.planId;
+  const lines = [
+    'السلام عليكم، أرغب في فتح حساب مؤسسة في منصة مِتجار.',
+    `الاسم: ${input.fullName.trim()}`,
+    `البريد الإلكتروني: ${input.email.trim().toLowerCase()}`,
+    `الجوال: ${input.phone.replace(/[\s-]/g, '')}`,
+    `اسم المؤسسة: ${input.organizationName.trim()}`,
+    `اسم المتجر: ${input.storeName.trim()}`,
+    `نوع النشاط: ${BUSINESS_TYPE_AR[input.businessType] ?? input.businessType}`,
+    `المدينة: ${input.city.trim()}`,
+    `الباقة المختارة: ${planLabel}`,
+  ];
+  if (input.notes.trim()) lines.push(`ملاحظات: ${input.notes.trim()}`);
+  return `https://wa.me/${METJAR_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
 /** Exact document shape allowed by firestore.rules hasOnly. */
@@ -1857,7 +1947,6 @@ export function organizationApplicationToFirestore(
     businessType: input.businessType,
     city: input.city.trim(),
     planId: input.planId,
-    billingCycle: input.billingCycle,
     notes: input.notes.trim(),
     status: 'pending',
     createdAt: serverTimestamp(),
@@ -1882,8 +1971,7 @@ export function organizationApplicationFromFirestore(
     city: asString(data.city),
     planId: (SUBSCRIPTION_PLANS.some((p) => p.id === data.planId)
       ? data.planId
-      : 'trial') as SubscriptionPlanId,
-    billingCycle: data.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+      : 'starter') as SubscriptionPlanId,
     notes: asString(data.notes),
     status: (['pending', 'reviewing', 'approved', 'rejected'].includes(data.status)
       ? data.status

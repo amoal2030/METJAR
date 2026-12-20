@@ -700,7 +700,9 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         </td>
                         <td className="py-3 px-3 text-xs">
                           {plan ? (language === 'ar' ? plan.nameAr : plan.nameEn) : app.planId}
-                          {' · '}{app.billingCycle === 'yearly' ? t(language, 'سنوي', 'Yearly') : t(language, 'شهري', 'Monthly')}
+                          {' · '}{plan && plan.monthlyPriceSar !== null
+                            ? `${plan.monthlyPriceSar} ${t(language, 'ر.س/شهر', 'SAR/month')}`
+                            : t(language, 'سعر مخصص', 'Custom price')}
                         </td>
                         <td className="py-3 px-3 text-xs text-stone-500">{app.createdAt ? formatDateTime(app.createdAt, language) : '—'}</td>
                         <td className="py-3 px-3">

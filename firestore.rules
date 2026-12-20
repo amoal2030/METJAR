@@ -695,8 +695,8 @@ service cloud.firestore {
     // must NEVER be published to the locks database ai-studio-aleqfal.
     // Public create with exact shape only; platform admin reads/reviews.
     function isValidOrganizationApplicationCreate(data, appId) {
-      return data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'billingCycle', 'notes', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'billingCycle', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'organizationName', 'storeName', 'businessType', 'city', 'planId', 'notes', 'status', 'createdAt', 'updatedAt']) &&
         data.id == appId &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 200 &&
@@ -706,8 +706,7 @@ service cloud.firestore {
         data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 160 &&
         data.businessType in ['restaurant', 'cafe', 'store', 'other'] &&
         data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
-        data.planId in ['trial', 'basic', 'professional', 'business'] &&
-        data.billingCycle in ['monthly', 'yearly'] &&
+        data.planId in ['starter', 'business', 'professional', 'enterprise'] &&
         data.notes is string && data.notes.size() <= 1000 &&
         data.status == 'pending' &&
         data.createdAt == request.time &&
