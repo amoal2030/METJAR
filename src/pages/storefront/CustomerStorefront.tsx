@@ -156,6 +156,31 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     }
   }, [session?.name, customerName]);
 
+  // Hooks must run unconditionally on every render, including the
+  // loading/unavailable early returns below: a cold guest first
+  // renders the loading card, then the loaded store, and any hook
+  // placed after those returns changes the hook count between
+  // renders (React error #310). Keep these memos above the returns
+  // and guard the not-yet-resolved org.
+  const myOrders = useMemo(() => {
+    if (!session || !org) return [];
+    return db.orders.filter((o) => o.orgId === org.id && o.customerUid === session.userId);
+  }, [db.orders, org, session]);
+
+  const trackedOrder = useMemo(() => {
+    const q = trackingQuery.trim().toLowerCase();
+    if (!q) return lastPlacedOrder;
+    if (!org) return null;
+    return (
+      db.orders.find(
+        (o) =>
+          o.orgId === org.id &&
+          o.customerUid === session?.userId &&
+          (o.orderNumber.toLowerCase() === q || o.customerPhone.toLowerCase() === q)
+      ) ?? null
+    );
+  }, [db.orders, org, trackingQuery, lastPlacedOrder, session?.userId]);
+
   const handleCustomerGoogleLogin = async () => {
     setAuthBusy(true);
     try {
@@ -485,24 +510,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       showToast(err instanceof Error ? err.message : 'Error', 'error');
     }
   };
-
-  const myOrders = useMemo(() => {
-    if (!session) return [];
-    return db.orders.filter((o) => o.orgId === org.id && o.customerUid === session.userId);
-  }, [db.orders, org.id, session]);
-
-  const trackedOrder = useMemo(() => {
-    const q = trackingQuery.trim().toLowerCase();
-    if (!q) return lastPlacedOrder;
-    return (
-      db.orders.find(
-        (o) =>
-          o.orgId === org.id &&
-          o.customerUid === session?.userId &&
-          (o.orderNumber.toLowerCase() === q || o.customerPhone.toLowerCase() === q)
-      ) ?? null
-    );
-  }, [db.orders, org.id, trackingQuery, lastPlacedOrder, session?.userId]);
 
   const cartCount = cart.reduce((s, c) => s + c.quantity, 0);
   const heroBanner = activeBanners.find((b) => b.imageDataUrl);
