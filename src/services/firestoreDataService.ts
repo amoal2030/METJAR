@@ -833,6 +833,8 @@ export interface MenuImportSaveResult {
   failedCategoryIds: string[];
   savedProductIds: string[];
   failedProductIds: string[];
+  savedOptionGroupIds: string[];
+  failedOptionGroupIds: string[];
 }
 
 /**
@@ -844,7 +846,8 @@ export interface MenuImportSaveResult {
  */
 export async function saveMenuImportDocs(
   categories: Category[],
-  products: Product[]
+  products: Product[],
+  optionGroups: ProductOptionGroup[] = []
 ): Promise<MenuImportSaveResult> {
   const db = requireDb();
   const result: MenuImportSaveResult = {
@@ -852,6 +855,8 @@ export async function saveMenuImportDocs(
     failedCategoryIds: [],
     savedProductIds: [],
     failedProductIds: [],
+    savedOptionGroupIds: [],
+    failedOptionGroupIds: [],
   };
   const writeChunked = async (
     entries: Array<{ id: string; path: string[]; data: Record<string, unknown> }>,
@@ -881,10 +886,22 @@ export async function saveMenuImportDocs(
     result.savedCategoryIds,
     result.failedCategoryIds
   );
+  await writeChunked(
+    optionGroups.map((g) => ({
+      id: g.id,
+      path: ['organizations', g.orgId, 'optionGroups', g.id],
+      data: optionGroupToFirestore(g),
+    })),
+    result.savedOptionGroupIds,
+    result.failedOptionGroupIds
+  );
   const failedCategories = new Set(result.failedCategoryIds);
-  const writable = products.filter((p) => !failedCategories.has(p.categoryId));
+  const failedGroups = new Set(result.failedOptionGroupIds);
+  const writable = products.filter(
+    (p) => !failedCategories.has(p.categoryId) && !p.optionGroupIds.some((id) => failedGroups.has(id))
+  );
   result.failedProductIds.push(
-    ...products.filter((p) => failedCategories.has(p.categoryId)).map((p) => p.id)
+    ...products.filter((p) => !writable.includes(p)).map((p) => p.id)
   );
   await writeChunked(
     writable.map((p) => ({

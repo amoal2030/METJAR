@@ -79,6 +79,8 @@ export const MenuPdfImport: React.FC<{ org: Organization }> = ({ org }) => {
     (r) => r.selected && (!duplicates.has(r.key) || forced.has(r.key))
   );
   const missingPrice = effectiveSelected.filter((r) => parsePrice(r.priceText) === null);
+  const uncategorizedCount = rows.filter((r) => r.categoryName === 'بدون تصنيف' || r.categoryName === 'Uncategorized').length;
+  const suspectCount = rows.filter((r) => r.suspect).length;
   const newCategoryCount = groups.filter(
     (g) =>
       g.rows.some((r) => effectiveSelected.includes(r)) &&
@@ -120,7 +122,7 @@ export const MenuPdfImport: React.FC<{ org: Organization }> = ({ org }) => {
       setRows(
         parsed.items.map((item) => ({
           ...item,
-          selected: !dupes.has(item.key),
+          selected: !dupes.has(item.key) && !item.suspect,
           priceText: item.price === null ? '' : String(item.price),
         }))
       );
@@ -180,6 +182,7 @@ export const MenuPdfImport: React.FC<{ org: Organization }> = ({ org }) => {
           name: r.name,
           description: r.description,
           price: parsePrice(r.priceText) ?? 0,
+          sizePrices: r.sizePrices,
         })),
       });
       const nextReport: ImportReport = {
@@ -261,8 +264,8 @@ export const MenuPdfImport: React.FC<{ org: Organization }> = ({ org }) => {
           {fileName} ·{' '}
           {t(
             language,
-            `استُخرج ${rows.length} منتج في ${groups.length} تصنيف؛ المكرر الموجود أصلاً (${duplicates.size}) متخطى افتراضياً.`,
-            `Extracted ${rows.length} items in ${groups.length} categories; existing duplicates (${duplicates.size}) are skipped by default.`
+            `استُخرج ${rows.length} منتج في ${groups.length} تصنيف؛ المكرر الموجود أصلاً (${duplicates.size}) متخطى افتراضياً.${uncategorizedCount ? ` تنبيه: ${uncategorizedCount} منتج بدون تصنيف — انقله لتصنيف قبل الاستيراد.` : ''}${suspectCount ? ` و${suspectCount} منتج مشبوه (سعر صفر أو اسم ناقص) مستبعد افتراضياً.` : ''}`,
+            `Extracted ${rows.length} items in ${groups.length} categories; existing duplicates (${duplicates.size}) are skipped by default.${uncategorizedCount ? ` Warning: ${uncategorizedCount} uncategorized item(s).` : ''}${suspectCount ? ` ${suspectCount} suspect item(s) excluded by default.` : ''}`
           )}
         </p>
       )}
@@ -333,6 +336,16 @@ export const MenuPdfImport: React.FC<{ org: Organization }> = ({ org }) => {
                           aria-label={t(language, 'اسم المنتج', 'Product name')}
                           className={inputClass}
                         />
+                        {row.suspect && (
+                          <span className="block text-[11px] font-semibold text-rose-600">
+                            {t(language, 'مشبوه: سعر صفر أو اسم ناقص — مستبعد افتراضياً', 'Suspect: zero price or degenerate name — excluded by default')}
+                          </span>
+                        )}
+                        {row.sizePrices && row.sizePrices.length > 1 && (
+                          <span className="block text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
+                            {t(language, `أحجام: ${row.sizePrices.join(' / ')} — ستُحفظ خيارات حجم`, `Sizes: ${row.sizePrices.join(' / ')} — saved as size options`)}
+                          </span>
+                        )}
                         {isDuplicate && (
                           <span className="text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
                             {t(

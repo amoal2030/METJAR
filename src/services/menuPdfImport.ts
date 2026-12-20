@@ -20,6 +20,11 @@ export interface ParsedMenuItem {
   description: string;
   /** Null when the menu line carried no price: the manager must fill it. */
   price: number | null;
+  /** All size prices when the line listed several (e.g. 15 / 20 / 30),
+   *  ascending; price is the smallest (the base price). */
+  sizePrices?: number[];
+  /** Zero price or a degenerate name: flagged and excluded by default. */
+  suspect?: boolean;
 }
 
 export interface ParsedMenu {
@@ -55,6 +60,62 @@ export function normalizeMenuDigits(input: string): string {
     .replace(/٬/g, ',');
 }
 
+const MENU_WORD_LEXICON = [
+  'الفرسان','بروستد','مشوار','باستا','بيتزا','نقانق','سبيشل','مشوي','مشكل','منيو','برجر','شاورما','دجاج','لحوم','سمك','روبيان','سلطة','شوربة','عصير','قهوة','حلويات','مقبلات','مشروبات','مشويات','سندويش','وجبات','فطور','إفطار','ماء','خبز','جبن','بطاطس','أرز','رز',
+].sort((a,b)=>b.length-a.length);
+
+function segmentMergedArabic(word: string): string {
+  // Split a merged run back into known menu words when it fully covers.
+  const parts: string[] = []; let rest = word;
+  while (rest.length > 0) {
+    const hit = MENU_WORD_LEXICON.find((w) => rest.startsWith(w) && rest.length > w.length);
+    if (!hit) return word;
+    parts.push(hit); rest = rest.slice(hit.length);
+    if (MENU_WORD_LEXICON.includes(rest)) { parts.push(rest); return parts.join(' '); }
+  }
+  return parts.length > 1 ? parts.join(' ') : word;
+}
+
+const SHORT_ARABIC_WORDS = new Set(['في','من','مع','أو','او','لا','ما','هو','هي','إلى','الى','على','عن','بعد','قبل','بدون','حار','بارد','كبير','صغير','وسط']);
+
+/**
+ * Normalizes extracted menu text: NFKC folds Arabic Presentation Forms
+ * (ﺑ ﺎ ﺳ ﺗ ﺎ) to ordinary letters, tatweel/diacritics are dropped, and
+ * letter-spaced Arabic words (ب ا س ت ا) are merged back into words
+ * without breaking genuine short words.
+ */
+export function normalizeMenuText(input: string): string {
+  const folded = normalizeMenuDigits(input.normalize('NFKC'))
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/ی/g, 'ي').replace(/ک/g, 'ك').replace(/ۀ/g, 'ة')
+    .replace(/\s+/g, ' ').trim();
+  const tokens = folded.split(' ');
+  const out: string[] = [];
+  let i = 0;
+  const isSingleArabic = (t: string) => /^[\u0600-\u06FF]$/.test(t);
+  while (i < tokens.length) {
+    if (isSingleArabic(tokens[i])) {
+      let j = i;
+      while (j < tokens.length && isSingleArabic(tokens[j])) j++;
+      const run = tokens.slice(i, j);
+      // A 2-letter non-word right after the run is its continuation
+      // (م ش + وي = مشوي, ب + رو + س ت د = بروستد).
+      const next = tokens[j];
+      const continuation = next && /^[\u0600-\u06FF]{2,3}$/.test(next) && !SHORT_ARABIC_WORDS.has(next) && (run.length + next.length) <= 8;
+      if (run.length >= 3 || continuation) {
+        let merged = run.join('');
+        if (continuation) { merged += next; j++; }
+        // Continue absorbing single letters after a continuation.
+        while (j < tokens.length && isSingleArabic(tokens[j])) { merged += tokens[j]; j++; }
+        out.push(segmentMergedArabic(merged));
+        i = j; continue;
+      }
+    }
+    out.push(tokens[i]); i++;
+  }
+  return out.join(' ').replace(/\s+/g, ' ').trim();
+}
+
 /** Comparison key for duplicate detection (name + category). */
 export function menuNameKey(value: string): string {
   return normalizeMenuDigits(value)
@@ -85,6 +146,8 @@ interface PriceMatch {
   start: number;
   end: number;
   hasCurrency: boolean;
+  sizePrices?: number[];
+  calories?: number;
 }
 
 function toPrice(raw: string): number {
@@ -105,15 +168,42 @@ function plausiblePrice(price: number, hasCurrency: boolean): boolean {
  * the very start or end of the line counts (menu layout), never a number
  * buried in the middle (weights, counts, phone fragments).
  */
+const SIZE_LIST_RE = new RegExp(
+  String.raw`(${NUMBER}(?:\\s*\\/\\s*${NUMBER}){1,3})(?:\\s*(${CURRENCY}))?`,
+  'g'
+);
+
 function findPrice(line: string): PriceMatch | null {
-  CURRENCY_PRICE_RE.lastIndex = 0;
+  // 1) Size price list "30 / 20 / 15" (often followed by a calorie count
+  //    like 256/664 which must never become the price).
+  SIZE_LIST_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
+  while ((m = SIZE_LIST_RE.exec(line)) !== null) {
+    const prices = m[1].split('/').map((x) => toPrice(x.trim())).filter((x) => x > 0 && x <= 1000);
+    if (prices.length >= 2) {
+      const sorted = [...prices].sort((a, b) => a - b);
+      let end = m.index + m[0].length;
+      let calories: number | undefined;
+      const tail = line.slice(end).match(/^\s+(\d{2,5})\s*$/);
+      if (tail && Number(tail[1]) > sorted[sorted.length - 1]) {
+        calories = Number(tail[1]);
+        end = line.length;
+      }
+      return { price: sorted[0], start: m.index, end, hasCurrency: !!m[2], sizePrices: sorted, calories };
+    }
+  }
+  // 2) Currency-tagged price.
+  CURRENCY_PRICE_RE.lastIndex = 0;
   while ((m = CURRENCY_PRICE_RE.exec(line)) !== null) {
     const price = toPrice(m[2] ?? m[3]);
     if (plausiblePrice(price, true)) {
       return { price, start: m.index, end: m.index + m[0].length, hasCurrency: true };
     }
   }
+  // 3) Bare numbers at a line edge. Several in a row are size prices;
+  //    a large trailing number after a plausible price is calories
+  //    ("مشوي مشكل 34 433"); a lone large bare number is calories/weight,
+  //    never a price.
   BARE_PRICE_RE.lastIndex = 0;
   const bare: PriceMatch[] = [];
   while ((m = BARE_PRICE_RE.exec(line)) !== null) {
@@ -124,18 +214,46 @@ function findPrice(line: string): PriceMatch | null {
   }
   const edge = bare.filter(
     (b) =>
-      plausiblePrice(b.price, false) &&
-      (line.slice(0, b.start).replace(/[\s.\-–—_:|•·*]+/g, '') === '' ||
-        line.slice(b.end).replace(/[\s.\-–—_:|•·*()]+/g, '') === '')
+      line.slice(0, b.start).replace(/[\s.\-–—_:|•·*]+/g, '') === '' ||
+      line.slice(b.end).replace(/[\s.\-–—_:|•·*()]+/g, '') === ''
   );
-  // Prefer a trailing price (LTR menus), else a leading one (RTL extraction).
-  return edge[edge.length - 1] ?? null;
+  if (edge.length === 0) return null;
+  // Consecutive edge numbers at the end of the line.
+  const tailSeq: PriceMatch[] = [];
+  for (let k = bare.length - 1; k >= 0; k--) {
+    const b = bare[k];
+    const after = line.slice(b.end, tailSeq[0]?.start ?? line.length);
+    if (!/^[\s\/]*$/.test(after)) break;
+    tailSeq.unshift(b);
+  }
+  if (tailSeq.length >= 2) {
+    const nums = tailSeq.map((b) => b.price);
+    const last = nums[nums.length - 1];
+    const rest = nums.slice(0, -1);
+    if (last > 250 && rest.every((x) => x > 0 && x <= 250)) {
+      const sorted = [...rest].sort((a, b) => a - b);
+      return {
+        price: sorted[0], start: tailSeq[0].start, end: line.length, hasCurrency: false,
+        sizePrices: rest.length > 1 ? sorted : undefined, calories: last,
+      };
+    }
+    if (nums.every((x) => x > 0 && x <= 250)) {
+      const sorted = [...nums].sort((a, b) => a - b);
+      return { price: sorted[0], start: tailSeq[0].start, end: line.length, hasCurrency: false, sizePrices: sorted };
+    }
+  }
+  const single = edge[edge.length - 1];
+  if (!plausiblePrice(single.price, false) || single.price > 250) return null;
+  return single;
 }
 
 // ---------------------------------------------------------------- noise
 
 const NOISE_PATTERNS: RegExp[] = [
   /^(?:صفحة|page)\s*\d+$/i,
+  /\bpage\s*\d+\s*(?:of|\/)\s*\d*/i,
+  /صفحة\s*\d+\s*(?:من|\/)\s*\d*/,
+  /^(?:منيو|قائمة)\s+.+/i,
   /^[-–—\s]*\d{1,3}[-–—\s]*$/, // bare page number
   /(?:www\.|https?:\/\/|@[\w.-]+\.(?:com|net|sa|co))/i,
   /(?:هاتف|جوال|واتساب|للطلب|للحجز|hotline|tel\.?|phone|whatsapp|call us)/i,
@@ -160,7 +278,7 @@ const HEADING_KEYWORDS = [
   'برجر', 'بيتزا', 'باستا', 'مكرونة', 'أرز', 'رز', 'دجاج', 'لحوم', 'مأكولات بحرية', 'بحري',
   'إضافات', 'أطباق جانبية', 'وجبات', 'من الفرن', 'مخبوزات', 'معجنات', 'فطائر',
   'آيس كريم', 'ايس كريم', 'سموذي', 'ميلك شيك', 'كوكتيل', 'موهيتو', 'باردة', 'ساخنة',
-  'الأكثر مبيعاً', 'الأكثر طلباً', 'عروض', 'جديد', 'صوصات', 'خيارات',
+  'الأكثر مبيعاً', 'الأكثر طلباً', 'عروض', 'جديد', 'صوصات', 'خيارات', 'بروستد', 'وجبات عائلية', 'وجبات فردية', 'أطباق الفرن', 'من الشواية', 'راب', 'تاكو', 'نودلز', 'سوشي', 'ستيك', 'أطباق الأطفال', 'وجبات الأطفال', 'إضافات جانبية', 'مشروبات غازية', 'مياه', 'عصائر طبيعية',
   // English
   'appetizers', 'starters', 'salads', 'soups', 'mains', 'main courses', 'main dishes', 'grills',
   'drinks', 'beverages', 'juices', 'coffee', 'tea', 'desserts', 'breakfast', 'sandwiches',
@@ -207,7 +325,7 @@ function looksLikeHeading(
   const letters = clean.replace(/[^A-Za-z]/g, '');
   if (letters.length >= 3 && letters === letters.toUpperCase() && wordCount(clean) <= 4) return true;
   // Visibly larger type than the menu body
-  if (fontSize && medianFont && fontSize >= medianFont * 1.3) return true;
+  if (fontSize && medianFont && fontSize > medianFont * 1.12) return true;
   return false;
 }
 
@@ -227,19 +345,32 @@ function cleanName(raw: string): string {
  * same output. Lines may be plain strings (tests, simple sources) or carry
  * a font size (PDF extraction) which helps heading detection.
  */
+function isSuspectItem(name: string, price: number | null): boolean {
+  const letters = name.replace(/[^\p{L}]/gu, '');
+  return price === 0 || letters.length < 2;
+}
+
 export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu {
   const rawLines: MenuTextLine[] = input.map((l) =>
     typeof l === 'string' ? { text: l } : l
   );
-  const lines = rawLines
-    .map((l) => ({ text: normalizeMenuDigits(l.text).replace(/\s+/g, ' ').trim(), fontSize: l.fontSize }))
+  const normalized = rawLines
+    .map((l) => ({ text: normalizeMenuText(l.text), fontSize: l.fontSize }))
     .filter((l) => l.text.length > 0 && !isNoise(l.text));
+  // Repeated page headers/footers (store name / menu title on every page):
+  // a short line repeated 3+ times with no price is furniture, not food.
+  const freq = new Map<string, number>();
+  for (const l of normalized) freq.set(menuNameKey(l.text), (freq.get(menuNameKey(l.text)) ?? 0) + 1);
+  const lines = normalized.filter((l) => {
+    const repeated = (freq.get(menuNameKey(l.text)) ?? 0) >= 3;
+    return !(repeated && wordCount(l.text) <= 8 && !findPrice(l.text));
+  });
 
   const sizes = lines.map((l) => l.fontSize).filter((s): s is number => !!s && s > 0).sort((a, b) => a - b);
   const medianFont = sizes.length >= 4 ? sizes[Math.floor(sizes.length / 2)] : null;
 
   const hasArabic = lines.some((l) => /[\u0600-\u06FF]/.test(l.text));
-  const defaultCategory = hasArabic ? 'عام' : 'General';
+  const defaultCategory = hasArabic ? 'بدون تصنيف' : 'Uncategorized';
 
   const items: ParsedMenuItem[] = [];
   const categoryOrder: string[] = [];
@@ -278,7 +409,7 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
       const bullet = /^[•·*\-–—]\s+/.test(line);
       if (!lastItem || bullet) {
         // Item without a price (start of a section, or bulleted list).
-        const name = cleanName(line);
+        const name = cleanName(line.replace(/\s+\d{2,5}\s*$/, ''));
         if (name.length < 2 || wordCount(name) > 10) continue;
         if (!currentCategory) {
           currentCategory = defaultCategory;
@@ -290,6 +421,7 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
           name,
           description: '',
           price: null,
+          suspect: isSuspectItem(name, null),
         };
         items.push(lastItem);
       } else {
@@ -318,12 +450,19 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
       currentCategory = defaultCategory;
       ensureCategory(currentCategory);
     }
+    const notes: string[] = [];
+    if (priceMatch.sizePrices && priceMatch.sizePrices.length > 1) {
+      notes.push(`أسعار الأحجام: ${priceMatch.sizePrices.join(' / ')}`);
+    }
+    if (priceMatch.calories) notes.push(`السعرات: ${priceMatch.calories}`);
     lastItem = {
       key: `item-${items.length}`,
       categoryName: currentCategory,
-      name,
-      description,
+      name: cleanName(name.replace(/\s+\d{1,3}\s*$/, (mm) => (priceMatch.sizePrices ? '' : mm))),
+      description: [description, ...notes].filter(Boolean).join(' — '),
       price: Math.round(priceMatch.price * 100) / 100,
+      sizePrices: priceMatch.sizePrices,
+      suspect: isSuspectItem(name, priceMatch.price),
     };
     items.push(lastItem);
   }

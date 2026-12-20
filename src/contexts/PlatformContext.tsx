@@ -186,7 +186,7 @@ interface PlatformContextValue {
     orgId: string,
     input: {
       categoryNames: string[];
-      items: Array<{ categoryName: string; name: string; description: string; price: number }>;
+      items: Array<{ categoryName: string; name: string; description: string; price: number; sizePrices?: number[] }>;
     }
   ) => Promise<{ addedCategories: number; addedProducts: number; failedCategories: number; failedProducts: number }>;
 
@@ -1230,7 +1230,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     orgId: string,
     input: {
       categoryNames: string[];
-      items: Array<{ categoryName: string; name: string; description: string; price: number }>;
+      items: Array<{ categoryName: string; name: string; description: string; price: number; sizePrices?: number[] }>;
     }
   ): Promise<{ addedCategories: number; addedProducts: number; failedCategories: number; failedProducts: number }> => {
     requireRole(['organization_manager', 'employee'], orgId);
@@ -1264,23 +1264,50 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         categoryIdByName.set(name, created.id);
       }
     }
+    // Size prices become a required "size" option group; the base price
+    // is the smallest size. Import never creates an offer/discount: any
+    // offer price shown later comes from an offer the manager created.
+    const sizeLabels = ['صغير', 'وسط', 'كبير', 'عائلي'];
+    const newOptionGroups: ProductOptionGroup[] = [];
     const newProducts: Product[] = input.items
       .filter((item) => item.name.trim() && categoryIdByName.has(item.categoryName.trim()))
-      .map((item) => ({
-        id: generateId('prd'),
-        orgId,
-        name: item.name.trim(),
-        description: item.description.trim(),
-        imageDataUrl: null,
-        basePrice: Number(Math.max(0, item.price).toFixed(2)),
-        categoryId: categoryIdByName.get(item.categoryName.trim()) as string,
-        isAvailable: true,
-        isVisibleInStore: true,
-        optionGroupIds: [],
-        addonGroupIds: [],
-        createdAt: now,
-      }));
-    const result = await saveMenuImportDocs(newCategories, newProducts);
+      .map((item) => {
+        const sizes = [...new Set((item.sizePrices ?? []).filter((x) => x > 0))].sort((a, b) => a - b);
+        const basePrice = Number(Math.max(0, sizes[0] ?? item.price).toFixed(2));
+        const optionGroupIds: string[] = [];
+        if (sizes.length > 1) {
+          const group: ProductOptionGroup = {
+            id: generateId('opt'),
+            orgId,
+            name: 'الحجم',
+            required: true,
+            minSelect: 1,
+            maxSelect: 1,
+            choices: sizes.map((price, idx) => ({
+              id: generateId('choice'),
+              label: sizeLabels[idx] ?? `حجم ${idx + 1}`,
+              priceDelta: Number((price - basePrice).toFixed(2)),
+            })),
+          };
+          newOptionGroups.push(group);
+          optionGroupIds.push(group.id);
+        }
+        return {
+          id: generateId('prd'),
+          orgId,
+          name: item.name.trim(),
+          description: item.description.trim(),
+          imageDataUrl: null,
+          basePrice,
+          categoryId: categoryIdByName.get(item.categoryName.trim()) as string,
+          isAvailable: true,
+          isVisibleInStore: true,
+          optionGroupIds,
+          addonGroupIds: [],
+          createdAt: now,
+        };
+      });
+    const result = await saveMenuImportDocs(newCategories, newProducts, newOptionGroups);
     const savedCategories = newCategories.filter((c) => result.savedCategoryIds.includes(c.id));
     const savedProducts = newProducts.filter((p) => result.savedProductIds.includes(p.id));
     if (savedCategories.length > 0 || savedProducts.length > 0) {
@@ -1288,6 +1315,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...prev,
         categories: [...savedCategories, ...prev.categories],
         products: [...savedProducts, ...prev.products],
+        optionGroups: [
+          ...newOptionGroups.filter((g) => result.savedOptionGroupIds.includes(g.id)),
+          ...prev.optionGroups,
+        ],
         auditLogs: [
           appendAudit(prev, orgId, 'org.menu_pdf_imported', `${savedProducts.length} products`),
           ...prev.auditLogs,
