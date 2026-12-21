@@ -160,3 +160,32 @@ export function shouldResetCustomerState(
 ): boolean {
   return Boolean(previousUserId) && previousUserId !== (nextUserId ?? null);
 }
+
+export interface MergeableCartLine {
+  productId: string;
+  quantity: number;
+  selectedOptionChoices: Record<string, string[]>;
+  selectedAddonIds: Record<string, string[]>;
+}
+
+function selectionKey(sel: Record<string, string[]>): string {
+  return Object.keys(sel)
+    .sort()
+    .map((k) => `${k}=${[...sel[k]].sort().join(',')}`)
+    .join('|');
+}
+
+/**
+ * Adds a line to the cart, merging into an existing line when the
+ * product and every selected option/add-on are identical — the same
+ * product added twice is one line with quantity 2, never two ×1 lines.
+ */
+export function addCartLine<T extends MergeableCartLine>(cart: T[], line: T): T[] {
+  const key = (l: MergeableCartLine) =>
+    `${l.productId}#${selectionKey(l.selectedOptionChoices)}#${selectionKey(l.selectedAddonIds)}`;
+  const idx = cart.findIndex((l) => key(l) === key(line));
+  if (idx === -1) return [...cart, line];
+  return cart.map((l, i) =>
+    i === idx ? { ...l, quantity: l.quantity + line.quantity } : l
+  );
+}

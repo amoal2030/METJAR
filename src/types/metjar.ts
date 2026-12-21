@@ -341,6 +341,10 @@ export interface UserSession {
   name: string;
   email: string;
   emailVerified: boolean;
+  /** Raw Firebase email_verified flag (not inflated by linked Google). */
+  rawEmailVerified?: boolean;
+  /** Current sign-in provider from the ID token, e.g. google.com/password. */
+  signInProvider?: string | null;
   providerIds: string[];
   role: UserRole;
   orgId: string | null;

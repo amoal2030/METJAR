@@ -41,12 +41,15 @@ import {
   linkGoogleToSignedInAccount,
   registerInvitedUserWithEmail,
   requestPasswordReset,
+  resendVerificationEmail,
   signInCustomerWithGoogle,
   signInWithEmailForPortal,
   signInWithGoogleForPortal,
   signOutFirebase,
   subscribeFirebaseAuthSession,
 } from '../services/authService';
+import { checkoutEligibility, ORDER_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
+import { firebaseErrorCode, mapFirebaseErrorToArabic } from '../services/firebaseErrors';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { menuNameKey } from '../services/menuPdfImport';
 import {
@@ -165,6 +168,7 @@ interface PlatformContextValue {
 
   // Firebase Authentication & Role-Based Portals
   signInCustomerGoogle: () => Promise<AuthAttemptResult>;
+  resendVerificationEmail: () => Promise<void>;
   signInPortalEmail: (email: string, password: string, portalRole: AuthPortalRole) => Promise<AuthAttemptResult>;
   signInPortalGoogle: (portalRole: AuthPortalRole) => Promise<AuthAttemptResult>;
   linkPendingGoogleWithPassword: (
@@ -1977,11 +1981,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const placeCustomerOrder = async (input: PlaceOrderInput): Promise<Order> => {
     // Enforce authenticated Firebase Google session for customer orders
-    if (!session) {
-      throw new Error('يرجى تسجيل الدخول باستخدام حساب Google لإتمام الطلب.');
-    }
-    if (session.role === 'customer' && !session.providerIds.includes('google.com')) {
-      throw new Error('العملاء مسموح لهم بإتمام الطلب عبر حساب Google فقط.');
+    const eligibility = checkoutEligibility(session, input.orgId);
+    if (!session || !eligibility.allowed) {
+      throw new Error(eligibility.messageAr ?? 'سجّل الدخول بحساب Google لإتمام الطلب.');
     }
     if (input.paymentMethod !== 'cash_on_delivery') {
       throw new Error('الدفع الإلكتروني غير مفعّل بعد؛ المتاح حالياً الدفع عند الاستلام فقط.');
@@ -2065,7 +2067,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Real write first: no local success before Firestore accepts the
     // order, so the org dashboard subscription sees it live and it
     // survives refresh. A failure throws and the cart stays intact.
-    const saved = await saveCustomerOrder(order);
+    let saved: Order;
+    try {
+      saved = await saveCustomerOrder(order);
+    } catch (error) {
+      throw new Error(
+        firebaseErrorCode(error) === 'permission-denied'
+          ? ORDER_PERMISSION_DENIED_AR
+          : mapFirebaseErrorToArabic(error, 'تعذر إرسال الطلب؛ تحقق من اتصالك وحاول مجدداً. سلتك محفوظة كما هي.')
+      );
+    }
 
     // Contact record is best-effort and stats-free (rules forbid the
     // customer from writing ordersCount/totalSpent).
@@ -2153,6 +2164,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         soundAlertEnabled,
         setSoundAlertEnabled,
         signInCustomerGoogle,
+        resendVerificationEmail,
         signInPortalEmail,
         signInPortalGoogle,
         linkPendingGoogleWithPassword,

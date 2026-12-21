@@ -189,6 +189,12 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
   }
   const { db } = services;
   const providerIds = user.providerData.map((p) => p.providerId);
+  // Current sign-in provider from the token — rules authorize orders
+  // by this, not by linked providers.
+  const signInProvider = await user
+    .getIdTokenResult()
+    .then((r) => (r.claims.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider ?? null)
+    .catch(() => null);
 
   // 1. Check locked platform_admins collection (cannot be written by client SDK)
   const adminData = await fetchActivePlatformAdminRecord(user);
@@ -209,6 +215,8 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
       name: user.displayName || String(adminData.name || user.email || 'Platform Admin'),
       email: user.email || '',
       emailVerified: verifiedForAccess,
+      rawEmailVerified: user.emailVerified,
+      signInProvider,
       providerIds,
       role: resolveEffectiveRole({
         hasActivePlatformAdminRecord: true,
@@ -255,6 +263,8 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
       name: newProfile.name,
       email: newProfile.email,
       emailVerified: verifiedForAccess,
+      rawEmailVerified: user.emailVerified,
+      signInProvider,
       providerIds,
       role: 'customer',
       orgId: null,
@@ -278,6 +288,8 @@ export async function resolveUserSessionFromFirestore(user: User): Promise<UserS
     name: String(data.name || user.displayName || user.email || 'User'),
     email: String(data.email || user.email || ''),
     emailVerified: verifiedForAccess,
+    rawEmailVerified: user.emailVerified,
+    signInProvider,
     providerIds,
     role: resolvedRole,
     orgId: typeof data.organizationId === 'string' ? data.organizationId : null,
@@ -759,6 +771,21 @@ export async function createFirestoreInvitation(params: {
     handleFirestoreError(error, OperationType.CREATE, `invitations/${inviteRef.id}`);
   }
   return inviteRef.id;
+}
+
+/** Resends the verification email to the currently signed-in user. */
+export async function resendVerificationEmail(): Promise<void> {
+  const services = getFirebaseServices();
+  const user = services?.auth.currentUser;
+  if (!user) throw new Error('سجّل الدخول أولاً لإعادة إرسال رابط التحقق.');
+  if (user.emailVerified) throw new Error('بريدك موثّق بالفعل.');
+  try {
+    await sendEmailVerification(user);
+  } catch (error) {
+    throw new Error(
+      mapAuthErrorToArabic(error, 'تعذر إرسال رابط التحقق؛ حاول بعد قليل.')
+    );
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {

@@ -54,7 +54,10 @@ import {
   resolveFulfillmentType,
   shouldResetCustomerState,
   toggleSingleChoiceOption,
+  addCartLine,
 } from '../../services/storefrontLogic';
+import { checkoutEligibility } from '../../services/checkoutGuard';
+import { mapFirebaseErrorToArabic } from '../../services/firebaseErrors';
 
 interface CartLineItem {
   id: string;
@@ -77,7 +80,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   onExitStorefront,
 }) => {
   const { language, toggleLanguage, theme, toggleTheme, isRtl } = useTheme();
-  const { db, session, firebaseReady, liveCatalogLoaded, signInCustomerGoogle, logout, placeCustomerOrder } = usePlatform();
+  const { db, session, firebaseReady, liveCatalogLoaded, signInCustomerGoogle, resendVerificationEmail, logout, placeCustomerOrder } = usePlatform();
   const { showToast } = useToast();
 
   const dbStore = db.stores.find((s) => s.slug === storeSlug);
@@ -627,9 +630,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       extrasTotal,
     });
 
-    setCart((prev) => [
-      ...prev,
-      {
+    setCart((prev) =>
+      addCartLine(prev, {
         id: generateId('ci'),
         productId: prod.id,
         productName: prod.name,
@@ -638,8 +640,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         selectedAddonIds: modalAddons,
         unitEstimatedPrice: pricing.discountedPrice,
         summaryText: summaryParts.join(' · '),
-      },
-    ]);
+      })
+    );
     setActiveProductModal(null);
     setCartOpen(true);
     showToast(t(language, 'تمت إضافة المنتج للسلة.', 'Added to cart.'), 'success');
@@ -718,14 +720,27 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     } catch (err) {
       // Honest failure: cart and idempotency key stay, so retrying
       // cannot duplicate an order that did reach Firestore.
-      const message =
-        err instanceof Error
-          ? err.message
-          : t(language, 'تعذر إرسال الطلب؛ حاول مجدداً.', 'Could not submit the order; please retry.');
+      const message = mapFirebaseErrorToArabic(
+        err,
+        t(language, 'تعذر إرسال الطلب؛ حاول مجدداً. سلتك محفوظة كما هي.', 'Could not submit the order; please retry. Your cart is unchanged.')
+      );
       setCheckoutError(message);
       showToast(message, 'error');
     } finally {
       setPlacingOrder(false);
+    }
+  };
+
+  const eligibility = checkoutEligibility(session, org.id);
+  const handleResendVerification = async () => {
+    try {
+      await resendVerificationEmail();
+      showToast(
+        t(language, 'أرسلنا رابط التحقق إلى بريدك. أكّده ثم حدّث الصفحة وأعد إرسال الطلب.', 'Verification link sent. Confirm it, refresh, then submit again.'),
+        'success'
+      );
+    } catch (err) {
+      showToast(mapFirebaseErrorToArabic(err, t(language, 'تعذر إرسال رابط التحقق؛ حاول بعد قليل.', 'Could not send the verification link; try again shortly.')), 'error');
     }
   };
 
@@ -1776,6 +1791,26 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           </button>
                         </div>
 
+                        {!eligibility.allowed && (
+                          <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 space-y-2 text-xs">
+                            <p className="font-semibold text-amber-900 dark:text-amber-200">
+                              {language === 'ar'
+                                ? eligibility.messageAr
+                                : 'Your email is not verified yet, so this account cannot submit orders. Verify your email or sign in with Google.'}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {eligibility.reason === 'unverified-email' && (
+                                <button type="button" onClick={() => void handleResendVerification()} className="px-3 py-2 rounded-lg bg-amber-600 text-white font-semibold">
+                                  {t(language, 'إعادة إرسال رابط التحقق', 'Resend verification link')}
+                                </button>
+                              )}
+                              <button type="button" disabled={authBusy} onClick={() => void handleCustomerGoogleLogin()} className="px-3 py-2 rounded-lg bg-store-accent text-store-on-accent font-semibold disabled:opacity-50">
+                                {t(language, 'تسجيل الدخول بحساب Google', 'Sign in with Google')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="text-xs font-bold">{t(language, 'طريقة الاستلام', 'Fulfillment Method')}</div>
                         {!branchSupportsAnyFulfillment(activeBranch) && (
                           <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -1879,7 +1914,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <button
                     type="submit"
                     form="checkout-form"
-                    disabled={placingOrder || !branchSupportsAnyFulfillment(activeBranch)}
+                    disabled={placingOrder || !branchSupportsAnyFulfillment(activeBranch) || !eligibility.allowed}
                     className="w-full py-3 rounded-xl bg-store-primary text-store-on-primary text-sm font-bold disabled:opacity-60"
                   >
                     {placingOrder
