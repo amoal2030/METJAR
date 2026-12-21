@@ -31,6 +31,9 @@ export interface ParsedMenu {
   /** Category names in menu order (only those that hold at least one item). */
   categoryNames: string[];
   items: ParsedMenuItem[];
+  /** Section notes that are not products (e.g. a free-gift offer line),
+   *  keyed by category name; also attached to the section's first item. */
+  categoryNotes?: Record<string, string>;
 }
 
 export const MAX_MENU_PDF_BYTES = 15 * 1024 * 1024;
@@ -87,7 +90,9 @@ const SHORT_ARABIC_WORDS = new Set(['في','من','مع','أو','او','لا','�
 export function normalizeMenuText(input: string): string {
   const folded = normalizeMenuDigits(input.normalize('NFKC'))
     .replace(/[\u064B-\u0652\u0640]/g, '')
-    .replace(/ی/g, 'ي').replace(/ک/g, 'ك').replace(/ۀ/g, 'ة')
+    .replace(/ی/g, 'ي').replace(/ک/g, 'ك').replace(/ۀ/g, 'ة').replace(/ھ/g, 'ه')
+    // RTL extraction flips parentheses: ")4 قطع(" / ")12(" / ")Hot Drinks("
+    .replace(/\)\s*((?:\d|[A-Za-z])[^()،,;]{0,30}?|[^()،,;]{0,30}?(?:\/|حسب)[^()،,;]{0,20}?)\s*\(/g, '($1)')
     .replace(/\s+/g, ' ').trim();
   const tokens = folded.split(' ');
   const out: string[] = [];
@@ -184,8 +189,10 @@ function findPrice(line: string): PriceMatch | null {
       const sorted = [...prices].sort((a, b) => a - b);
       let end = m.index + m[0].length;
       let calories: number | undefined;
-      const tail = line.slice(end).match(/^\s+(\d{2,5})\s*$/);
-      if (tail && Number(tail[1]) > sorted[sorted.length - 1]) {
+      // A separate trailing number after a slash size list is the
+      // calorie column, whatever its magnitude (89, 43, 664...).
+      const tail = line.slice(end).match(/^\s+(\d{1,5})\s*$/);
+      if (tail) {
         calories = Number(tail[1]);
         end = line.length;
       }
@@ -235,6 +242,19 @@ function findPrice(line: string): PriceMatch | null {
       return {
         price: sorted[0], start: tailSeq[0].start, end: line.length, hasCurrency: false,
         sizePrices: rest.length > 1 ? sorted : undefined, calories: last,
+      };
+    }
+    // "ماء 1 0" / "صحن ثوم 6 95" / "عصير ربيع 2 135": a lone price
+    // followed by a much larger (or zero) number is price + calories,
+    // not two sizes. Descending pairs (125 65 kilo/half) stay sizes.
+    if (
+      nums.length === 2 &&
+      nums[0] > 0 &&
+      (last === 0 || (last >= 80 && nums[0] <= 60 && last > nums[0]))
+    ) {
+      return {
+        price: nums[0], start: tailSeq[0].start, end: line.length, hasCurrency: false,
+        calories: last,
       };
     }
     if (nums.every((x) => x > 0 && x <= 250)) {
@@ -323,9 +343,10 @@ function looksLikeHeading(
   if (/^[-–—=*_]{2,}/.test(line.trim()) || /[-–—=*_]{2,}$/.test(line.trim())) return true;
   // ALL-CAPS English heading
   const letters = clean.replace(/[^A-Za-z]/g, '');
-  if (letters.length >= 3 && letters === letters.toUpperCase() && wordCount(clean) <= 4) return true;
-  // Visibly larger type than the menu body
-  if (fontSize && medianFont && fontSize > medianFont * 1.12) return true;
+  if (letters.length >= 3 && letters === letters.toUpperCase() && wordCount(clean) <= 3) return true;
+  // Visibly larger type than the menu body (section titles are ~1.37x;
+  // a slightly larger store-name subtitle must not become a category)
+  if (fontSize && medianFont && fontSize > medianFont * 1.25) return true;
   return false;
 }
 
@@ -345,6 +366,38 @@ function cleanName(raw: string): string {
  * same output. Lines may be plain strings (tests, simple sources) or carry
  * a font size (PDF extraction) which helps heading detection.
  */
+/** "1. المشروبات الساخنة (Hot Drinks)" -> "المشروبات الساخنة" */
+function cleanCategoryName(raw: string): string {
+  return cleanName(
+    raw
+      .replace(/^\d{1,2}\s*[.)]\s*/, '')
+      .replace(/\([A-Za-z][^)]*\)/g, '')
+      .replace(/[:：]\s*$/, '')
+  );
+}
+
+interface TableContext {
+  calories: boolean;
+  kilo: boolean;
+}
+
+/**
+ * Table column-header row ("الصنف السعر السعرات الحرارية",
+ * "الصنف صغير وسط كبير", "الصنف 1 كيلو (16 سيخ) 1/2 كيلو (8 أسياخ)").
+ * Never a product; it tells the parser how to read the rows below it,
+ * above all that the trailing number is calories, not a size price.
+ */
+function tableContextOf(line: string): TableContext | null {
+  const isHeader =
+    /(?:الصنف|item)/i.test(line) &&
+    /(?:السعر|السعرات|صغير|كيلو|price|calories)/i.test(line);
+  if (!isHeader) return null;
+  return {
+    calories: /(?:السعرات|calories)/i.test(line),
+    kilo: /كيلو/.test(line),
+  };
+}
+
 function isSuspectItem(name: string, price: number | null): boolean {
   const letters = name.replace(/[^\p{L}]/gu, '');
   return price === 0 || letters.length < 2;
@@ -363,6 +416,9 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
   for (const l of normalized) freq.set(menuNameKey(l.text), (freq.get(menuNameKey(l.text)) ?? 0) + 1);
   const lines = normalized.filter((l) => {
     const repeated = (freq.get(menuNameKey(l.text)) ?? 0) >= 3;
+    // Table column headers repeat on every page by design and carry
+    // the calories/size context — never furniture.
+    if (tableContextOf(l.text)) return true;
     return !(repeated && wordCount(l.text) <= 8 && !findPrice(l.text));
   });
 
@@ -374,71 +430,253 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
 
   const items: ParsedMenuItem[] = [];
   const categoryOrder: string[] = [];
+  const categoryNotes: Record<string, string> = {};
   let currentCategory: string | null = null;
   let lastItem: ParsedMenuItem | null = null;
   let seenAnyLine = false;
+  let table: TableContext | null = null;
+  let pendingNote: string | null = null;
+  // Prose list state: "فطائر بسعر 7 / 5 ريال: ..." may wrap to the
+  // next line; parenthetical lists may wrap mid-item ("... رول" /
+  // "سمك (12) ...").
+  let proseSizes: number[] | null = null;
+  let proseCarry = '';
+  let proseParenActive = false;
 
   const ensureCategory = (name: string) => {
     if (!categoryOrder.includes(name)) categoryOrder.push(name);
   };
+  const category = () => {
+    if (!currentCategory) {
+      currentCategory = defaultCategory;
+      ensureCategory(currentCategory);
+    }
+    return currentCategory;
+  };
+  const pushItem = (item: Omit<ParsedMenuItem, 'key' | 'categoryName'>) => {
+    const cat = category();
+    let description = item.description;
+    if (pendingNote) {
+      categoryNotes[cat] = pendingNote;
+      description = [pendingNote, description].filter(Boolean).join(' — ');
+      pendingNote = null;
+    }
+    lastItem = { ...item, description, key: `item-${items.length}`, categoryName: cat };
+    items.push(lastItem);
+    return lastItem;
+  };
+  const startCategory = (name: string) => {
+    currentCategory = name;
+    ensureCategory(name);
+    lastItem = null;
+    table = null;
+    proseSizes = null;
+    proseCarry = '';
+    proseParenActive = false;
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const { text: line, fontSize } = lines[i];
-    const priceMatch = findPrice(line);
+    seenAnyLine = true;
+
+    // Table column headers set context, never become products. A
+    // repeated header after a page break keeps the same section.
+    const ctx = tableContextOf(line);
+    if (ctx) {
+      table = ctx;
+      continue;
+    }
+
+    // Numbered section heading: "1. المشروبات الساخنة (Hot Drinks)".
+    // Its trailing number must never be read as a price.
+    const numbered = line.match(/^(\d{1,2})\s*[.)]\s*(.+)$/);
+    if (
+      numbered &&
+      wordCount(numbered[2]) <= 7 &&
+      (isHeadingKeyword(cleanCategoryName(line)) ||
+        (fontSize && medianFont && fontSize > medianFont * 1.25) ||
+        /[؀-ۿ]/.test(numbered[2]))
+    ) {
+      startCategory(cleanCategoryName(line));
+      continue;
+    }
+
+    // Free-gift / offer note inside a section: a description, not a
+    // product ("عرض مجاني مع كل طلب: تحصل مجاناً على سيخ فلفل + ...").
+    if (/(?:عرض مجاني|مجاني مع كل طلب|هدية مع كل طلب)/.test(line)) {
+      pendingNote = cleanName(line.replace(/[.\s]+$/, ''));
+      continue;
+    }
+
+    // Prose pies: "فطائر بسعر 8 / 5 ريال: فاهيتا الدجاج، جبن نقانق، ..."
+    // Each listed pie gets both prices as size options.
+    const pies = line.match(/^فطائر بسعر\s*([\d][\d\s/]*?)\s*(?:ريال|ر\.س)?\s*[:：]\s*(.+)$/);
+    if (pies) {
+      const sizes = pies[1].split('/').map((x) => Number(x.trim())).filter((x) => x > 0).sort((a, b) => a - b);
+      proseSizes = /[،,]\s*$/.test(line) ? sizes : null;
+      for (const raw of pies[2].split(/[،,]/)) {
+        const name = cleanName(raw.replace(/[.\s]+$/, ''));
+        if (name.length < 2) continue;
+        pushItem({
+          name: /^(?:فطيرة|فطائر)\s/.test(name) ? name : `فطيرة ${name}`,
+          description: `أسعار الأحجام: ${sizes.join(' / ')}`,
+          price: sizes[0],
+          sizePrices: sizes.length > 1 ? sizes : undefined,
+          suspect: false,
+        });
+      }
+      continue;
+    }
+    // Wrapped continuation of the prose pies list (no label, commas).
+    if (proseSizes && /[،,]/.test(line) && !/[:：]/.test(line)) {
+      const sizes = proseSizes;
+      if (!/[،,]\s*$/.test(line)) proseSizes = null;
+      for (const raw of line.split(/[،,]/)) {
+        const name = cleanName(raw.replace(/[.\s]+$/, ''));
+        if (name.length < 2) continue;
+        pushItem({
+          name: /^(?:فطيرة|فطائر)\s/.test(name) ? name : `فطيرة ${name}`,
+          description: `أسعار الأحجام: ${sizes.join(' / ')}`,
+          price: sizes[0],
+          sizePrices: sizes.length > 1 ? sizes : undefined,
+          suspect: false,
+        });
+      }
+      continue;
+    }
+    proseSizes = null;
+
+    // Pipe-separated priced segments:
+    // "فطائر مشكل صغير: 30 ريال | فطائر مشكل كبير: 55 ريال."
+    if (line.includes('|') && (line.match(/\d/g) ?? []).length >= 2) {
+      let handled = false;
+      for (const segment of line.split('|')) {
+        const seg = segment.match(/^\s*(.+?)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:ريال|ر\.س)?\.?\s*$/);
+        if (!seg) continue;
+        handled = true;
+        pushItem({
+          name: cleanName(seg[1]),
+          description: '',
+          price: Number(seg[2]),
+          suspect: isSuspectItem(seg[1], Number(seg[2])),
+        });
+      }
+      if (handled) continue;
+    }
+
+    // Parenthetical prose lists: "المقبلات: حمص (7)، متبل (7)، ..."
+    // (also wrapped lines, and a label-less continuation). Item names
+    // may contain slashes ("برجر دجاج/لحم عادي (7)").
+    const parenItems = [...line.matchAll(/([^()،,]+?)\s*\((\d+(?:\.\d+)?)\)/g)];
+    const hasLabel = /^[^:：()]{2,40}[:：]/.test(line);
+    if (
+      parenItems.length >= 2 ||
+      (parenItems.length === 1 && (hasLabel || proseCarry || proseParenActive))
+    ) {
+      parenItems.forEach((m, idx) => {
+        let name = m[1];
+        if (idx === 0) {
+          if (hasLabel) name = name.slice(name.indexOf(':') >= 0 ? name.indexOf(':') + 1 : name.indexOf('：') + 1);
+          if (proseCarry) name = `${proseCarry} ${name}`;
+        }
+        name = cleanName(name.replace(/[.\s]+$/, ''));
+        if (name.length < 2) return;
+        pushItem({
+          name,
+          description: '',
+          price: Number(m[2]),
+          suspect: isSuspectItem(name, Number(m[2])),
+        });
+      });
+      // A trailing fragment after the last priced item wraps to the
+      // next line ("... رول روبيان (12)، رول" / "سمك (12) ...").
+      const tail = line.slice((parenItems[parenItems.length - 1].index ?? 0) + parenItems[parenItems.length - 1][0].length);
+      const carry = cleanName(tail.replace(/^[،,\s]+|[،,.\s]+$/g, ''));
+      proseCarry = carry && wordCount(carry) <= 3 && !/\d/.test(carry) ? carry : '';
+      proseParenActive = /[،,]\s*$/.test(line) || proseCarry !== '';
+      continue;
+    }
+    proseCarry = '';
+    proseParenActive = false;
+
+    // "جميع أنواع السمك حسب الطلب —": kept, unpriced, flagged.
+    if (/حسب الطلب/.test(line)) {
+      const name = cleanName(line.replace(/حسب الطلب/g, '').replace(/[—–\-.\s]+$/, ''));
+      if (name.length >= 2) {
+        pushItem({
+          name,
+          description: 'حسب الطلب — يحتاج سعراً قبل الاستيراد',
+          price: null,
+          suspect: true,
+        });
+        continue;
+      }
+    }
+
+    // Table rows: with a calories column, the trailing number (or
+    // range, or dash) is calories — strip it before price finding so
+    // it can never become a size price ("فافخينة 30 / 15 / 12 89",
+    // "مشكل خضار ... 9 65 – 145", "بيتزا ديناميت 35 / 25 / 15 —").
+    let rowLine = line;
+    let rowCalories: string | null = null;
+    if (table?.calories) {
+      const cal = rowLine.match(/\s(\d{1,5}(?:\s*[–—-]\s*\d{1,5})?|—|–)\s*$/);
+      if (cal && /\d/.test(rowLine.slice(0, cal.index))) {
+        rowCalories = /^\d/.test(cal[1]) ? cal[1].replace(/\s+/g, ' ') : null;
+        rowLine = rowLine.slice(0, cal.index).trim();
+      }
+    }
+
+    const priceMatch = findPrice(rowLine);
 
     if (!priceMatch) {
       const heading = looksLikeHeading(line, fontSize, medianFont);
       if (heading) {
-        // A lone big title on the first line (restaurant name) followed by
-        // a real heading is not a category.
+        // Title block before the first section: a big store name whose
+        // next line is not a priced item is furniture, not a category.
         const next = lines[i + 1];
         const isTitle =
-          !seenAnyLine &&
           items.length === 0 &&
+          !currentCategory &&
           next !== undefined &&
           !findPrice(next.text) &&
-          looksLikeHeading(next.text, next.fontSize, medianFont);
-        seenAnyLine = true;
+          (!isHeadingKeyword(cleanCategoryName(line)) ||
+            (!!fontSize && !!medianFont && fontSize > medianFont * 1.5));
         if (isTitle) continue;
-        currentCategory = cleanName(line);
-        ensureCategory(currentCategory);
-        lastItem = null;
+        startCategory(cleanCategoryName(line));
         continue;
       }
-      seenAnyLine = true;
       const bullet = /^[•·*\-–—]\s+/.test(line);
+      if (!currentCategory) {
+        // Unpriced lines before the first section are the title block
+        // (store name, address, phone) — never products.
+        continue;
+      }
       if (!lastItem || bullet) {
         // Item without a price (start of a section, or bulleted list).
         const name = cleanName(line.replace(/\s+\d{2,5}\s*$/, ''));
         if (name.length < 2 || wordCount(name) > 10) continue;
-        if (!currentCategory) {
-          currentCategory = defaultCategory;
-          ensureCategory(currentCategory);
-        }
-        lastItem = {
-          key: `item-${items.length}`,
-          categoryName: currentCategory,
+        pushItem({
           name,
           description: '',
           price: null,
           suspect: isSuspectItem(name, null),
-        };
-        items.push(lastItem);
+        });
       } else {
         // Description line belonging to the previous item.
         const desc = cleanName(line);
-        if (desc) {
-          lastItem.description = lastItem.description
-            ? `${lastItem.description} ${desc}`
+        const target = lastItem as ParsedMenuItem | null;
+        if (desc && target) {
+          target.description = target.description
+            ? `${target.description} ${desc}`
             : desc;
         }
       }
       continue;
     }
 
-    seenAnyLine = true;
-    const before = line.slice(0, priceMatch.start);
-    const after = line.slice(priceMatch.end);
+    const before = rowLine.slice(0, priceMatch.start);
+    const after = rowLine.slice(priceMatch.end);
     // Name is the longer side; the shorter side (if any) is description.
     let name = cleanName(before);
     let description = cleanName(after);
@@ -446,29 +684,30 @@ export function parseMenuLines(input: Array<string | MenuTextLine>): ParsedMenu 
       [name, description] = [description, name];
     }
     if (name.length < 2) continue;
-    if (!currentCategory) {
-      currentCategory = defaultCategory;
-      ensureCategory(currentCategory);
-    }
     const notes: string[] = [];
-    if (priceMatch.sizePrices && priceMatch.sizePrices.length > 1) {
+    if (table?.kilo && priceMatch.sizePrices && priceMatch.sizePrices.length > 1) {
+      const sorted = priceMatch.sizePrices;
+      notes.push(`كيلو: ${sorted[sorted.length - 1]} — نصف كيلو: ${sorted[0]}`);
+    } else if (priceMatch.sizePrices && priceMatch.sizePrices.length > 1) {
       notes.push(`أسعار الأحجام: ${priceMatch.sizePrices.join(' / ')}`);
     }
-    if (priceMatch.calories) notes.push(`السعرات: ${priceMatch.calories}`);
-    lastItem = {
-      key: `item-${items.length}`,
-      categoryName: currentCategory,
+    const calories = rowCalories ?? (priceMatch.calories !== undefined ? String(priceMatch.calories) : null);
+    if (calories !== null) notes.push(`السعرات: ${calories}`);
+    pushItem({
       name: cleanName(name.replace(/\s+\d{1,3}\s*$/, (mm) => (priceMatch.sizePrices ? '' : mm))),
       description: [description, ...notes].filter(Boolean).join(' — '),
       price: Math.round(priceMatch.price * 100) / 100,
       sizePrices: priceMatch.sizePrices,
       suspect: isSuspectItem(name, priceMatch.price),
-    };
-    items.push(lastItem);
+    });
   }
 
   const usedCategories = categoryOrder.filter((c) => items.some((it) => it.categoryName === c));
-  return { categoryNames: usedCategories, items };
+  return {
+    categoryNames: usedCategories,
+    items,
+    categoryNotes: Object.keys(categoryNotes).length ? categoryNotes : undefined,
+  };
 }
 
 /**
@@ -502,29 +741,67 @@ interface PdfTextItem {
   hasEOL?: boolean;
 }
 
-/** Groups positioned text items into reading-order lines. */
+/**
+ * Groups positioned text items into reading-order lines.
+ *
+ * Real Arabic menu PDFs (Chromium/Skia output) emit one text item per
+ * letter or letter fragment, with the actual word spaces as separate
+ * " " items and table columns separated by wide gaps. Joining every
+ * fragment with a space therefore shatters words (ن س ك ا ف ي ه) and
+ * loses word boundaries. Instead fragments are concatenated directly
+ * and a space is inserted only where the PDF itself has one: an
+ * explicit space item, whitespace inside a fragment, or a horizontal
+ * gap clearly wider than letter spacing (word/column separation).
+ * Arabic Presentation Forms (U+FB50–U+FEFF) count as Arabic when
+ * deciding reading direction — most glyphs in such files use them.
+ */
 export function groupPdfTextItems(items: PdfTextItem[]): MenuTextLine[] {
-  const rows: Array<{ y: number; parts: Array<{ x: number; text: string; size: number }> }> = [];
+  const rows: Array<{
+    y: number;
+    parts: Array<{ x: number; width: number; text: string; size: number }>;
+  }> = [];
   for (const item of items) {
     const text = item.str ?? '';
-    if (!text.trim()) continue;
+    if (!text) continue;
     const x = item.transform?.[4] ?? 0;
     const y = item.transform?.[5] ?? 0;
     const size = Math.abs(item.transform?.[3] ?? item.height ?? 0);
     const row = rows.find((r) => Math.abs(r.y - y) <= Math.max(2, size * 0.4));
-    if (row) row.parts.push({ x, text, size });
-    else rows.push({ y, parts: [{ x, text, size }] });
+    const part = { x, width: Math.abs(item.width ?? 0), text, size };
+    if (row) row.parts.push(part);
+    else rows.push({ y, parts: [part] });
   }
   rows.sort((a, b) => b.y - a.y);
   return rows.map((row) => {
-    const joined = row.parts.map((p) => p.text).join(' ');
-    const arabic = (joined.match(/[\u0600-\u06FF]/g) ?? []).length;
+    const joined = row.parts.map((p) => p.text).join('');
+    const arabic = (joined.match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFEFF]/g) ?? []).length;
     const latin = (joined.match(/[A-Za-z]/g) ?? []).length;
+    const rtl = arabic >= latin && arabic > 0;
     // Arabic reads right-to-left: rightmost fragment first.
-    const parts = [...row.parts].sort((a, b) => (arabic > latin ? b.x - a.x : a.x - b.x));
+    const parts = [...row.parts].sort((a, b) => (rtl ? b.x - a.x : a.x - b.x));
     const sizes = parts.map((p) => p.size).filter((s) => s > 0);
+    let text = '';
+    let prev: (typeof parts)[number] | null = null;
+    for (const part of parts) {
+      if (!part.text.trim()) {
+        // Explicit space item from the PDF: a real word boundary.
+        if (text && !text.endsWith(' ')) text += ' ';
+        prev = part;
+        continue;
+      }
+      if (prev && text && !text.endsWith(' ') && !/^\s/.test(part.text)) {
+        const gap = rtl
+          ? prev.x - (part.x + part.width)
+          : part.x - (prev.x + prev.width);
+        const size = Math.max(prev.size, part.size, 1);
+        // Letter fragments touch (gap ≈ 0); words/columns are separated.
+        if (gap > Math.max(1.2, size * 0.16)) text += ' ';
+      }
+      text += part.text;
+      prev = part;
+    }
     return {
-      text: parts.map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim(),
+      text: text.replace(/\s+/g, ' ').trim(),
       fontSize: sizes.length ? Math.max(...sizes) : undefined,
     };
   }).filter((l) => l.text.length > 0);
