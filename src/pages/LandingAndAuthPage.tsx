@@ -418,7 +418,13 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             </a>
           </nav>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-2">
+            <a
+              href="#pricing"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#171512] hover:bg-[#24211C] text-[#C9A227] border-2 border-[#C9A227] text-xs sm:text-sm font-bold shadow-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <span>{t(language, 'افتح حساب مؤسستك', 'Open your organization account')}</span>
+            </a>
             <a
               href="#auth-panel"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
