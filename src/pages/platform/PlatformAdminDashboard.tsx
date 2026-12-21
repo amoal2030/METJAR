@@ -30,6 +30,7 @@ import { getFirebaseEnvStatus } from '../../services/firebaseConfigStatus';
 import { formatDateTime, t } from '../../utils/i18n';
 import { storefrontPath } from '../../utils/storefrontRouting';
 import {
+  APPLICATION_BUSINESS_TYPE_LABELS,
   SUBSCRIPTION_PLANS,
   isPlatformAdminInvitation,
   resolveOrganizationManager,
@@ -74,16 +75,31 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const detailRef = useRef<HTMLDivElement | null>(null);
   const [applications, setApplications] = useState<OrganizationApplication[]>([]);
   const [applicationsError, setApplicationsError] = useState<string | null>(null);
+  // True until the first snapshot (or error) arrives, so an empty
+  // list is never presented as "no applications" while still loading.
+  const [applicationsLoading, setApplicationsLoading] = useState(true);
 
   useEffect(() => {
-    if (session?.role !== 'platform_admin') return;
+    if (session?.role !== 'platform_admin') {
+      setApplicationsLoading(false);
+      return;
+    }
+    setApplicationsLoading(true);
     try {
       return subscribeOrganizationApplications(
-        (apps) => { setApplications(apps); setApplicationsError(null); },
-        () => setApplicationsError('تعذر تحميل طلبات فتح المؤسسات؛ قد تحتاج قواعد Firestore للنشر.')
+        (apps) => {
+          setApplications(apps);
+          setApplicationsError(null);
+          setApplicationsLoading(false);
+        },
+        () => {
+          setApplicationsError('تعذر تحميل طلبات فتح المؤسسات؛ قد تحتاج قواعد Firestore للنشر.');
+          setApplicationsLoading(false);
+        }
       );
     } catch {
       setApplicationsError('تعذر تحميل طلبات فتح المؤسسات.');
+      setApplicationsLoading(false);
       return undefined;
     }
   }, [session?.role]);
@@ -667,7 +683,12 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           {applicationsError && (
             <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-4 text-sm text-rose-700 dark:text-rose-300">{applicationsError}</div>
           )}
-          {!applicationsError && applications.length === 0 ? (
+          {applicationsLoading && !applicationsError ? (
+            <div className="flex items-center gap-3 rounded-lg border border-stone-200 dark:border-stone-800 px-4 py-6 text-sm text-stone-600 dark:text-stone-300" role="status">
+              <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#C9A227] border-t-transparent" aria-hidden="true" />
+              <span>{t(language, 'جارٍ تحميل طلبات فتح المؤسسات...', 'Loading organization applications...')}</span>
+            </div>
+          ) : !applicationsError && applications.length === 0 ? (
             <EmptyState icon={Inbox}
               title={t(language, 'لا توجد طلبات بعد', 'No applications yet')}
               description={t(language, 'عندما تطلب مؤسسة جديدة فتح حسابها من صفحة الهبوط سيظهر طلبها هنا.', 'When a new organization applies from the landing page, its request will appear here.')}
@@ -692,11 +713,27 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         <td className="py-3 px-3">
                           <div className="font-semibold">{app.fullName}</div>
                           <div className="text-xs text-stone-500">{app.organizationName} · {app.storeName} · {app.city}</div>
+                          <div className="text-xs text-stone-500 mt-0.5">
+                            {t(language, 'نوع النشاط:', 'Business type:')}{' '}
+                            {APPLICATION_BUSINESS_TYPE_LABELS[app.businessType]?.[language] ?? app.businessType}
+                          </div>
                           {app.notes && <div className="text-xs text-stone-500 mt-1">{app.notes}</div>}
                         </td>
                         <td className="py-3 px-3 text-xs">
-                          <div dir="ltr" className="text-start">{app.email}</div>
-                          <div dir="ltr" className="text-start">{app.phone}</div>
+                          <a
+                            href={`mailto:${app.email}`}
+                            dir="ltr"
+                            className="block text-start font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+                          >
+                            {app.email}
+                          </a>
+                          <a
+                            href={`tel:${app.phone.replace(/[\s-]/g, '')}`}
+                            dir="ltr"
+                            className="block text-start font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+                          >
+                            {app.phone}
+                          </a>
                         </td>
                         <td className="py-3 px-3 text-xs">
                           {plan ? (language === 'ar' ? plan.nameAr : plan.nameEn) : app.planId}

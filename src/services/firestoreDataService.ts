@@ -42,6 +42,7 @@ import {
   StoreThemePalette,
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
+import { mapFirebaseErrorToArabic } from './firebaseErrors';
 import { isValidOrderTransition } from './orderStatus';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
 
@@ -1700,11 +1701,17 @@ export async function updateOrderStatusInFirestore(
     ...order.timeline,
     { status: nextStatus, timestamp: nowIso, actorName: actor.name, actorRole: actor.role, note: note.trim() },
   ];
-  await updateDoc(doc(db, 'organizations', order.orgId, 'orders', order.id), {
-    status: nextStatus,
-    timeline,
-    updatedAt: serverTimestamp(),
-  });
+  try {
+    await updateDoc(doc(db, 'organizations', order.orgId, 'orders', order.id), {
+      status: nextStatus,
+      timeline,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(
+      mapFirebaseErrorToArabic(error, 'تعذر تغيير حالة الطلب. حدّث الصفحة ثم حاول مجدداً.')
+    );
+  }
   return { ...order, status: nextStatus, timeline, updatedAt: nowIso };
 }
 
@@ -2147,6 +2154,17 @@ const BUSINESS_TYPE_AR: Record<ApplicationBusinessType, string> = {
   restaurant: 'مطعم', cafe: 'مقهى', store: 'متجر', other: 'أخرى',
 };
 
+/** Display labels for the application's business type (admin review). */
+export const APPLICATION_BUSINESS_TYPE_LABELS: Record<
+  ApplicationBusinessType,
+  { ar: string; en: string }
+> = {
+  restaurant: { ar: 'مطعم', en: 'Restaurant' },
+  cafe: { ar: 'مقهى', en: 'Cafe' },
+  store: { ar: 'متجر', en: 'Store' },
+  other: { ar: 'أخرى', en: 'Other' },
+};
+
 /** Prefilled WhatsApp message + link carrying the application details. */
 export function organizationApplicationWhatsAppUrl(input: OrganizationApplicationInput): string {
   const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId);
@@ -2218,13 +2236,19 @@ export function organizationApplicationFromFirestore(
 }
 
 export async function submitOrganizationApplication(
-  input: OrganizationApplicationInput
+  input: OrganizationApplicationInput,
+  // Stable id chosen by the caller for one form attempt: a duplicate
+  // submit targets the same document instead of creating a second
+  // application (the form's busy guard is the first line of defence).
+  applicationId?: string
 ): Promise<string> {
   const errors = validateOrganizationApplication(input);
   const first = Object.values(errors)[0];
   if (first) throw new Error(first);
   const db = requireDb();
-  const ref = doc(collection(db, 'organizationApplications'));
+  const ref = applicationId
+    ? doc(db, 'organizationApplications', applicationId)
+    : doc(collection(db, 'organizationApplications'));
   await setDoc(ref, organizationApplicationToFirestore(input, ref.id));
   return ref.id;
 }
@@ -2247,8 +2271,14 @@ export async function updateOrganizationApplicationStatus(
   status: OrganizationApplicationStatus
 ): Promise<void> {
   const db = requireDb();
-  await updateDoc(doc(db, 'organizationApplications', id), {
-    status,
-    updatedAt: serverTimestamp(),
-  });
+  try {
+    await updateDoc(doc(db, 'organizationApplications', id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(
+      mapFirebaseErrorToArabic(error, 'تعذر تحديث حالة طلب فتح المؤسسة. حاول مجدداً.')
+    );
+  }
 }

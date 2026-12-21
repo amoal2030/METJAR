@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AuthCredential } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -29,6 +29,8 @@ import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { AuthPortalRole, RoleInvitation } from '../types/metjar';
 import { t } from '../utils/i18n';
 import { storefrontPath } from '../utils/storefrontRouting';
+import { isEmailAlreadyInUseError } from '../services/firebaseErrors';
+import { generateId } from '../services/storageService';
 import {
   PLAN_TERMS_AR,
   PLAN_TERMS_EN,
@@ -65,6 +67,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     signInPortalGoogle,
     linkPendingGoogleWithPassword,
     registerInvitedAccount,
+    requestPasswordReset,
     acceptInvitation,
     logout,
   } = usePlatform();
@@ -100,8 +103,14 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     fullName: '', email: '', phone: '', organizationName: '', storeName: '',
     businessType: 'restaurant', city: '', planId: 'starter', notes: '',
   });
+  // Double-submit guard: a ref (not state) so a second submit in the
+  // same tick is stopped too, plus one stable document id per form
+  // attempt so any duplicate targets the same application document.
+  const applicationSubmittingRef = useRef(false);
+  const applicationIdRef = useRef(generateId('app'));
 
   const openApplication = (planId: SubscriptionPlanId) => {
+    applicationIdRef.current = generateId('app');
     setApplication((a) => ({ ...a, planId }));
     setApplicationOpen(true);
     setApplicationSent(false);
@@ -113,19 +122,22 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (applicationSubmittingRef.current || applicationSent) return;
     const errors = validateOrganizationApplication(application);
     setApplicationErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    applicationSubmittingRef.current = true;
     const whatsappUrl = organizationApplicationWhatsAppUrl(application);
     setBusy(true);
     let saved = true;
     try {
-      await submitOrganizationApplication(application);
+      await submitOrganizationApplication(application, applicationIdRef.current);
     } catch {
       // Firestore rules for applications may not be published yet; never
       // lose the customer — WhatsApp below still carries the full request.
       saved = false;
     } finally {
+      applicationSubmittingRef.current = false;
       setBusy(false);
     }
     setApplicationSaveFailed(!saved);
@@ -205,6 +217,34 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول.', 'Sign-in failed.'), 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const [resetBusy, setResetBusy] = useState(false);
+  const handleForgotPassword = async () => {
+    if (resetBusy || busy) return;
+    if (!loginEmail.trim()) {
+      showToast(
+        t(language, 'أدخل بريدك الإلكتروني أولاً ثم اضغط «نسيت كلمة المرور؟».', 'Enter your email first, then tap "Forgot password?".'),
+        'error'
+      );
+      return;
+    }
+    setResetBusy(true);
+    setVerificationNotice(null);
+    try {
+      const res = await requestPasswordReset(loginEmail);
+      // Honest conditional wording from the service: a link is sent
+      // only if this address is registered; we never claim otherwise.
+      setVerificationNotice(
+        language === 'ar'
+          ? res.message
+          : 'If this email is registered with METJAR, a password-reset link will arrive within a few minutes. Check your inbox and spam folder.'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر إرسال رابط إعادة تعيين كلمة المرور.', 'Could not send the password-reset link.'), 'error');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -297,7 +337,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       setInvitePassword('');
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
-      if (message.includes('auth/email-already-in-use')) {
+      // The message shown is Arabic; detection uses the preserved
+      // Firebase code on the error.
+      if (isEmailAlreadyInUseError(err)) {
         setStaffSubMode('login');
         setLoginEmail(inviteEmail);
         setInvitePassword('');
@@ -742,6 +784,18 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                             <Lock className="w-4 h-4" />
                             <span>{t(language, 'تسجيل الدخول بالبريد', 'Sign In with Email')}</span>
                           </button>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={busy || resetBusy || !firebaseReady}
+                              onClick={() => void handleForgotPassword()}
+                              className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline disabled:opacity-50"
+                            >
+                              {resetBusy
+                                ? t(language, 'جارٍ إرسال رابط الاستعادة...', 'Sending reset link...')
+                                : t(language, 'نسيت كلمة المرور؟', 'Forgot password?')}
+                            </button>
+                          </div>
                         </form>
 
                         <div className="relative py-1">
@@ -908,6 +962,18 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         <Lock className="w-4 h-4" />
                         <span>{t(language, 'دخول مدير المنصة بالبريد', 'Platform Admin Email Sign In')}</span>
                       </button>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={busy || resetBusy || !firebaseReady}
+                          onClick={() => void handleForgotPassword()}
+                          className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline disabled:opacity-50"
+                        >
+                          {resetBusy
+                            ? t(language, 'جارٍ إرسال رابط الاستعادة...', 'Sending reset link...')
+                            : t(language, 'نسيت كلمة المرور؟', 'Forgot password?')}
+                        </button>
+                      </div>
                     </form>
 
                     <button

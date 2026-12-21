@@ -40,6 +40,7 @@ import {
   linkEmailPasswordToSignedInAccount,
   linkGoogleToSignedInAccount,
   registerInvitedUserWithEmail,
+  requestPasswordReset,
   signInCustomerWithGoogle,
   signInWithEmailForPortal,
   signInWithGoogleForPortal,
@@ -105,6 +106,7 @@ import {
   verifyAndBuildOrderPricing,
 } from '../services/pricingEngine';
 import { slugify } from '../utils/i18n';
+import { LiveCatalogSlice, liveCatalogKey } from '../services/storefrontLogic';
 
 export interface CreateStoreInput {
   orgName: string;
@@ -137,6 +139,13 @@ interface PlatformContextValue {
   authError: string | null;
   firebaseReady: boolean;
   pendingInvitations: RoleInvitation[];
+  /**
+   * Keys (`${orgId}:${slice}`) of catalog slices whose live Firestore
+   * subscription has delivered at least once. An empty live slice is
+   * the truth (everything deleted) and must not fall back to a
+   * slug-resolved snapshot — see pickCatalogSlice.
+   */
+  liveCatalogLoaded: ReadonlySet<string>;
   soundAlertEnabled: boolean;
   setSoundAlertEnabled: (enabled: boolean) => void;
 
@@ -151,6 +160,7 @@ interface PlatformContextValue {
     portalRole: AuthPortalRole
   ) => Promise<AuthAttemptResult>;
   registerInvitedAccount: (params: { email: string; password: string; name: string }) => Promise<{ needsVerification: boolean }>;
+  requestPasswordReset: (email: string) => Promise<{ message: string }>;
   acceptInvitation: (invite: RoleInvitation) => Promise<UserSession>;
   refreshInvitations: () => Promise<void>;
   linkGoogleToCurrent: () => Promise<string[]>;
@@ -254,6 +264,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [pendingInvitations, setPendingInvitations] = useState<RoleInvitation[]>([]);
+  const [liveCatalogLoaded, setLiveCatalogLoaded] = useState<ReadonlySet<string>>(new Set());
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(true);
 
   const firebaseReady = getFirebaseEnvStatus().isConfigured;
@@ -317,30 +328,53 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       console.error('[METJAR] Firestore subscription error:', error.message);
     const orgSubs = new Map<string, Unsubscribe[]>();
 
+    const markLoaded = (orgId: string, slice: LiveCatalogSlice) => {
+      const key = liveCatalogKey(orgId, slice);
+      setLiveCatalogLoaded((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+    };
+
     const ensureOrgSubs = (orgId: string) => {
       if (orgSubs.has(orgId)) return;
       orgSubs.set(orgId, [
-        subscribeStores(orgId, (items) =>
-          setDb((prev) => ({ ...prev, stores: [...items, ...prev.stores.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeBranches(orgId, (items) =>
-          setDb((prev) => ({ ...prev, branches: [...items, ...prev.branches.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeCategories(orgId, (items) =>
-          setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeProducts(orgId, (items) =>
-          setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeOptionGroups(orgId, (items) =>
-          setDb((prev) => ({ ...prev, optionGroups: [...items, ...prev.optionGroups.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeAddonGroups(orgId, (items) =>
-          setDb((prev) => ({ ...prev, addonGroups: [...items, ...prev.addonGroups.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeBranchOverrides(orgId, (items) =>
-          setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] })), onError),
-        subscribeOffers(orgId, (items) =>
-          setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeStores(orgId, (items) => {
+          markLoaded(orgId, 'stores');
+          setDb((prev) => ({ ...prev, stores: [...items, ...prev.stores.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeBranches(orgId, (items) => {
+          markLoaded(orgId, 'branches');
+          setDb((prev) => ({ ...prev, branches: [...items, ...prev.branches.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeCategories(orgId, (items) => {
+          markLoaded(orgId, 'categories');
+          setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeProducts(orgId, (items) => {
+          markLoaded(orgId, 'products');
+          setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeOptionGroups(orgId, (items) => {
+          markLoaded(orgId, 'optionGroups');
+          setDb((prev) => ({ ...prev, optionGroups: [...items, ...prev.optionGroups.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeAddonGroups(orgId, (items) => {
+          markLoaded(orgId, 'addonGroups');
+          setDb((prev) => ({ ...prev, addonGroups: [...items, ...prev.addonGroups.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeBranchOverrides(orgId, (items) => {
+          markLoaded(orgId, 'branchOverrides');
+          setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
+        subscribeOffers(orgId, (items) => {
+          markLoaded(orgId, 'offers');
+          setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
         // Banners: rules allow listing for an active org (public
         // storefront) or its staff/admin, which is exactly the set of
         // orgs handleOrgs feeds here. Never from localStorage.
-        subscribeBanners(orgId, (items) =>
-          setDb((prev) => ({ ...prev, banners: [...items, ...prev.banners.filter((x) => x.orgId !== orgId)] })), onError),
+        subscribeBanners(orgId, (items) => {
+          markLoaded(orgId, 'banners');
+          setDb((prev) => ({ ...prev, banners: [...items, ...prev.banners.filter((x) => x.orgId !== orgId)] }));
+        }, onError),
         // Orders/customers are live Firestore data only (never cached;
         // see storageService). Rules allow listing them to the platform
         // admin (any org) and to the org's own manager (handleOrgs only
@@ -395,6 +429,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         orders: prev.orders.filter((x) => ids.has(x.orgId)),
         customers: prev.customers.filter((x) => ids.has(x.orgId)),
       }));
+      // Slices of organizations that no longer exist are no longer
+      // "live-loaded"; their cached items were pruned above.
+      setLiveCatalogLoaded((prev) => {
+        const kept = [...prev].filter((key) => ids.has(key.slice(0, key.lastIndexOf(':'))));
+        return kept.length === prev.size ? prev : new Set(kept);
+      });
       orgs.forEach((o) => ensureOrgSubs(o.id));
       for (const [id, fns] of orgSubs) {
         if (!ids.has(id)) {
@@ -559,6 +599,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const registerInvitedAccount = async (params: { email: string; password: string; name: string }) => {
     return registerInvitedUserWithEmail(params);
+  };
+
+  const requestPasswordResetForPortal = async (email: string) => {
+    return requestPasswordReset(email);
   };
 
   const acceptInvitation = async (invite: RoleInvitation) => {
@@ -1955,6 +1999,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authError,
         firebaseReady,
         pendingInvitations,
+        liveCatalogLoaded,
         soundAlertEnabled,
         setSoundAlertEnabled,
         signInCustomerGoogle,
@@ -1962,6 +2007,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         signInPortalGoogle,
         linkPendingGoogleWithPassword,
         registerInvitedAccount,
+        requestPasswordReset: requestPasswordResetForPortal,
         acceptInvitation,
         refreshInvitations,
         linkGoogleToCurrent,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   History,
@@ -45,6 +45,16 @@ import {
   fetchStorefrontBySlug,
   subscribeCustomerOrders,
 } from '../../services/firestoreDataService';
+import {
+  branchSupportsAnyFulfillment,
+  computeSelectedExtras,
+  filterProductsByVisibleCategories,
+  isLiveCatalogLoaded,
+  pickCatalogSlice,
+  resolveFulfillmentType,
+  shouldResetCustomerState,
+  toggleSingleChoiceOption,
+} from '../../services/storefrontLogic';
 
 interface CartLineItem {
   id: string;
@@ -67,7 +77,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   onExitStorefront,
 }) => {
   const { language, toggleLanguage, theme, toggleTheme, isRtl } = useTheme();
-  const { db, session, firebaseReady, signInCustomerGoogle, logout, placeCustomerOrder } = usePlatform();
+  const { db, session, firebaseReady, liveCatalogLoaded, signInCustomerGoogle, logout, placeCustomerOrder } = usePlatform();
   const { showToast } = useToast();
 
   const dbStore = db.stores.find((s) => s.slug === storeSlug);
@@ -119,10 +129,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const branches = useMemo(() => {
     if (!org) return [];
-    const fromDb = db.branches.filter((b) => b.orgId === org.id && b.status === 'open');
-    if (fromDb.length > 0) return fromDb;
-    return (resolved?.branches ?? []).filter((b) => b.status === 'open');
-  }, [db.branches, org, resolved]);
+    // Live-loaded flag, not length: once the branches subscription
+    // has delivered, an empty open list means every branch is closed
+    // or deleted — the resolved snapshot must not resurrect one.
+    const liveOpen = db.branches.filter((b) => b.orgId === org.id && b.status === 'open');
+    const resolvedOpen = resolved
+      ? resolved.branches.filter((b) => b.status === 'open')
+      : undefined;
+    return pickCatalogSlice(
+      isLiveCatalogLoaded(liveCatalogLoaded, org.id, 'branches'),
+      liveOpen,
+      resolvedOpen
+    );
+  }, [db.branches, org, resolved, liveCatalogLoaded]);
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
   const activeBranch = branches.find((b) => b.id === selectedBranchId) ?? branches[0];
@@ -130,15 +149,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedOfferId, setHighlightedOfferId] = useState<string | null>(null);
-  // Once live banner subscription data for this org has been seen, an
-  // empty list means "all banners deleted", not "not loaded yet" — so
-  // the slug-resolved snapshot must not resurrect deleted banners.
-  const [liveBannersOrgId, setLiveBannersOrgId] = useState<string | null>(null);
-  useEffect(() => {
-    if (org && db.banners.some((b) => b.orgId === org.id)) {
-      setLiveBannersOrgId(org.id);
-    }
-  }, [db.banners, org?.id]);
   const [activeProductModal, setActiveProductModal] = useState<Product | null>(null);
 
   // Product modal selection state
@@ -209,14 +219,176 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const q = trackingQuery.trim().toLowerCase();
     if (!q) {
       // Prefer the live Firestore copy so status changes show here.
-      return myOrders.find((o) => o.id === lastPlacedOrder?.id) ?? lastPlacedOrder;
+      // lastPlacedOrder is only ever shown to the account that placed
+      // it, never to a later account on the same page.
+      const ownLast =
+        session && lastPlacedOrder?.customerUid === session.userId ? lastPlacedOrder : null;
+      return myOrders.find((o) => o.id === ownLast?.id) ?? ownLast;
     }
     return (
       myOrders.find(
         (o) => o.orderNumber.toLowerCase() === q || o.customerPhone.toLowerCase() === q
       ) ?? null
     );
-  }, [myOrders, trackingQuery, lastPlacedOrder]);
+  }, [myOrders, trackingQuery, lastPlacedOrder, session]);
+
+  // Account switch / sign-out must not leak the previous account's
+  // cart, last order, or personal checkout data into the next one.
+  // A guest's first sign-in keeps the cart (that is how checkout is
+  // reached), so only a previously signed-in identity triggers this.
+  const previousUserIdRef = useRef<string | null>(session?.userId ?? null);
+  useEffect(() => {
+    const previousUserId = previousUserIdRef.current;
+    const nextUserId = session?.userId ?? null;
+    previousUserIdRef.current = nextUserId;
+    if (!shouldResetCustomerState(previousUserId, nextUserId)) return;
+    setCart([]);
+    setLastPlacedOrder(null);
+    setTrackingQuery('');
+    setTrackingOpen(false);
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerAddress('');
+    setOrderNotes('');
+    setCheckoutError('');
+    setIdempotencyKey(generateId('idem'));
+  }, [session?.userId]);
+
+  // Fulfillment follows the branch: delivery-only / pickup-only
+  // branches force the matching method, including after a branch
+  // switch or when the branch data first loads.
+  useEffect(() => {
+    if (!activeBranch) return;
+    setFulfillmentType((current) => resolveFulfillmentType(activeBranch, current));
+  }, [activeBranch?.id, activeBranch?.supportsPickup, activeBranch?.supportsDelivery]);
+
+  // Catalog slices: a live-loaded slice (even empty) is the truth;
+  // before live delivery the slug-resolved snapshot is used. Length
+  // never decides, so deleting everything cannot resurrect the
+  // resolved snapshot. Computed above the early returns (guarded for
+  // a not-yet-resolved org) so effects below can rely on them.
+  const pickSlice = <T,>(
+    slice: Parameters<typeof isLiveCatalogLoaded>[2],
+    liveItems: T[],
+    resolvedItems: T[] | undefined
+  ): T[] =>
+    pickCatalogSlice(
+      isLiveCatalogLoaded(liveCatalogLoaded, org?.id, slice),
+      liveItems,
+      resolved ? resolvedItems : undefined
+    );
+
+  const categories = org
+    ? [...pickSlice(
+        'categories',
+        db.categories.filter((c) => c.orgId === org.id),
+        resolved?.categories
+      )]
+        .filter((c) => c.isVisible)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+    : [];
+  const optionGroups = org
+    ? pickSlice('optionGroups', db.optionGroups.filter((g) => g.orgId === org.id), resolved?.optionGroups)
+    : [];
+  const addonGroups = org
+    ? pickSlice('addonGroups', db.addonGroups.filter((g) => g.orgId === org.id), resolved?.addonGroups)
+    : [];
+  const branchOverrides = org
+    ? pickSlice(
+        'branchOverrides',
+        db.branchOverrides.filter((o) => o.orgId === org.id),
+        resolved?.branchOverrides
+      )
+    : [];
+  const offers = org
+    ? pickSlice('offers', db.offers.filter((o) => o.orgId === org.id), resolved?.offers)
+    : [];
+  const banners = org
+    ? pickSlice('banners', db.banners.filter((b) => b.orgId === org.id), resolved?.banners)
+    : [];
+  const activeBanners = org
+    ? banners.filter((b) => {
+        if (b.orgId !== org.id || !b.isActive) return false;
+        const now = new Date();
+        if (b.startDate && new Date(b.startDate) > now) return false;
+        if (b.endDate) {
+          const end = new Date(b.endDate);
+          if (b.endDate.length === 10) end.setHours(23, 59, 59, 999);
+          if (now > end) return false;
+        }
+        return true;
+      })
+    : [];
+  const activeOffers = offers.filter((o) => isOfferCurrentlyValid(o, activeBranch?.id));
+
+  // Products of hidden/deleted categories never show, in any section.
+  const visibleCategoryIds = new Set(categories.map((c) => c.id));
+  const catalogProducts = org
+    ? pickSlice('products', db.products.filter((p) => p.orgId === org.id), resolved?.products).filter(
+        (p) => p.isVisibleInStore
+      )
+    : [];
+  // Only enforce the category filter once category data is actually
+  // known (live-delivered, slug-resolved, or non-empty cache);
+  // otherwise a products-first delivery would flash an empty menu.
+  const categoriesKnown =
+    isLiveCatalogLoaded(liveCatalogLoaded, org?.id, 'categories') ||
+    Boolean(resolved) ||
+    categories.length > 0;
+  const visibleCatalogProducts = categoriesKnown
+    ? filterProductsByVisibleCategories(catalogProducts, visibleCategoryIds)
+    : catalogProducts;
+
+  // If the selected category was hidden/deleted, fall back to "all"
+  // instead of stranding the customer on an empty filtered menu.
+  useEffect(() => {
+    if (
+      selectedCategoryId !== 'all' &&
+      org &&
+      (isLiveCatalogLoaded(liveCatalogLoaded, org.id, 'categories') || resolved) &&
+      !categories.some((c) => c.id === selectedCategoryId)
+    ) {
+      setSelectedCategoryId('all');
+    }
+    // categories identity changes per render; key on its ids instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCategoryId, org?.id, liveCatalogLoaded, resolved, categories.map((c) => c.id).join(',')]);
+
+  // Products filtered strictly by selected branch availability!
+  const allBranchProducts = visibleCatalogProducts
+    .map((product) => {
+      const pricing = activeBranch
+        ? computeProductBranchPricing({
+            product,
+            branchId: activeBranch.id,
+            overrides: branchOverrides,
+            offers,
+          })
+        : {
+            effectiveBasePrice: product.basePrice,
+            discountedPrice: product.basePrice,
+            discountPerUnit: 0,
+            appliedOffer: null,
+            isAvailableInBranch: product.isAvailable,
+          };
+      return { product, pricing };
+    })
+    .filter(({ pricing }) => pricing.isAvailableInBranch);
+
+  const visibleBranchProducts = allBranchProducts.filter(({ product }) => {
+    if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        product.name.toLowerCase().includes(q) || product.description.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const featuredProducts = [...allBranchProducts]
+    .sort((a, b) => b.pricing.discountPerUnit - a.pricing.discountPerUnit)
+    .slice(0, 6);
 
   const handleCustomerGoogleLogin = async () => {
     setAuthBusy(true);
@@ -292,85 +464,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     );
   }
 
-  const dbCategories = db.categories.filter((c) => c.orgId === org.id && c.isVisible);
-  const categories = (dbCategories.length > 0
-    ? dbCategories
-    : (resolved?.categories ?? []).filter((c) => c.isVisible)
-  ).sort((a, b) => a.sortOrder - b.sortOrder);
-
-  // Same resolved-fallback pattern as products: when the directory
-  // subscriptions have not supplied this org's catalog slices, use the
-  // slug-resolved snapshot so a shared link shows options/add-ons,
-  // branch pricing and offers too.
-  const dbOptionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
-  const optionGroups = dbOptionGroups.length > 0 ? dbOptionGroups : resolved?.optionGroups ?? [];
-  const dbAddonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
-  const addonGroups = dbAddonGroups.length > 0 ? dbAddonGroups : resolved?.addonGroups ?? [];
-  const dbBranchOverrides = db.branchOverrides.filter((o) => o.orgId === org.id);
-  const branchOverrides =
-    dbBranchOverrides.length > 0 ? dbBranchOverrides : resolved?.branchOverrides ?? [];
-  const dbOffers = db.offers.filter((o) => o.orgId === org.id);
-  const offers = dbOffers.length > 0 ? dbOffers : resolved?.offers ?? [];
-
-  const dbBanners = db.banners.filter((b) => b.orgId === org.id);
-  const banners =
-    dbBanners.length > 0 || liveBannersOrgId === org.id
-      ? dbBanners
-      : resolved?.banners ?? [];
-  const activeBanners = banners.filter((b) => {
-    if (b.orgId !== org.id || !b.isActive) return false;
-    const now = new Date();
-    if (b.startDate && new Date(b.startDate) > now) return false;
-    if (b.endDate) {
-      const end = new Date(b.endDate);
-      if (b.endDate.length === 10) end.setHours(23, 59, 59, 999);
-      if (now > end) return false;
-    }
-    return true;
-  });
-
-  const activeOffers = offers.filter((o) => isOfferCurrentlyValid(o, activeBranch?.id));
-
-  // Products filtered strictly by selected branch availability!
-  const dbProducts = db.products.filter((p) => p.orgId === org.id && p.isVisibleInStore);
-  const visibleCatalogProducts = dbProducts.length > 0
-    ? dbProducts
-    : (resolved?.products ?? []).filter((p) => p.isVisibleInStore);
-  const allBranchProducts = visibleCatalogProducts
-    .map((product) => {
-      const pricing = activeBranch
-        ? computeProductBranchPricing({
-            product,
-            branchId: activeBranch.id,
-            overrides: branchOverrides,
-            offers,
-          })
-        : {
-            effectiveBasePrice: product.basePrice,
-            discountedPrice: product.basePrice,
-            discountPerUnit: 0,
-            appliedOffer: null,
-            isAvailableInBranch: product.isAvailable,
-          };
-      return { product, pricing };
-    })
-    .filter(({ pricing }) => pricing.isAvailableInBranch);
-
-  const visibleBranchProducts = allBranchProducts.filter(({ product }) => {
-    if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        product.name.toLowerCase().includes(q) || product.description.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  const featuredProducts = [...allBranchProducts]
-    .sort((a, b) => b.pricing.discountPerUnit - a.pricing.discountPerUnit)
-    .slice(0, 6);
-
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
     setModalQty(1);
@@ -396,8 +489,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         .getElementById('store-menu')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (banner.targetType === 'branch' && banner.targetId) {
-      if (branches.some((b) => b.id === banner.targetId)) {
-        setSelectedBranchId(banner.targetId);
+      const targetBranch = branches.find((b) => b.id === banner.targetId);
+      if (targetBranch) {
+        setSelectedBranchId(targetBranch.id);
+        setFulfillmentType((current) => resolveFulfillmentType(targetBranch, current));
         setCart([]);
       }
     } else if (banner.targetType === 'product' && banner.targetId) {
@@ -408,7 +503,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         setSelectedCategoryId('all');
         setSearchQuery('');
         openProductDetail(found.product);
-      } else if (visibleCatalogProducts.some((prod) => prod.id === banner.targetId)) {
+      } else if (catalogProducts.some((prod) => prod.id === banner.targetId)) {
         showToast(
           t(
             language,
@@ -448,6 +543,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           return;
         }
         setSelectedBranchId(targetBranch.id);
+        setFulfillmentType((current) => resolveFulfillmentType(targetBranch, current));
         setCart([]);
       }
       setSelectedCategoryId('all');
@@ -516,26 +612,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     // price itself comes from computeProductBranchPricing so the cart
     // and the verified order apply the offer's discount scope the
     // same way (no duplicated manual price math here).
-    let extrasTotal = 0;
-    const summaryParts: string[] = [];
-    for (const grp of linkedOptionGroups) {
-      for (const choiceId of modalOptions[grp.id] ?? []) {
-        const ch = grp.choices.find((c) => c.id === choiceId);
-        if (ch) {
-          extrasTotal += ch.priceDelta;
-          summaryParts.push(`${grp.name}: ${ch.label}`);
-        }
-      }
-    }
-    for (const grp of linkedAddonGroups) {
-      for (const itemId of modalAddons[grp.id] ?? []) {
-        const it = grp.items.find((i) => i.id === itemId);
-        if (it) {
-          extrasTotal += it.price;
-          summaryParts.push(`+ ${it.label}`);
-        }
-      }
-    }
+    const { extrasTotal, summaryParts } = computeSelectedExtras({
+      optionGroups: linkedOptionGroups,
+      selectedOptionChoices: modalOptions,
+      addonGroups: linkedAddonGroups,
+      selectedAddonIds: modalAddons,
+    });
 
     const pricing = computeProductBranchPricing({
       product: prod,
@@ -562,6 +644,29 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     setCartOpen(true);
     showToast(t(language, 'تمت إضافة المنتج للسلة.', 'Added to cart.'), 'success');
   };
+
+  // Live modal total: unit price (with options/add-ons and any offer)
+  // from the pricing engine, times the chosen quantity.
+  const modalPricing =
+    activeProductModal && activeBranch
+      ? computeProductBranchPricing({
+          product: activeProductModal,
+          branchId: activeBranch.id,
+          overrides: branchOverrides,
+          offers,
+          extrasTotal: computeSelectedExtras({
+            optionGroups: optionGroups.filter((g) =>
+              activeProductModal.optionGroupIds.includes(g.id)
+            ),
+            selectedOptionChoices: modalOptions,
+            addonGroups: addonGroups.filter((g) =>
+              activeProductModal.addonGroupIds.includes(g.id)
+            ),
+            selectedAddonIds: modalAddons,
+          }).extrasTotal,
+        })
+      : null;
+  const modalTotal = modalPricing ? modalPricing.discountedPrice * modalQty : 0;
 
   const cartSubtotalEstimate = cart.reduce(
     (sum, item) => sum + item.unitEstimatedPrice * item.quantity,
@@ -892,7 +997,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToSection('store-featured')}
-                className="rounded-full border border-white/25 bg-white/5 px-7 py-3 text-sm font-black text-white transition hover:border-store-accent hover:text-store-accent-on-primary"
+                className="rounded-full border border-white/25 bg-white/5 px-7 py-3 text-sm font-black text-store-on-primary transition hover:border-store-accent hover:text-store-accent-on-primary"
               >
                 {t(language, 'الوجبات المميزة', 'Featured dishes')}
               </button>
@@ -967,7 +1072,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <select
                   value={activeBranch?.id ?? ''}
                   onChange={(e) => {
+                    const nextBranch = branches.find((b) => b.id === e.target.value);
                     setSelectedBranchId(e.target.value);
+                    if (nextBranch) {
+                      setFulfillmentType((current) =>
+                        resolveFulfillmentType(nextBranch, current)
+                      );
+                    }
                     setCart([]);
                   }}
                   className="mt-0.5 w-full bg-transparent text-sm font-black outline-none"
@@ -1006,9 +1117,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 {t(language, 'التوصيل والاستلام', 'Delivery & pickup')}
               </span>
               <span className="block text-sm font-black">
-                {activeBranch?.supportsDelivery
-                  ? `${t(language, 'رسم التوصيل', 'Delivery fee')} ${formatCurrency(activeBranch.deliveryFee, org.currency, language)}`
-                  : t(language, 'استلام من الفرع', 'Branch pickup')}
+                {!activeBranch
+                  ? t(language, 'لا يوجد فرع مفتوح حالياً', 'No open branch right now')
+                  : activeBranch.supportsDelivery
+                    ? `${t(language, 'رسم التوصيل', 'Delivery fee')} ${formatCurrency(activeBranch.deliveryFee, org.currency, language)}`
+                    : activeBranch.supportsPickup
+                      ? t(language, 'استلام من الفرع', 'Branch pickup')
+                      : t(language, 'التوصيل والاستلام غير متاحين حالياً', 'Delivery and pickup unavailable')}
                 {activeBranch?.supportsPickup && activeBranch?.supportsDelivery
                   ? ` · ${t(language, 'استلام متاح', 'Pickup available')}`
                   : ''}
@@ -1351,6 +1466,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         title={activeProductModal?.name ?? ''}
         subtitle={activeProductModal?.description}
       >
+        {activeProductModal && !activeBranch && (
+          <div className="space-y-4 text-center py-4">
+            <Clock className="mx-auto h-10 w-10 text-store-accent" />
+            <p className="text-sm font-bold">
+              {t(language, 'لا يوجد فرع مفتوح حالياً', 'No open branch right now')}
+            </p>
+            <p className="mx-auto max-w-sm text-xs leading-6 text-stone-500 dark:text-stone-400">
+              {t(
+                language,
+                'لا يمكن إضافة المنتجات إلى السلة أو إرسال طلب حتى يفتح أحد فروع المتجر. يمكنك تصفح المنيو الآن والعودة وقت العمل.',
+                'Products cannot be added to the cart or ordered until a branch opens. You can browse the menu now and come back during working hours.'
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveProductModal(null)}
+              className="rounded-lg bg-store-primary px-5 py-2.5 text-sm font-semibold text-store-on-primary"
+            >
+              {t(language, 'تصفح المنيو', 'Browse the menu')}
+            </button>
+          </div>
+        )}
         {activeProductModal && activeBranch && (
           <div className="space-y-5">
             {activeProductModal.imageDataUrl && (
@@ -1395,9 +1532,20 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                                 type={isSingleChoice ? 'radio' : 'checkbox'}
                                 name={`opt-${grp.id}`}
                                 checked={checked}
+                                onClick={() => {
+                                  // A checked radio never fires change on
+                                  // re-click, so toggling lives on click:
+                                  // an optional single choice deselects.
+                                  if (isSingleChoice) {
+                                    setModalOptions({
+                                      ...modalOptions,
+                                      [grp.id]: toggleSingleChoiceOption(chosen, ch.id, minSelect),
+                                    });
+                                  }
+                                }}
                                 onChange={() => {
                                   if (isSingleChoice) {
-                                    setModalOptions({ ...modalOptions, [grp.id]: [ch.id] });
+                                    // Handled in onClick (deselect support).
                                   } else if (checked) {
                                     setModalOptions({
                                       ...modalOptions,
@@ -1510,13 +1658,27 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
+              <div className="text-end">
+                <div className="text-[11px] text-stone-500">
+                  {t(language, 'الإجمالي مع الخيارات', 'Total with options')}
+                  {modalPricing && modalQty > 1
+                    ? ` · ${formatCurrency(modalPricing.discountedPrice, org.currency, language)} × ${modalQty}`
+                    : ''}
+                </div>
+                <div className="font-mono-num text-base font-black text-store-accent-ink dark:text-store-accent">
+                  {formatCurrency(modalTotal, org.currency, language)}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={handleAddToCart}
-                className="px-6 py-2.5 rounded-lg text-white text-sm font-semibold"
-                style={{ backgroundColor: 'var(--store-primary)' }}
+                className="px-6 py-2.5 rounded-lg bg-store-primary text-store-on-primary text-sm font-semibold"
               >
                 {t(language, 'إضافة إلى السلة', 'Add to Cart')}
+                {' · '}
+                <span className="font-mono-num">
+                  {formatCurrency(modalTotal, org.currency, language)}
+                </span>
               </button>
             </div>
           </div>
@@ -1615,6 +1777,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         </div>
 
                         <div className="text-xs font-bold">{t(language, 'طريقة الاستلام', 'Fulfillment Method')}</div>
+                        {!branchSupportsAnyFulfillment(activeBranch) && (
+                          <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                            {!activeBranch
+                              ? t(language, 'لا يوجد فرع مفتوح حالياً، فلا يمكن إرسال الطلب الآن.', 'No open branch right now, so the order cannot be submitted yet.')
+                              : t(language, 'هذا الفرع لا يدعم التوصيل ولا الاستلام حالياً، فلا يمكن إرسال الطلب منه.', 'This branch supports neither delivery nor pickup right now, so orders cannot be submitted from it.')}
+                          </p>
+                        )}
                         <div className="grid grid-cols-2 gap-2">
                           {activeBranch?.supportsPickup && (
                             <button
@@ -1710,9 +1879,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   <button
                     type="submit"
                     form="checkout-form"
-                    disabled={placingOrder}
-                    className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--store-primary)' }}
+                    disabled={placingOrder || !branchSupportsAnyFulfillment(activeBranch)}
+                    className="w-full py-3 rounded-xl bg-store-primary text-store-on-primary text-sm font-bold disabled:opacity-60"
                   >
                     {placingOrder
                       ? t(language, 'جاري إرسال الطلب...', 'Submitting order...')

@@ -9,6 +9,7 @@ import {
   linkWithPopup,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -37,6 +38,13 @@ import {
 } from '../types/metjar';
 import { OperationType, getFirebaseServices, handleFirestoreError } from './firebaseClient';
 import { AuthSessionState, createAuthSessionGate } from './authSessionGate';
+import {
+  firebaseErrorCode,
+  mapAuthErrorToArabic,
+  toArabicFirebaseError,
+} from './firebaseErrors';
+
+export { isEmailAlreadyInUseError, mapAuthErrorToArabic } from './firebaseErrors';
 
 export type LoginMethod = 'google' | 'password';
 
@@ -136,36 +144,6 @@ export function isEmailVerifiedForAccess(params: {
   providerIds: string[];
 }): boolean {
   return params.emailVerified || params.providerIds.includes('google.com');
-}
-
-const AUTH_ERROR_MESSAGES_AR: Record<string, string> = {
-  'auth/popup-closed-by-user': 'أُغلقت نافذة تسجيل الدخول قبل إكمالها. حاول مرة أخرى.',
-  'auth/cancelled-popup-request': 'أُلغي طلب تسجيل الدخول. حاول مرة أخرى.',
-  'auth/popup-blocked': 'حظر المتصفح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مجدداً.',
-  'auth/unauthorized-domain': 'هذا النطاق غير مصرح به لتسجيل الدخول في Firebase. أضفه إلى النطاقات المسموحة ثم حاول مجدداً.',
-  'auth/invalid-credential': 'بيانات الدخول غير صحيحة. تحقق من البريد وكلمة المرور.',
-  'auth/wrong-password': 'كلمة المرور غير صحيحة.',
-  'auth/user-not-found': 'لا يوجد حساب بهذا البريد.',
-  'auth/user-disabled': 'تم تعطيل هذا الحساب من قبل الإدارة.',
-  'auth/too-many-requests': 'محاولات دخول كثيرة. انتظر قليلاً ثم حاول مجدداً.',
-  'auth/network-request-failed': 'تعذر الاتصال بالشبكة أثناء تسجيل الدخول. تحقق من اتصالك وحاول مجدداً.',
-  'auth/operation-not-allowed': 'طريقة تسجيل الدخول هذه غير مفعلة في Firebase.',
-  'auth/account-exists-with-different-credential': 'يوجد حساب مسجل مسبقاً بطريقة دخول مختلفة لهذا البريد.',
-  'permission-denied': 'رفضت قواعد Firestore التحقق من صلاحياتك. تحقق من نشر القواعد المحدّثة ثم حاول مجدداً.',
-};
-
-/** Every sign-in failure surfaces as a clear Arabic message, never silent/raw JSON. */
-export function mapAuthErrorToArabic(error: unknown, fallback: string): string {
-  const err = error as { code?: string; message?: string };
-  if (err?.code && AUTH_ERROR_MESSAGES_AR[err.code]) return AUTH_ERROR_MESSAGES_AR[err.code];
-  const message = err?.message ?? '';
-  // Firestore handler errors arrive as JSON; translate permission failures.
-  if (message.includes('permission-denied') || message.includes('Missing or insufficient permissions')) {
-    return AUTH_ERROR_MESSAGES_AR['permission-denied'];
-  }
-  // Preserve our own already-clear Arabic messages.
-  if (/[\u0600-\u06FF]/.test(message) && !message.startsWith('{')) return message;
-  return fallback;
 }
 
 function buildGoogleProvider(): GoogleAuthProvider {
@@ -338,24 +316,66 @@ export async function signInWithEmailForPortal(
   if (!services) {
     throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
   }
-  const cred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
-  if (!cred.user.emailVerified) {
-    await sendEmailVerification(cred.user);
-    return {
-      status: 'needs_email_verification',
-      email: cred.user.email ?? email,
-      message: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الوصول الإداري.',
-    };
-  }
+  try {
+    const cred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
+    if (!cred.user.emailVerified) {
+      await sendEmailVerification(cred.user);
+      return {
+        status: 'needs_email_verification',
+        email: cred.user.email ?? email,
+        message: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الوصول الإداري.',
+      };
+    }
 
-  const session = await resolveUserSessionFromFirestore(cred.user);
-  if (!isResolvedRoleAuthorizedForPortal(portalRole, session.role)) {
-    await signOut(services.auth);
-    throw new Error(
-      'هذا الحساب لا يملك صلاحية الدخول لهذه البوابة. لا يمكن الترقية التلقائية للأدوار.'
-    );
+    const session = await resolveUserSessionFromFirestore(cred.user);
+    if (!isResolvedRoleAuthorizedForPortal(portalRole, session.role)) {
+      await signOut(services.auth).catch(() => undefined);
+      throw new Error(
+        'هذا الحساب لا يملك صلاحية الدخول لهذه البوابة. لا يمكن الترقية التلقائية للأدوار.'
+      );
+    }
+    return { status: 'authenticated', session };
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر تسجيل الدخول بالبريد. تحقق من بياناتك وحاول مجدداً.');
   }
-  return { status: 'authenticated', session };
+}
+
+/**
+ * Honest conditional wording: we never claim an account exists or
+ * that mail definitely arrived — only that a reset link is sent when
+ * the address is registered.
+ */
+export const PASSWORD_RESET_SENT_MESSAGE_AR =
+  'إن كان هذا البريد مسجلاً في مِتجار، فسيصلك رابط إعادة تعيين كلمة المرور خلال دقائق. تحقق من صندوق الوارد والبريد غير المرغوب.';
+
+/**
+ * Sends a Firebase password-reset email for the email/password
+ * portals. Unknown addresses resolve with the same conditional
+ * message instead of leaking whether an account exists; real
+ * failures (network, throttling, invalid email) throw Arabic errors.
+ */
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('أدخل بريدك الإلكتروني أولاً ثم اضغط «نسيت كلمة المرور؟».');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('البريد الإلكتروني غير صحيح. تحقق من كتابته ثم حاول مجدداً.');
+  }
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  try {
+    await sendPasswordResetEmail(services.auth, cleanEmail);
+  } catch (error) {
+    const code = firebaseErrorCode(error);
+    if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
+      return { message: PASSWORD_RESET_SENT_MESSAGE_AR };
+    }
+    throw toArabicFirebaseError(error, 'تعذر إرسال رابط إعادة تعيين كلمة المرور. حاول مجدداً.');
+  }
+  return { message: PASSWORD_RESET_SENT_MESSAGE_AR };
 }
 
 export async function signInWithGoogleForPortal(
@@ -430,20 +450,24 @@ export async function completePendingCredentialLink(
     throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
   }
 
-  const userCred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
-  if (!userCred.user.emailVerified) {
-    throw new Error('يجب أن يكون البريد الإلكتروني مؤكداً قبل ربط مزود دخول آخر.');
+  try {
+    const userCred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
+    if (!userCred.user.emailVerified) {
+      throw new Error('يجب أن يكون البريد الإلكتروني مؤكداً قبل ربط مزود دخول آخر.');
+    }
+
+    await linkWithCredential(userCred.user, pendingCredential);
+    const session = await resolveUserSessionFromFirestore(userCred.user);
+
+    if (!isResolvedRoleAuthorizedForPortal(portalRole, session.role)) {
+      await signOut(services.auth).catch(() => undefined);
+      throw new Error('تم ربط المزود لكن الحساب لا يملك صلاحية الدخول لهذه البوابة.');
+    }
+
+    return { status: 'authenticated', session };
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر التحقق من كلمة المرور وربط حساب Google. حاول مجدداً.');
   }
-
-  await linkWithCredential(userCred.user, pendingCredential);
-  const session = await resolveUserSessionFromFirestore(userCred.user);
-
-  if (!isResolvedRoleAuthorizedForPortal(portalRole, session.role)) {
-    await signOut(services.auth);
-    throw new Error('تم ربط المزود لكن الحساب لا يملك صلاحية الدخول لهذه البوابة.');
-  }
-
-  return { status: 'authenticated', session };
 }
 
 /**
@@ -454,8 +478,12 @@ export async function linkGoogleToSignedInAccount(): Promise<string[]> {
   if (!services?.auth.currentUser) {
     throw new Error('يجب تسجيل الدخول أولاً.');
   }
-  const result = await linkWithPopup(services.auth.currentUser, buildGoogleProvider());
-  return result.user.providerData.map((p) => p.providerId);
+  try {
+    const result = await linkWithPopup(services.auth.currentUser, buildGoogleProvider());
+    return result.user.providerData.map((p) => p.providerId);
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر ربط حساب Google. حاول مجدداً.');
+  }
 }
 
 /**
@@ -471,8 +499,12 @@ export async function linkEmailPasswordToSignedInAccount(password: string): Prom
     throw new Error('كلمة المرور يجب أن لا تقل عن 8 أحرف.');
   }
   const credential = EmailAuthProvider.credential(user.email, password);
-  const result = await linkWithCredential(user, credential);
-  return result.user.providerData.map((p) => p.providerId);
+  try {
+    const result = await linkWithCredential(user, credential);
+    return result.user.providerData.map((p) => p.providerId);
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر ربط كلمة المرور بحسابك. حاول مجدداً.');
+  }
 }
 
 /**
@@ -491,16 +523,22 @@ export async function registerInvitedUserWithEmail(params: {
   if (params.password.length < 8) {
     throw new Error('كلمة المرور يجب أن لا تقل عن 8 أحرف.');
   }
-  const cred = await createUserWithEmailAndPassword(
-    services.auth,
-    params.email.trim(),
-    params.password
-  );
-  if (params.name.trim()) {
-    await updateProfile(cred.user, { displayName: params.name.trim() });
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      services.auth,
+      params.email.trim(),
+      params.password
+    );
+    if (params.name.trim()) {
+      await updateProfile(cred.user, { displayName: params.name.trim() });
+    }
+    await sendEmailVerification(cred.user);
+    return { needsVerification: true };
+  } catch (error) {
+    // Arabic message for the user; the original code (notably
+    // auth/email-already-in-use) stays on the error for the UI.
+    throw toArabicFirebaseError(error, 'تعذر إنشاء بيانات الدخول. حاول مجدداً.');
   }
-  await sendEmailVerification(cred.user);
-  return { needsVerification: true };
 }
 
 /**
@@ -614,66 +652,71 @@ export async function ensureUserProfile(user: User): Promise<void> {
 }
 
 export async function acceptRoleInvitation(invite: RoleInvitation): Promise<UserSession> {
-  const services = getFirebaseServices();
-  const user = services?.auth.currentUser;
-  if (!services || !user) {
-    throw new Error('يجب تسجيل الدخول أولاً لقبول الدعوة.');
-  }
-  if (
-    !isEmailVerifiedForAccess({
-      emailVerified: user.emailVerified,
-      providerIds: user.providerData.map((p) => p.providerId),
-    }) ||
-    (user.email || '').toLowerCase() !== invite.invitedEmail.toLowerCase()
-  ) {
-    throw new Error('البريد الإلكتروني غير مؤكد أو لا يطابق البريد المدعو.');
-  }
-
-  // A platform admin must never be demoted by an organization/employee
-  // invitation: reject clearly before writing anything.
-  assertCanAcceptRoleInvitation({
-    hasActivePlatformAdminRecord: Boolean(await fetchActivePlatformAdminRecord(user)),
-  });
-
-  // Ensure base customer profile exists before atomic role claim update
-  await ensureUserProfile(user);
-
-  const batch = writeBatch(services.db);
-  const inviteRef = doc(services.db, 'invitations', invite.id);
-  const userRef = doc(services.db, 'users', user.uid);
-
-  batch.update(inviteRef, {
-    status: 'accepted',
-    acceptedByUid: user.uid,
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.update(userRef, {
-    name: user.displayName || invite.invitedName || user.email || 'Member',
-    role: invite.targetRole,
-    organizationId: invite.organizationId,
-    branchIds: invite.branchIds,
-    permissions: invite.permissions,
-    isActive: true,
-    claimedInviteId: invite.id,
-    updatedAt: serverTimestamp(),
-    // Normalize legacy profile docs (extra fields, missing name/branchIds/
-    // isActive) in the same atomic batch; deleteField is a no-op when the
-    // field is absent. Rules Action 4 allows deleting exactly these five.
-    branchId: deleteField(),
-    displayName: deleteField(),
-    emailVerified: deleteField(),
-    lastLoginAt: deleteField(),
-    status: deleteField(),
-  });
-
   try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `invitations/${invite.id}`);
-  }
+    const services = getFirebaseServices();
+    const user = services?.auth.currentUser;
+    if (!services || !user) {
+      throw new Error('يجب تسجيل الدخول أولاً لقبول الدعوة.');
+    }
+    if (
+      !isEmailVerifiedForAccess({
+        emailVerified: user.emailVerified,
+        providerIds: user.providerData.map((p) => p.providerId),
+      }) ||
+      (user.email || '').toLowerCase() !== invite.invitedEmail.toLowerCase()
+    ) {
+      throw new Error('البريد الإلكتروني غير مؤكد أو لا يطابق البريد المدعو.');
+    }
 
-  return resolveUserSessionFromFirestore(user);
+    // A platform admin must never be demoted by an organization/employee
+    // invitation: reject clearly before writing anything.
+    assertCanAcceptRoleInvitation({
+      hasActivePlatformAdminRecord: Boolean(await fetchActivePlatformAdminRecord(user)),
+    });
+
+    // Ensure base customer profile exists before atomic role claim update
+    await ensureUserProfile(user);
+
+    const batch = writeBatch(services.db);
+    const inviteRef = doc(services.db, 'invitations', invite.id);
+    const userRef = doc(services.db, 'users', user.uid);
+
+    batch.update(inviteRef, {
+      status: 'accepted',
+      acceptedByUid: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.update(userRef, {
+      name: user.displayName || invite.invitedName || user.email || 'Member',
+      role: invite.targetRole,
+      organizationId: invite.organizationId,
+      branchIds: invite.branchIds,
+      permissions: invite.permissions,
+      isActive: true,
+      claimedInviteId: invite.id,
+      updatedAt: serverTimestamp(),
+      // Normalize legacy profile docs (extra fields, missing name/branchIds/
+      // isActive) in the same atomic batch; deleteField is a no-op when the
+      // field is absent. Rules Action 4 allows deleting exactly these five.
+      branchId: deleteField(),
+      displayName: deleteField(),
+      emailVerified: deleteField(),
+      lastLoginAt: deleteField(),
+      status: deleteField(),
+    });
+
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `invitations/${invite.id}`);
+    }
+
+    return resolveUserSessionFromFirestore(user);
+  } catch (error) {
+    // Never surface handleFirestoreError JSON to the invitee.
+    throw toArabicFirebaseError(error, 'تعذر قبول الدعوة. تحقق من تأكيد بريدك ثم حاول مجدداً.');
+  }
 }
 
 export async function createFirestoreInvitation(params: {
