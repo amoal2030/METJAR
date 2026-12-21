@@ -978,6 +978,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         isOpen={autoImagesOpen}
         onClose={() => setAutoImagesOpen(false)}
         products={products}
+        categories={categories}
         language={language}
         onSaveImage={async (product, imageDataUrl) => {
           await saveProduct(org.id, {

@@ -17,6 +17,8 @@
 export interface ProductImageResult {
   id: string;
   title: string;
+  /** Source description/categories/tags, used only for relevance ranking. */
+  description?: string;
   /** Small preview for the results grid. */
   thumbUrl: string;
   /** Larger version downloaded and saved onto the product. */
@@ -79,19 +81,303 @@ const FOOD_TERMS: Array<[RegExp, string]> = [
   [/خبز/, 'bread'],
 ];
 
-/** Candidate queries for a product name, best first, de-duplicated. */
-export function imageSearchQueries(productName: string): string[] {
-  const name = productName.trim().replace(/\s+/g, ' ');
-  if (!name) return [];
-  const queries: string[] = [];
-  for (const [pattern, english] of FOOD_TERMS) {
-    if (pattern.test(name)) {
-      queries.push(english);
-      break;
+/**
+ * Category context is what disambiguates a bare product name:
+ * «طبقات» alone is rock strata, but «عصير طبقات» in the juices
+ * category is a layered juice (reported 2026-12-21). Each known
+ * category contributes an Arabic query prefix, an English food term,
+ * and the English words a relevant result title/description should
+ * contain.
+ */
+interface CategoryTerm {
+  pattern: RegExp;
+  arabicPrefix: string;
+  english: string;
+  keywords: string[];
+  kind: 'food' | 'drink';
+}
+
+const CATEGORY_TERMS: CategoryTerm[] = [
+  { pattern: /عصائر|عصير/, arabicPrefix: 'عصير', english: 'juice', keywords: ['juice', 'smoothie', 'drink', 'beverage'], kind: 'drink' },
+  { pattern: /مشروبات ساخنة|ساخن/, arabicPrefix: 'مشروب ساخن', english: 'hot drink', keywords: ['coffee', 'tea', 'hot drink', 'cappuccino', 'latte'], kind: 'drink' },
+  { pattern: /مشروبات|مشروب/, arabicPrefix: 'مشروب', english: 'drink', keywords: ['drink', 'beverage', 'juice', 'soda', 'cola'], kind: 'drink' },
+  { pattern: /بروستد|دجاج مقلي|كرسبي/, arabicPrefix: 'بروستد', english: 'fried chicken', keywords: ['fried chicken', 'chicken', 'broasted'], kind: 'food' },
+  { pattern: /مشويات|مشوي|شواية|إيدامات|ايدامات/, arabicPrefix: 'مشويات', english: 'grilled food', keywords: ['grilled', 'grill', 'kebab', 'skewer', 'barbecue', 'bbq'], kind: 'food' },
+  { pattern: /شاورما/, arabicPrefix: 'شاورما', english: 'shawarma', keywords: ['shawarma', 'wrap', 'sandwich'], kind: 'food' },
+  { pattern: /بيتزا/, arabicPrefix: 'بيتزا', english: 'pizza', keywords: ['pizza'], kind: 'food' },
+  { pattern: /باستا|مكرونة|معكرونة/, arabicPrefix: 'باستا', english: 'pasta', keywords: ['pasta', 'spaghetti', 'noodles'], kind: 'food' },
+  { pattern: /فطائر|فطيرة|معجنات/, arabicPrefix: 'فطيرة', english: 'savory pastry', keywords: ['pastry', 'pie', 'fatayer', 'manakish'], kind: 'food' },
+  { pattern: /ساندويش|سندويش|برجر/, arabicPrefix: 'ساندويش', english: 'sandwich', keywords: ['sandwich', 'burger', 'wrap'], kind: 'food' },
+  { pattern: /بطاطس/, arabicPrefix: 'بطاطس', english: 'french fries', keywords: ['french fries', 'fries', 'potato'], kind: 'food' },
+  { pattern: /مقبلات|مقبالت|مازة/, arabicPrefix: 'مقبلات', english: 'appetizer', keywords: ['appetizer', 'hummus', 'mezze', 'dip', 'starter'], kind: 'food' },
+  { pattern: /حلويات|حلو/, arabicPrefix: 'حلوى', english: 'dessert', keywords: ['dessert', 'cake', 'sweet', 'kunafa', 'baklava'], kind: 'food' },
+  { pattern: /سلطات|سلطة/, arabicPrefix: 'سلطة', english: 'salad', keywords: ['salad'], kind: 'food' },
+  { pattern: /شوربات|شوربة/, arabicPrefix: 'شوربة', english: 'soup', keywords: ['soup'], kind: 'food' },
+  { pattern: /أرز|رز|كبسة/, arabicPrefix: 'رز', english: 'rice dish', keywords: ['rice', 'kabsa', 'biryani'], kind: 'food' },
+  { pattern: /وجبات|وجبة/, arabicPrefix: 'وجبة', english: 'meal', keywords: ['meal', 'dish', 'food', 'plate'], kind: 'food' },
+  { pattern: /قهوة|كافيه/, arabicPrefix: 'قهوة', english: 'coffee', keywords: ['coffee', 'latte', 'cappuccino', 'espresso'], kind: 'drink' },
+];
+
+/** Product modifiers that carry the dish's identity in English. */
+const PRODUCT_MODIFIERS: Array<[RegExp, string]> = [
+  [/طبقات/, 'layered'],
+  [/سبيشل|خاص/, 'special'],
+  [/نقانق/, 'sausage'],
+  [/فاهيتا/, 'fajita'],
+  [/مشكل/, 'mixed'],
+  [/صاروخ/, 'large wrap'],
+  [/حليب/, 'milk'],
+  [/جبن/, 'cheese'],
+  [/حراق|حار/, 'spicy'],
+  [/عادي/, 'regular'],
+  [/دجاج/, 'chicken'],
+  [/لحم/, 'meat'],
+  [/خضار/, 'vegetable'],
+  [/ثوم/, 'garlic'],
+  [/عسل/, 'honey'],
+  [/زعتر/, 'zaatar'],
+  [/بيبروني/, 'pepperoni'],
+  [/رانش/, 'ranch'],
+  [/باربكيو/, 'barbecue'],
+  [/تونا/, 'tuna'],
+  [/كوكتيل/, 'cocktail'],
+  [/بيبسي/, 'pepsi'],
+];
+
+function cleanText(value?: string): string {
+  return (value ?? '').trim().replace(/\s+/g, ' ');
+}
+
+function categoryTerm(categoryName?: string): CategoryTerm | undefined {
+  const category = cleanText(categoryName);
+  if (!category) return undefined;
+  return CATEGORY_TERMS.find(({ pattern }) => pattern.test(category));
+}
+
+function translatedProductTerm(
+  productName: string,
+  term?: CategoryTerm
+): string | undefined {
+  const matches = FOOD_TERMS.filter(([pattern]) => pattern.test(productName));
+  if (term) {
+    // Prefer the term that belongs to the category: «فطيرة فاهيتا
+    // الدجاج» is a pastry, not a generic chicken dish.
+    const inCategory = matches.find(([, english]) =>
+      term.keywords.some((k) => english.includes(k) || k.includes(english))
+    );
+    if (inCategory) return inCategory[1];
+  }
+  return matches[0]?.[1];
+}
+
+function productModifiers(productName: string, base?: string): string[] {
+  const words: string[] = [];
+  for (const [pattern, english] of PRODUCT_MODIFIERS) {
+    if (!pattern.test(productName)) continue;
+    for (const word of english.split(' ')) {
+      if (base?.split(' ').includes(word)) continue;
+      if (!words.includes(word)) words.push(word);
     }
   }
-  if (!queries.includes(name)) queries.push(name);
+  return words;
+}
+
+/** Join query parts without repeating a word already present. */
+function joinQueryParts(parts: Array<string | undefined>): string {
+  const words: string[] = [];
+  for (const part of parts) {
+    for (const word of cleanText(part).split(' ').filter(Boolean)) {
+      if (!words.some((w) => w.toLowerCase() === word.toLowerCase())) {
+        words.push(word);
+      }
+    }
+  }
+  return words.join(' ');
+}
+
+/**
+ * Candidate queries for a product in its category, best first:
+ * category+product in English, category+product in Arabic
+ * («عصير طبقات»), translated product + food/drink, and only then
+ * the category alone as a last resort. Without a category the old
+ * product-only behaviour remains.
+ */
+export function imageSearchQueries(
+  productName: string,
+  categoryName?: string
+): string[] {
+  const name = cleanText(productName);
+  if (!name) return [];
+  const category = cleanText(categoryName);
+  const term = categoryTerm(category);
+  const translated = translatedProductTerm(name, term);
+  const modifiers = productModifiers(name, translated);
+  const queries: string[] = [];
+  const push = (query: string) => {
+    const cleaned = cleanText(query);
+    if (cleaned && !queries.includes(cleaned)) queries.push(cleaned);
+  };
+
+  if (term) {
+    // English category + product: modifiers lead («layered juice»,
+    // «special pizza», «sausage pasta»); a translated product term
+    // already containing the category word is not repeated
+    // («fried chicken», not «fried chicken chicken»).
+    const englishProduct =
+      translated ??
+      (term.kind === 'drink' && modifiers.includes('layered')
+        ? 'layered fruit'
+        : modifiers.join(' '));
+    push(
+      translated &&
+        (translated.includes(term.english) || term.english.includes(translated))
+        ? joinQueryParts([modifiers.join(' '), translated])
+        : joinQueryParts([modifiers.join(' '), englishProduct, term.english])
+    );
+    // Arabic category + product, exactly as the manager asked:
+    // «عصير طبقات» — unless the name already starts with the prefix.
+    push(
+      name.startsWith(term.arabicPrefix)
+        ? name
+        : `${term.arabicPrefix} ${name}`
+    );
+    // Translated product + food/drink.
+    if (englishProduct) {
+      push(joinQueryParts([modifiers.join(' '), englishProduct, term.kind]));
+    }
+    // Category alone, last resort.
+    push(term.english);
+    return queries;
+  }
+
+  if (category) {
+    // Unknown category: still build the query on it, both languages.
+    if (translated) push(joinQueryParts([modifiers.join(' '), translated]));
+    push(`${category} ${name}`);
+    if (translated) push(joinQueryParts([translated, 'food']));
+    push(category);
+    return queries;
+  }
+
+  if (translated) push(translated);
+  push(name);
   return queries;
+}
+
+const FOOD_WORDS = [
+  'food', 'dish', 'meal', 'plate', 'restaurant', 'cuisine', 'recipe',
+  'drink', 'beverage', 'juice', 'smoothie', 'coffee', 'tea', 'pizza',
+  'pasta', 'burger', 'sandwich', 'shawarma', 'kebab', 'hummus',
+  'salad', 'soup', 'dessert', 'cake', 'pastry', 'fries', 'chicken',
+  'grilled', 'fried', 'cheese', 'bread', 'rice', 'cola', 'soda',
+];
+
+/** Clearly non-food subjects a bare name can drag in («طبقات» strata). */
+const NON_FOOD_WORDS = [
+  'rock', 'geology', 'geological', 'strata', 'stratum', 'landscape',
+  'mountain', 'cliff', 'canyon', 'desert', 'valley', 'person', 'woman',
+  'man ', 'portrait', 'people', 'building', 'street', 'city', 'car',
+  'animal', 'dog', 'cat', 'bird', 'flower', 'tree', 'forest', 'beach',
+  'sea ', 'ocean', 'river', 'lake', 'sky', 'cloud', 'map', 'flag',
+  'logo', 'icon', 'diagram', 'chart', 'poster', 'book', 'museum',
+  'child', 'boy', 'girl', 'face', 'vendor', 'machine', 'container',
+  'deposit', 'recycling', 'factory', 'processing', 'spacecraft',
+  'alcohol', 'beer', 'wine', 'whisky', 'whiskey', 'vodka', 'cocktail',
+  'jägermeister', 'liqueur', 'champagne',
+];
+
+/**
+ * Rank results by relevance to the product's category and drop the
+ * clearly non-food ones when a food alternative exists. A result is
+ * only acceptable when its title/description carries a category or
+ * food/drink word and no strong non-food signal; opaque filenames
+ * are rejected so the next, broader query can do better instead of
+ * saving the first blind hit.
+ */
+export function rankProductImageResults(
+  results: ProductImageResult[],
+  productName: string,
+  categoryName?: string
+): ProductImageResult[] {
+  const term = categoryTerm(categoryName);
+  const translated = translatedProductTerm(productName, term);
+  const categoryWords = term?.keywords ?? [];
+  const productWords = [
+    ...(translated?.split(' ') ?? []),
+    ...productModifiers(productName, translated),
+  ].filter((w) => w.length > 2 && w !== 'dish');
+  // Spelling variants Commons uses for the same dish.
+  if (productWords.includes('hummus')) productWords.push('houmous');
+  if (productWords.includes('pasta')) productWords.push('spaghetti', 'noodles');
+  if (productWords.includes('grilled')) productWords.push('grill');
+  if (productWords.includes('layered')) productWords.push('layer', 'layers');
+  const arabicWords = `${cleanText(categoryName)} ${cleanText(productName)}`
+    .split(' ')
+    .filter((w) => w.length > 2);
+  const brands = [
+    'kfc', "mcdonald", 'chowking', 'pizza express', 'burger king',
+    'starbucks', 'subway', 'domino',
+  ];
+
+  const scored = results.map((result, index) => {
+    const title = ` ${result.title.toLowerCase().replace(/[_-]+/g, ' ')} `;
+    const description = ` ${(result.description ?? '').toLowerCase().replace(/[_-]+/g, ' ')} `;
+    let score = 0;
+    let titleRelevant = false;
+    for (const word of categoryWords) {
+      if (title.includes(word)) { score += 8; titleRelevant = true; }
+      else if (description.includes(word)) score += 3;
+    }
+    let productInTitle = false;
+    let productAnywhere = false;
+    for (const word of productWords) {
+      if (title.includes(word)) {
+        score += 7;
+        titleRelevant = true;
+        productInTitle = true;
+        productAnywhere = true;
+      } else if (description.includes(word)) {
+        score += 3;
+        productAnywhere = true;
+      }
+    }
+    for (const word of FOOD_WORDS) {
+      if (title.includes(` ${word}`) || title.includes(`${word} `)) {
+        score += 4;
+        titleRelevant = true;
+        break;
+      }
+      if (description.includes(word)) { score += 2; break; }
+    }
+    for (const word of arabicWords) {
+      if (title.includes(word)) { score += 7; titleRelevant = true; }
+      else if (description.includes(word)) score += 3;
+    }
+    const nonFoodTitle = NON_FOOD_WORDS.some((word) => title.includes(word));
+    for (const word of NON_FOOD_WORDS) {
+      if (description.includes(word)) score -= 6;
+    }
+    const brandedTitle = brands.some(
+      (brand) =>
+        title.includes(brand) && !productWords.join(' ').includes(brand)
+    );
+    // A translated product must show itself in the title («ماء» is
+    // not a juice vendor, «بيبسي» is not orange juice); a product
+    // known only by a modifier («طبقات» layered) may prove itself
+    // in the description while the title carries the category.
+    const acceptable =
+      titleRelevant &&
+      !nonFoodTitle &&
+      !brandedTitle &&
+      score >= 6 &&
+      (translated ? productInTitle : productWords.length === 0 || productAnywhere);
+    return { result, index, score, acceptable };
+  });
+
+  return scored
+    .filter(({ acceptable }) => acceptable)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ result }) => result);
 }
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -116,7 +402,11 @@ interface WikimediaPage {
     url?: string;
     descriptionurl?: string;
     mime?: string;
-    extmetadata?: { LicenseShortName?: { value?: string } };
+    extmetadata?: {
+      LicenseShortName?: { value?: string };
+      ImageDescription?: { value?: string };
+      Categories?: { value?: string };
+    };
   }>;
 }
 
@@ -139,6 +429,12 @@ export function parseWikimediaResults(json: unknown): ProductImageResult[] {
         {
           id: `wikimedia-${page.pageid ?? info.url}`,
           title: title || 'صورة',
+          description: [
+            stripHtml(info.extmetadata?.ImageDescription?.value),
+            stripHtml(info.extmetadata?.Categories?.value).replace(/\|/g, ' '),
+          ]
+            .filter(Boolean)
+            .join(' '),
           thumbUrl: info.thumburl,
           // iiurlwidth=800 below makes thumburl itself the large,
           // valid rendition (rewriting its width by hand 400s).
@@ -161,6 +457,7 @@ interface OpenverseItem {
   license_version?: string;
   mature?: boolean;
   filetype?: string;
+  tags?: Array<{ name?: string }>;
 }
 
 export function parseOpenverseResults(json: unknown): ProductImageResult[] {
@@ -178,6 +475,10 @@ export function parseOpenverseResults(json: unknown): ProductImageResult[] {
       {
         id: `openverse-${item.id ?? item.url}`,
         title: item.title?.trim() || 'صورة',
+        description: (item.tags ?? [])
+          .map((tag) => tag.name ?? '')
+          .filter(Boolean)
+          .join(' '),
         thumbUrl: item.thumbnail ?? item.url,
         fullUrl: item.url,
         sourceUrl: item.foreign_landing_url ?? item.url,
@@ -234,34 +535,49 @@ function isWikimediaBusy(json: unknown): boolean {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Search openly licensed images for a product name. Returns [] when
- * the sources answer but find nothing; throws the Arabic failure
- * message when every source is unreachable.
+ * Search openly licensed images for a product in its category.
+ * Queries run best-first (category+product before category alone)
+ * and each batch is relevance-ranked: a batch with no acceptable
+ * food/drink result does not stop the search, the next query runs.
+ * Returns [] when the sources answer but nothing relevant is found;
+ * throws the Arabic failure message when every source is unreachable
+ * or Commons stayed busy throughout.
  */
 export async function searchProductImages(
   productName: string,
-  fetchFn: FetchFn = defaultFetch,
+  categoryName?: string | FetchFn,
+  fetchFn: FetchFn | number = defaultFetch,
   retryDelayMs = 1500
 ): Promise<ProductImageResult[]> {
-  const queries = imageSearchQueries(productName);
+  // Back-compat: searchProductImages(name, fetchFn, delay).
+  if (typeof categoryName === 'function') {
+    retryDelayMs = typeof fetchFn === 'number' ? fetchFn : retryDelayMs;
+    fetchFn = categoryName;
+    categoryName = undefined;
+  }
+  const queries = imageSearchQueries(productName, categoryName);
   if (queries.length === 0) return [];
   let answered = false;
   let busySeen = false;
 
   for (const query of queries) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const res = await fetchFn(wikimediaUrl(query));
+        const res = await (fetchFn as FetchFn)(wikimediaUrl(query));
         if (!res.ok) break;
         const json = await res.json();
         if (isWikimediaBusy(json)) {
           busySeen = true;
-          if (attempt < 2) await sleep(retryDelayMs * (attempt + 1));
+          if (attempt < 1) await sleep(retryDelayMs * (attempt + 1));
           continue;
         }
         answered = true;
-        const results = parseWikimediaResults(json);
-        if (results.length > 0) return results;
+        const ranked = rankProductImageResults(
+          parseWikimediaResults(json),
+          productName,
+          categoryName
+        );
+        if (ranked.length > 0) return ranked;
         break;
       } catch {
         break;
@@ -269,17 +585,46 @@ export async function searchProductImages(
     }
   }
 
-  try {
-    const res = await fetchFn(openverseUrl(queries[0]));
-    if (res.ok) {
-      answered = true;
-      const results = parseOpenverseResults(await res.json());
-      if (results.length > 0) return results;
+  // Commons busy throughout: one last patient retry of the best
+  // query instead of hammering every query while it is overloaded.
+  if (busySeen && !answered) {
+    await sleep(retryDelayMs * 4);
+    try {
+      const res = await (fetchFn as FetchFn)(wikimediaUrl(queries[0]));
+      if (res.ok) {
+        const json = await res.json();
+        if (!isWikimediaBusy(json)) {
+          answered = true;
+          const ranked = rankProductImageResults(
+            parseWikimediaResults(json),
+            productName,
+            categoryName
+          );
+          if (ranked.length > 0) return ranked;
+        }
+      }
+    } catch {
+      // Fall through to Openverse / failure below.
     }
-  } catch {
-    // Fall through to the shared failure/empty decision below.
   }
 
-  if (!answered || busySeen) throw new Error(IMAGE_SEARCH_FAILED_MESSAGE);
+  // Openverse fallback on the two most specific queries.
+  for (const query of queries.slice(0, 2)) {
+    try {
+      const res = await (fetchFn as FetchFn)(openverseUrl(query));
+      if (!res.ok) continue;
+      answered = true;
+      const ranked = rankProductImageResults(
+        parseOpenverseResults(await res.json()),
+        productName,
+        categoryName
+      );
+      if (ranked.length > 0) return ranked;
+    } catch {
+      // Fall through to the shared failure/empty decision below.
+    }
+  }
+
+  if (!answered) throw new Error(IMAGE_SEARCH_FAILED_MESSAGE);
   return [];
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Square } from 'lucide-react';
 import { Modal } from '../common/Modal';
-import type { Product } from '../../types/metjar';
+import type { Category, Product } from '../../types/metjar';
 import { t } from '../../utils/i18n';
 import {
   imageSearchQueries,
@@ -34,6 +34,8 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   products: Product[];
+  /** Categories give the search its context («عصير طبقات», not «طبقات»). */
+  categories: Category[];
   language: 'ar' | 'en';
   /** Persist the downloaded photo onto the product (existing save path). */
   onSaveImage: (product: Product, imageDataUrl: string) => Promise<void>;
@@ -58,6 +60,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   isOpen,
   onClose,
   products,
+  categories,
   language,
   onSaveImage,
 }) => {
@@ -107,10 +110,14 @@ export const AutoProductImagesModal: React.FC<Props> = ({
       if (stopRef.current) break;
       setCurrentName(product.name);
       try {
-        const cacheKey = imageSearchQueries(product.name)[0] ?? product.name;
+        const categoryName = categories.find(
+          (c) => c.id === product.categoryId
+        )?.name;
+        const cacheKey =
+          imageSearchQueries(product.name, categoryName)[0] ?? product.name;
         let results = resultCache.get(cacheKey);
         if (!results) {
-          results = await searchProductImages(product.name);
+          results = await searchProductImages(product.name, categoryName);
           resultCache.set(cacheKey, results);
         }
         // Rotate through shared results so similar products do not all
@@ -156,7 +163,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
       title={t(language, 'إضافة صور للمنتجات تلقائياً', 'Add product photos automatically')}
       subtitle={t(
         language,
-        'نبحث لكل منتج عن صورة مناسبة من مصادر مفتوحة (Wikimedia Commons) ونحفظها تلقائياً دون اختيار يدوي.',
+        'نبحث لكل منتج بصورته مع قسمه (مثل «عصير طبقات») من مصادر مفتوحة (Wikimedia Commons) ونحفظها تلقائياً دون اختيار يدوي.',
         'We search an openly licensed photo (Wikimedia Commons) for each product and save it automatically.'
       )}
       maxWidthClass="max-w-xl"

@@ -5,6 +5,7 @@ import {
   imageSearchQueries,
   parseOpenverseResults,
   parseWikimediaResults,
+  rankProductImageResults,
   searchProductImages,
   IMAGE_SEARCH_FAILED_MESSAGE,
 } from '../services/productImageSearch';
@@ -18,6 +19,14 @@ import {
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
+const jsonResponse = (body: unknown, ok = true, status = 200) => ({
+  ok,
+  status,
+  json: async () => body,
+});
+
+
+
 test('Arabic food names map to English search terms first', () => {
   assert.deepEqual(imageSearchQueries('بروستد عادي (4 قطع)'), [
     'fried chicken',
@@ -29,6 +38,98 @@ test('Arabic food names map to English search terms first', () => {
   assert.equal(imageSearchQueries('عصير كوكتيل')[0], 'fresh juice');
   assert.deepEqual(imageSearchQueries('Pizza Margherita'), ['Pizza Margherita']);
   assert.deepEqual(imageSearchQueries('  '), []);
+});
+
+test('queries are built on the category, not the bare product name', () => {
+  // «طبقات» alone dragged in rock strata; the category fixes it.
+  assert.deepEqual(imageSearchQueries('طبقات', 'العصائر'), [
+    'layered fruit juice',
+    'عصير طبقات',
+    'layered fruit drink',
+    'juice',
+  ]);
+  assert.equal(
+    imageSearchQueries('نسكافيه حليب', 'المشروبات الساخنة')[1],
+    'مشروب ساخن نسكافيه حليب'
+  );
+  assert.equal(imageSearchQueries('بيتزا سبيشل', 'البيتزا')[0], 'special pizza');
+  assert.equal(imageSearchQueries('باستا نقانق', 'الباستا')[0], 'sausage pasta');
+  assert.equal(imageSearchQueries('حمص', 'المقبلات')[0], 'hummus appetizer');
+  assert.equal(
+    imageSearchQueries('فطيرة فاهيتا الدجاج', 'الفطائر')[0],
+    'fajita chicken savory pastry'
+  );
+  assert.equal(imageSearchQueries('بروستد عادي (4 قطع)', 'البروستد')[0], 'regular fried chicken');
+  // Category alone is only the last resort.
+  const queries = imageSearchQueries('مشوي مشكل', 'المشويات والإيدامات');
+  assert.equal(queries[queries.length - 1], 'grilled food');
+  assert.match(queries[0], /mixed/);
+  assert.match(queries[0], /grilled/);
+});
+
+test('ranking rejects non-food and branded titles, prefers category relevance', () => {
+  const mk = (title: string, description = '') => ({
+    id: title,
+    title,
+    description,
+    thumbUrl: 'https://example.org/t.jpg',
+    fullUrl: 'https://example.org/f.jpg',
+    sourceUrl: 'https://example.org/p',
+    license: '',
+    source: 'wikimedia' as const,
+  });
+  const ranked = rankProductImageResults(
+    [
+      mk('Rock strata layers', 'geology landscape woman'),
+      mk('Layered fruit juice glass', 'fresh juice layers'),
+      mk('Cafe interior', 'layered juice drink'),
+      mk('Duck blaster cocktail shooter', 'orange juice layered cocktail'),
+    ],
+    'طبقات',
+    'العصائر'
+  );
+  assert.deepEqual(ranked.map((r) => r.title), ['Layered fruit juice glass']);
+
+  const chicken = rankProductImageResults(
+    [mk("KFC fried chicken bucket"), mk('Fried chicken plate')],
+    'بروستد عادي',
+    'البروستد'
+  );
+  assert.deepEqual(chicken.map((r) => r.title), ['Fried chicken plate']);
+
+  // «بيبسي» must not settle for orange juice from its category.
+  const pepsi = rankProductImageResults(
+    [mk('Orange juice in a glass'), mk('Pepsi cola can')],
+    'بيبسي',
+    'العصائر'
+  );
+  assert.deepEqual(pepsi.map((r) => r.title), ['Pepsi cola can']);
+});
+
+test('search skips an irrelevant batch and tries the next query', async () => {
+  const page = (title: string) => ({
+    query: {
+      pages: {
+        '1': {
+          pageid: 1,
+          title: `File:${title}.jpg`,
+          index: 1,
+          imageinfo: [
+            {
+              thumburl: 'https://thumb.wikimedia.org/x/800px-a.jpg',
+              url: 'https://upload.wikimedia.org/x/a.jpg',
+              mime: 'image/jpeg',
+            },
+          ],
+        },
+      },
+    },
+  });
+  let calls = 0;
+  const fetchFn = async () =>
+    jsonResponse(page(calls++ === 0 ? 'Rock strata' : 'Layered juice glass'));
+  const results = await searchProductImages('طبقات', 'العصائر', fetchFn, 0);
+  assert.equal(results[0]?.title, 'Layered juice glass');
 });
 
 test('wikimedia results keep only usable images, in search order', () => {
@@ -96,12 +197,6 @@ test('openverse results exclude mature and non-image items', () => {
   assert.equal(results[0].source, 'openverse');
 });
 
-const jsonResponse = (body: unknown, ok = true, status = 200) => ({
-  ok,
-  status,
-  json: async () => body,
-});
-
 test('busy commons falls back to openverse instead of failing', async () => {
   const busy = { error: { code: 'cirrussearch-too-busy-error' } };
   const fetchFn = async (url: string) =>
@@ -141,9 +236,13 @@ test('auto-images UI: scope, progress, stop, report, no silent replace', () => {
   assert.match(modal, /بقيت بلا صورة/);
   // Broken candidates are skipped for the next result.
   assert.match(modal, /if \(!dataUrl\) continue/);
+  // Search is built on the product's category («عصير طبقات»).
+  assert.match(modal, /categories\.find/);
+  assert.match(modal, /searchProductImages\(product\.name, categoryName\)/);
 
   const catalog = read('../pages/org/sections/CatalogAndMarketingSections.tsx');
   assert.match(catalog, /إضافة صور للمنتجات تلقائياً/);
   assert.match(catalog, /AutoProductImagesModal/);
   assert.match(catalog, /onSaveImage=/);
+  assert.match(catalog, /categories=\{categories\}/);
 });
