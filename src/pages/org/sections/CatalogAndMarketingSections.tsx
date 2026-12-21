@@ -584,9 +584,10 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
 
 export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, session, hasPermission, saveProduct, deleteProduct } = usePlatform();
+  const { db, session, hasPermission, saveProduct, deleteProduct, deleteAllProducts } = usePlatform();
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [deletingAll, setDeletingAll] = useState(false);
   // products.view is read-only: no add/edit/delete/import affordances
   // for an employee who cannot actually perform them.
   const canManage =
@@ -667,14 +668,70 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           </p>
         </div>
         {canManage && (
-          <button
-            type="button"
-            onClick={() => openModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {products.length > 0 && (
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={() =>
+                  setPendingDelete({
+                    title: t(
+                      language,
+                      `كل المنتجات (${products.length})`,
+                      `all products (${products.length})`
+                    ),
+                    description:
+                      session?.role === 'organization_manager'
+                        ? t(
+                            language,
+                            `سيُحذف نهائياً كل منتجات مؤسستك وعددها ${products.length} منتجاً، مع أسعارها الخاصة بالفروع وإزالتها من العروض المرتبطة بها. الحذف نهائي ولا يمكن التراجع عنه. التصنيفات والخيارات والإضافات والطلبات السابقة لن تتأثر.`,
+                            `All ${products.length} products of your organization will be permanently deleted, with their branch prices, and removed from linked offers. This cannot be undone. Categories, options, add-ons, and past orders are unaffected.`
+                          )
+                        : t(
+                            language,
+                            `سيُحذف نهائياً كل منتجات مؤسستك وعددها ${products.length} منتجاً. الحذف نهائي ولا يمكن التراجع عنه. التصنيفات والخيارات والإضافات والطلبات السابقة لن تتأثر.`,
+                            `All ${products.length} products of your organization will be permanently deleted. This cannot be undone. Categories, options, add-ons, and past orders are unaffected.`
+                          ),
+                    confirmLabel: t(language, 'نعم، احذف الكل نهائياً', 'Yes, delete all permanently'),
+                    busyLabel: t(language, 'جاري حذف كل المنتجات...', 'Deleting all products...'),
+                    run: async () => {
+                      setDeletingAll(true);
+                      try {
+                        await deleteAllProducts(org.id);
+                      } finally {
+                        setDeletingAll(false);
+                      }
+                    },
+                    onDone: () =>
+                      showToast(
+                        t(language, 'تم حذف كل المنتجات.', 'All products deleted.'),
+                        'success'
+                      ),
+                  })
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-sm font-semibold disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>
+                  {deletingAll
+                    ? t(language, 'جاري حذف كل المنتجات...', 'Deleting all products...')
+                    : t(
+                        language,
+                        `حذف كل المنتجات (${products.length})`,
+                        `Delete all products (${products.length})`
+                      )}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
+            </button>
+          </div>
         )}
       </div>
 

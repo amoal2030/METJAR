@@ -12,6 +12,10 @@ export interface PendingDelete {
   run: () => Promise<void>;
   /** Toast/message after success (handled by the caller). */
   onDone?: () => void;
+  /** Confirm button label; defaults to the single-item wording. */
+  confirmLabel?: string;
+  /** Busy label while the delete runs. */
+  busyLabel?: string;
 }
 
 /**
@@ -68,8 +72,9 @@ export const ConfirmDeleteModal: React.FC<{
             className="px-5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-semibold"
           >
             {busy
-              ? t(language, 'جاري الحذف...', 'Deleting...')
-              : t(language, 'نعم، احذف نهائياً', 'Yes, delete permanently')}
+              ? pending.busyLabel ?? t(language, 'جاري الحذف...', 'Deleting...')
+              : pending.confirmLabel ??
+                t(language, 'نعم، احذف نهائياً', 'Yes, delete permanently')}
           </button>
         </div>
       </div>

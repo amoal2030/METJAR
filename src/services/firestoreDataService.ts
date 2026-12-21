@@ -960,6 +960,40 @@ export async function deleteProductDoc(
   await commitChunked(productDeletePlan(orgId, productId, overrideIds, updatedOffers));
 }
 
+/**
+ * Delete-every-product plan (manager cleaning a bad import before
+ * re-importing): every product doc, its branchOverrides, and offers
+ * rewritten without the deleted productIds. Same per-doc permissions
+ * as the single-product delete, so no new Firestore rules are needed;
+ * commitChunked splits it into batches of at most 450 operations.
+ */
+export function allProductsDeletePlan(
+  orgId: string,
+  productIds: string[],
+  overrideIds: string[],
+  updatedOffers: Offer[]
+): { writes: FirestoreWritePlanEntry[]; deletes: string[][] } {
+  return {
+    writes: updatedOffers.map((o) => ({
+      path: ['organizations', orgId, 'offers', o.id],
+      data: offerToFirestore(o),
+    })),
+    deletes: [
+      ...overrideIds.map((id) => ['organizations', orgId, 'branchOverrides', id]),
+      ...productIds.map((id) => ['organizations', orgId, 'products', id]),
+    ],
+  };
+}
+
+export async function deleteAllProductsDoc(
+  orgId: string,
+  productIds: string[],
+  overrideIds: string[] = [],
+  updatedOffers: Offer[] = []
+): Promise<void> {
+  await commitChunked(allProductsDeletePlan(orgId, productIds, overrideIds, updatedOffers));
+}
+
 export interface MenuImportSaveResult {
   savedCategoryIds: string[];
   failedCategoryIds: string[];

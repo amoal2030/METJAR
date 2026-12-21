@@ -61,6 +61,7 @@ import {
   deleteCategoryDoc,
   deleteOfferDoc,
   deleteOptionGroupDoc,
+  deleteAllProductsDoc,
   deleteProductDoc,
   saveAddonGroupDoc,
   saveBannerDoc,
@@ -220,6 +221,7 @@ interface PlatformContextValue {
   deleteAddonGroup: (orgId: string, groupId: string) => Promise<void>;
   saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
   deleteProduct: (orgId: string, productId: string) => Promise<void>;
+  deleteAllProducts: (orgId: string) => Promise<number>;
   importMenuCatalog: (
     orgId: string,
     input: {
@@ -1517,6 +1519,61 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
 
   /**
+   * Deletes EVERY product of the org (e.g. cleaning a garbled import
+   * before re-importing the menu). Same permission and cleanup rules
+   * as deleteProduct: manager also removes branch overrides and takes
+   * the products out of offers; an employee with products.manage
+   * deletes the products only. Batched in chunks by the service.
+   * Returns how many products were deleted.
+   */
+  const deleteAllProducts = async (orgId: string): Promise<number> => {
+    requireRole(['organization_manager', 'employee'], orgId);
+    if (session?.role === 'employee' && !hasPermission('products.manage')) {
+      throw new Error('لا تملك صلاحية حذف المنتجات.');
+    }
+    const productIds = db.products.filter((pr) => pr.orgId === orgId).map((pr) => pr.id);
+    if (productIds.length === 0) return 0;
+    const isManager = session?.role === 'organization_manager';
+    const idSet = new Set(productIds);
+    const overrideIds = isManager
+      ? db.branchOverrides
+          .filter((o) => o.orgId === orgId && idSet.has(o.productId))
+          .map((o) => o.id)
+      : [];
+    const updatedOffers = isManager
+      ? db.offers
+          .filter((o) => o.orgId === orgId && o.productIds.some((id) => idSet.has(id)))
+          .map((o) => ({ ...o, productIds: o.productIds.filter((id) => !idSet.has(id)) }))
+      : [];
+    try {
+      await deleteAllProductsDoc(orgId, productIds, overrideIds, updatedOffers);
+    } catch {
+      // Batches commit sequentially, so a late failure may leave some
+      // products already deleted; the live subscription shows the
+      // truth. Say so plainly instead of a raw Firebase error.
+      throw new Error(
+        'تعذّر حذف كل المنتجات. قد يكون بعضها حُذف فعلاً؛ حدّث الصفحة لترى المتبقي ثم حاول مرة أخرى.'
+      );
+    }
+    recordAudit(orgId, 'org.products_deleted_all', String(productIds.length));
+    setDb((prev) => ({
+      ...prev,
+      products: prev.products.filter((pr) => pr.orgId !== orgId),
+      branchOverrides: isManager
+        ? prev.branchOverrides.filter((o) => !(o.orgId === orgId && idSet.has(o.productId)))
+        : prev.branchOverrides,
+      offers: isManager
+        ? prev.offers.map((o) =>
+            o.orgId === orgId
+              ? { ...o, productIds: o.productIds.filter((id) => !idSet.has(id)) }
+              : o
+          )
+        : prev.offers,
+    }));
+    return productIds.length;
+  };
+
+  /**
    * Imports a reviewed menu (PDF import preview) into the catalog:
    * reuses existing categories by normalized name, creates missing ones
    * visible in menu order after current categories, and creates products
@@ -2198,6 +2255,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteAddonGroup,
         saveProduct,
         deleteProduct,
+        deleteAllProducts,
         importMenuCatalog,
         saveOffer,
         toggleOfferActive,
