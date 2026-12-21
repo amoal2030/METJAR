@@ -71,7 +71,7 @@ export function compressionSteps(
   return steps;
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -102,9 +102,25 @@ export async function compressImageFile(
   if (!file.type.startsWith('image/')) {
     throw new Error('الملف المختار ليس صورة. اختر ملف صورة (JPG أو PNG أو WebP).');
   }
-  const original = await readFileAsDataUrl(file);
+  return compressImageBlob(file, kind);
+}
+
+/**
+ * Same compression for an image downloaded from the open-image search:
+ * the chosen photo is stored exactly like an upload (compressed data
+ * URL within the Firestore cap), so it keeps showing even if the
+ * source site later moves or removes it.
+ */
+export async function compressImageBlob(
+  blob: Blob,
+  kind: ImageKind
+): Promise<string> {
+  if (!blob.type.startsWith('image/')) {
+    throw new Error('تعذر تنزيل الصورة المختارة؛ جرّب صورة أخرى.');
+  }
+  const original = await readFileAsDataUrl(blob);
   // SVG logos scale losslessly; keep them verbatim when they fit.
-  if (file.type === 'image/svg+xml') {
+  if (blob.type === 'image/svg+xml') {
     assertImageDataUrlFits(original, kind);
     return original;
   }

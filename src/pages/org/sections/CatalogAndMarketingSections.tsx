@@ -3,6 +3,7 @@ import {
   FolderTree,
   History,
   Image as ImageIcon,
+  ImagePlus,
   Layers,
   Package,
   Plus,
@@ -31,6 +32,7 @@ import {
 import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
 import { generateId } from '../../../services/storageService';
 import { MenuPdfImport } from './MenuPdfImport';
+import { AutoProductImagesModal } from '../../../components/org/AutoProductImagesModal';
 import { compressImageFile } from '../../../utils/imageCompression';
 import {
   ConfirmDeleteModal,
@@ -588,6 +590,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
+  const [autoImagesOpen, setAutoImagesOpen] = useState(false);
   // products.view is read-only: no add/edit/delete/import affordances
   // for an employee who cannot actually perform them.
   const canManage =
@@ -721,6 +724,16 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                         `Delete all products (${products.length})`
                       )}
                 </span>
+              </button>
+            )}
+            {products.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setAutoImagesOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#C9A227] text-[#8A6508] dark:text-[#C9A227] text-sm font-semibold"
+              >
+                <ImagePlus className="w-4 h-4" />
+                <span>{t(language, 'إضافة صور للمنتجات تلقائياً', 'Add product photos automatically')}</span>
               </button>
             )}
             <button
@@ -961,6 +974,26 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <AutoProductImagesModal
+        isOpen={autoImagesOpen}
+        onClose={() => setAutoImagesOpen(false)}
+        products={products}
+        language={language}
+        onSaveImage={async (product, imageDataUrl) => {
+          await saveProduct(org.id, {
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            imageDataUrl,
+            basePrice: product.basePrice,
+            categoryId: product.categoryId,
+            isAvailable: product.isAvailable,
+            isVisibleInStore: product.isVisibleInStore,
+            optionGroupIds: product.optionGroupIds,
+            addonGroupIds: product.addonGroupIds,
+          });
+        }}
+      />
       <ConfirmDeleteModal
         pending={pendingDelete}
         onClose={() => setPendingDelete(null)}
