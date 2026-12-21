@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -24,16 +25,33 @@ export const Modal: React.FC<ModalProps> = ({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
+  // Render through a portal on document.body. The dashboard <main> keeps
+  // a transform from its page-enter animation, which makes it the
+  // containing block for fixed descendants: without the portal the
+  // overlay only dims <main> and the dialog centers itself in the
+  // middle of a tall page, far below the visible screen (the manager
+  // saw a dimmed page with no delete confirmation). The portal keeps
+  // every modal — delete confirmations included — centered in the
+  // viewport above the sidebar and header.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171512]/60 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#171512]/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
+      aria-label={title}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 shadow-2xl overflow-hidden`}
@@ -56,6 +74,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div className="p-6 overflow-y-auto flex-1">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
