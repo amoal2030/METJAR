@@ -17,18 +17,22 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AuditLogEntry,
   Banner,
   BannerTargetType,
   Branch,
   BranchProductOverride,
   Category,
+  CustomDomainRecord,
   CustomerRecord,
   InvitationStatus,
   Offer,
+  OfferHistoryEntry,
   Order,
   OrderStatus,
   OrgAccount,
   Organization,
+  PlatformSettings,
   PaymentStatus,
   RoleInvitation,
   StaffPermissionKey,
@@ -45,6 +49,7 @@ import { getFirebaseServices } from './firebaseClient';
 import { mapFirebaseErrorToArabic } from './firebaseErrors';
 import { isValidOrderTransition } from './orderStatus';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
+import { assertImageDataUrlFits } from '../utils/imageCompression';
 
 export { allowedOrderTransitions, isValidOrderTransition } from './orderStatus';
 
@@ -366,6 +371,9 @@ export function organizationToFirestore(
 }
 
 export function storeToFirestore(store: StoreProfile): Record<string, unknown> {
+  // Rules cap the inline logo at 500k chars; fail in Arabic here rather
+  // than as a raw permission-denied (uploads are compressed first).
+  assertImageDataUrlFits(store.logoDataUrl, 'logo');
   const data: Record<string, unknown> = {
     id: store.id,
     orgId: store.orgId,
@@ -452,6 +460,7 @@ function validSelectBounds(
 }
 
 export function productToFirestore(product: Product): Record<string, unknown> {
+  assertImageDataUrlFits(product.imageDataUrl, 'product');
   return {
     id: product.id,
     orgId: product.orgId,
@@ -583,12 +592,7 @@ export function bannerToFirestore(banner: Banner): Record<string, unknown> {
   if (description.length > 500) {
     throw new Error('وصف البنر لا يمكن أن يتجاوز 500 حرف.');
   }
-  if (
-    banner.imageDataUrl !== null &&
-    (typeof banner.imageDataUrl !== 'string' || banner.imageDataUrl.length > 500_000)
-  ) {
-    throw new Error('صورة البنر كبيرة جداً؛ اختر صورة أصغر (أقل من 375 كيلوبايت تقريباً).');
-  }
+  assertImageDataUrlFits(banner.imageDataUrl, 'banner');
   if (!BANNER_TARGET_TYPES.includes(banner.targetType)) {
     throw new Error('نوع وجهة البنر غير صالح.');
   }
@@ -880,9 +884,27 @@ export async function saveBranchDoc(branch: Branch): Promise<void> {
   );
 }
 
-export async function deleteBranchDoc(orgId: string, branchId: string): Promise<void> {
-  const db = requireDb();
-  await deleteDoc(doc(db, 'organizations', orgId, 'branches', branchId));
+/** Deletes for a branch: the branch plus every branchOverride pointing
+ * at it, so no orphan override resurrects its prices/availability. */
+export function branchDeletePlan(
+  orgId: string,
+  branchId: string,
+  overrideIds: string[]
+): { deletes: string[][] } {
+  return {
+    deletes: [
+      ...overrideIds.map((id) => ['organizations', orgId, 'branchOverrides', id]),
+      ['organizations', orgId, 'branches', branchId],
+    ],
+  };
+}
+
+export async function deleteBranchDoc(
+  orgId: string,
+  branchId: string,
+  overrideIds: string[] = []
+): Promise<void> {
+  await commitChunked({ writes: [], ...branchDeletePlan(orgId, branchId, overrideIds) });
 }
 
 export async function saveCategoryDoc(category: Category): Promise<void> {
@@ -906,9 +928,36 @@ export async function saveProductDoc(product: Product): Promise<void> {
   );
 }
 
-export async function deleteProductDoc(orgId: string, productId: string): Promise<void> {
-  const db = requireDb();
-  await deleteDoc(doc(db, 'organizations', orgId, 'products', productId));
+/** Writes/deletes for a product: remove it from every offer's
+ * productIds and delete its branchOverrides, in the same batch(es) as
+ * the product delete. Note the rules only let the org manager update
+ * offers / delete other branches' overrides, so an employee-initiated
+ * delete passes empty cleanup lists (see PlatformContext). */
+export function productDeletePlan(
+  orgId: string,
+  productId: string,
+  overrideIds: string[],
+  updatedOffers: Offer[]
+): { writes: FirestoreWritePlanEntry[]; deletes: string[][] } {
+  return {
+    writes: updatedOffers.map((o) => ({
+      path: ['organizations', orgId, 'offers', o.id],
+      data: offerToFirestore(o),
+    })),
+    deletes: [
+      ...overrideIds.map((id) => ['organizations', orgId, 'branchOverrides', id]),
+      ['organizations', orgId, 'products', productId],
+    ],
+  };
+}
+
+export async function deleteProductDoc(
+  orgId: string,
+  productId: string,
+  overrideIds: string[] = [],
+  updatedOffers: Offer[] = []
+): Promise<void> {
+  await commitChunked(productDeletePlan(orgId, productId, overrideIds, updatedOffers));
 }
 
 export interface MenuImportSaveResult {
@@ -1103,14 +1152,46 @@ export async function saveBranchOverrideDocs(
   });
 }
 
-export async function saveOfferDoc(offer: Offer): Promise<void> {
-  const db = requireDb();
-  await setDoc(doc(db, 'organizations', offer.orgId, 'offers', offer.id), offerToFirestore(offer));
+export async function saveOfferDoc(
+  offer: Offer,
+  historyEntry?: OfferHistoryEntry
+): Promise<void> {
+  // Offer + its history entry land atomically: the offers history in
+  // Firestore can never claim a change that did not save (or miss one).
+  await commitChunked({
+    writes: [
+      {
+        path: ['organizations', offer.orgId, 'offers', offer.id],
+        data: offerToFirestore(offer),
+      },
+      ...(historyEntry
+        ? [
+            {
+              path: ['organizations', offer.orgId, 'offerHistory', historyEntry.id],
+              data: offerHistoryToFirestore(historyEntry),
+            },
+          ]
+        : []),
+    ],
+  });
 }
 
-export async function deleteOfferDoc(orgId: string, offerId: string): Promise<void> {
-  const db = requireDb();
-  await deleteDoc(doc(db, 'organizations', orgId, 'offers', offerId));
+export async function deleteOfferDoc(
+  orgId: string,
+  offerId: string,
+  historyEntry?: OfferHistoryEntry
+): Promise<void> {
+  await commitChunked({
+    writes: historyEntry
+      ? [
+          {
+            path: ['organizations', orgId, 'offerHistory', historyEntry.id],
+            data: offerHistoryToFirestore(historyEntry),
+          },
+        ]
+      : [],
+    deletes: [['organizations', orgId, 'offers', offerId]],
+  });
 }
 
 export async function saveBannerDoc(banner: Banner): Promise<void> {
@@ -1124,6 +1205,226 @@ export async function saveBannerDoc(banner: Banner): Promise<void> {
 export async function deleteBannerDoc(orgId: string, bannerId: string): Promise<void> {
   const db = requireDb();
   await deleteDoc(doc(db, 'organizations', orgId, 'banners', bannerId));
+}
+
+// ------------------------------------------- platform settings / logs / domains
+/**
+ * These slices used to live only in this browser's localStorage while
+ * the UI claimed they were saved. The published rules already allow
+ * them in Firestore (platformSettings/global is publicly readable and
+ * admin-writable; offerHistory/auditLogs/domains are org subcollections
+ * readable by the manager/admin), so they are real Firestore data now —
+ * no rules change needed. Serializers emit exactly the rules' hasOnly
+ * key sets; server-timestamp fields use serverTimestamp() because the
+ * rules require them to equal request.time.
+ */
+export function platformSettingsToFirestore(
+  settings: PlatformSettings,
+  updatedAt: unknown = serverTimestamp()
+): Record<string, unknown> {
+  const platformName = settings.platformName.trim();
+  const supportEmail = settings.supportEmail.trim();
+  if (!platformName || platformName.length > 120) {
+    throw new Error('اسم المنصة يجب أن يكون بين حرف واحد و120 حرفاً.');
+  }
+  if (supportEmail.length < 3 || supportEmail.length > 200) {
+    throw new Error('بريد الدعم غير صالح.');
+  }
+  if (!settings.defaultCurrency.trim()) {
+    throw new Error('العملة الافتراضية مطلوبة.');
+  }
+  return {
+    platformName,
+    supportEmail,
+    allowPublicStoreDirectory: settings.allowPublicStoreDirectory,
+    defaultCurrency: settings.defaultCurrency.trim(),
+    maintenanceMode: settings.maintenanceMode,
+    updatedAt,
+  };
+}
+
+export function platformSettingsFromFirestore(
+  data: DocumentData
+): PlatformSettings {
+  const d = data as Raw;
+  return {
+    platformName: asString(d.platformName, 'مِتجار | METJAR'),
+    supportEmail: asString(d.supportEmail, 'support@metjar.local'),
+    allowPublicStoreDirectory: asBool(d.allowPublicStoreDirectory, true),
+    defaultCurrency: asString(d.defaultCurrency, 'SAR'),
+    maintenanceMode: asBool(d.maintenanceMode),
+  };
+}
+
+export async function savePlatformSettingsDoc(
+  settings: PlatformSettings
+): Promise<void> {
+  const db = requireDb();
+  await setDoc(doc(db, 'platformSettings', 'global'), platformSettingsToFirestore(settings));
+}
+
+/** Public read (rules: get platformSettings/global for anyone). */
+export function subscribePlatformSettings(
+  onData: (settings: PlatformSettings | null) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    doc(db, 'platformSettings', 'global'),
+    (snap) => onData(snap.exists() ? platformSettingsFromFirestore(snap.data()) : null),
+    (err) => onError(err)
+  );
+}
+
+const OFFER_HISTORY_ACTIONS: OfferHistoryEntry['action'][] = [
+  'created',
+  'updated',
+  'activated',
+  'deactivated',
+  'deleted',
+];
+
+export function offerHistoryToFirestore(
+  entry: OfferHistoryEntry
+): Record<string, unknown> {
+  return {
+    id: entry.id,
+    orgId: entry.orgId,
+    offerId: entry.offerId,
+    offerTitle: entry.offerTitle.slice(0, 160) || '-',
+    action: entry.action,
+    actorName: entry.actorName.slice(0, 120) || 'Admin',
+    timestamp: entry.timestamp,
+    details: entry.details.slice(0, 400),
+  };
+}
+
+export function offerHistoryFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): OfferHistoryEntry {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    offerId: asString(d.offerId),
+    offerTitle: asString(d.offerTitle),
+    action: OFFER_HISTORY_ACTIONS.includes(d.action as OfferHistoryEntry['action'])
+      ? (d.action as OfferHistoryEntry['action'])
+      : 'updated',
+    actorName: asString(d.actorName),
+    timestamp: timestampToIso(d.timestamp),
+    details: asString(d.details),
+  };
+}
+
+/**
+ * Audit entries are create-only in the rules and must carry
+ * actorId == request.auth.uid, the actor's real role, and
+ * createdAt == request.time. Platform-level entries with no org have
+ * no collection to live in and stay on this device (labelled as such).
+ */
+export function auditLogToFirestore(
+  entry: AuditLogEntry,
+  createdAt: unknown = serverTimestamp()
+): Record<string, unknown> {
+  if (!entry.orgId) {
+    throw new Error('سجل التدقيق في Firestore يتطلب مؤسسة مرتبطة.');
+  }
+  return {
+    id: entry.id,
+    orgId: entry.orgId,
+    actorId: entry.actorId,
+    actorName: entry.actorName.slice(0, 120) || 'System',
+    actorRole: entry.actorRole,
+    action: entry.action.slice(0, 120),
+    target: entry.target.slice(0, 240),
+    createdAt,
+  };
+}
+
+export function auditLogFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): AuditLogEntry {
+  const d = data as Raw;
+  const role = asString(d.actorRole);
+  return {
+    id,
+    orgId,
+    actorId: asString(d.actorId),
+    actorName: asString(d.actorName),
+    actorRole: (USER_ROLES.includes(role as UserRole) ? role : 'customer') as UserRole,
+    action: asString(d.action),
+    target: asString(d.target),
+    timestamp: timestampToIso(d.createdAt),
+  };
+}
+
+export async function saveAuditLogDoc(entry: AuditLogEntry): Promise<void> {
+  const db = requireDb();
+  if (!entry.orgId) throw new Error('سجل التدقيق في Firestore يتطلب مؤسسة مرتبطة.');
+  await setDoc(
+    doc(db, 'organizations', entry.orgId, 'auditLogs', entry.id),
+    auditLogToFirestore(entry)
+  );
+}
+
+/**
+ * A custom-domain record is a REQUEST only: the rules force it to be
+ * created pending_verification/pending, and only the platform admin
+ * can ever move it forward. It does not reserve the domain and does
+ * not serve the store until hosting/DNS are wired in a later stage.
+ */
+export function domainToFirestore(
+  record: CustomDomainRecord,
+  createdAt: unknown = serverTimestamp()
+): Record<string, unknown> {
+  return {
+    id: record.id,
+    orgId: record.orgId,
+    domain: record.domain,
+    verificationToken: record.verificationToken,
+    dnsStatus: 'pending_verification',
+    sslStatus: 'pending',
+    createdAt,
+  };
+}
+
+export function domainFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): CustomDomainRecord {
+  const d = data as Raw;
+  const dns = asString(d.dnsStatus);
+  const ssl = asString(d.sslStatus);
+  return {
+    id,
+    orgId,
+    domain: asString(d.domain),
+    verificationToken: asString(d.verificationToken),
+    dnsStatus: (['pending_verification', 'verified', 'active_https'].includes(dns)
+      ? dns
+      : 'pending_verification') as CustomDomainRecord['dnsStatus'],
+    sslStatus: ssl === 'issued' ? 'issued' : 'pending',
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
+export async function saveDomainDoc(record: CustomDomainRecord): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', record.orgId, 'domains', record.id),
+    domainToFirestore(record)
+  );
+}
+
+export async function deleteDomainDoc(orgId: string, domainId: string): Promise<void> {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'organizations', orgId, 'domains', domainId));
 }
 
 // ---------------------------------------------------------------- subscriptions
@@ -1177,7 +1478,10 @@ function subscribeSubcollection<T>(
     | 'orders'
     | 'customers'
     | 'offers'
-    | 'banners',
+    | 'banners'
+    | 'offerHistory'
+    | 'auditLogs'
+    | 'domains',
   convert: (id: string, orgId: string, data: DocumentData) => T,
   onData: (items: T[]) => void,
   onError: ErrorHandler
@@ -1244,6 +1548,25 @@ export const subscribeBanners = (
   onData: (items: Banner[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'banners', bannerFromFirestore, onData, onError);
+
+/** Manager/admin only per rules — subscribe only for those roles. */
+export const subscribeOfferHistory = (
+  orgId: string,
+  onData: (items: OfferHistoryEntry[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'offerHistory', offerHistoryFromFirestore, onData, onError);
+
+export const subscribeAuditLogs = (
+  orgId: string,
+  onData: (items: AuditLogEntry[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'auditLogs', auditLogFromFirestore, onData, onError);
+
+export const subscribeDomains = (
+  orgId: string,
+  onData: (items: CustomDomainRecord[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'domains', domainFromFirestore, onData, onError);
 
 export function customerFromFirestore(id: string, orgId: string, data: DocumentData): CustomerRecord {
   const d = data as Raw;

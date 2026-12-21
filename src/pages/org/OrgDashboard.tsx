@@ -96,8 +96,12 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', badgeCount: newOrdersCount, allowed: isOrgAdmin || hasPermission('orders.view') },
       { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Layers, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'payment', labelAr: 'الدفع', labelEn: 'Payments', icon: CreditCard, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
-      { id: 'domains', labelAr: 'نطاقك الخاص', labelEn: 'Your Domain', icon: Globe, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
-      { id: 'reports', labelAr: 'التقارير', labelEn: 'Reports', icon: BarChart3, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin || hasPermission('reports.view') },
+      { id: 'domains', labelAr: 'رابط المتجر والنطاق', labelEn: 'Store Link & Domain', icon: Globe, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
+      // Reports are built from orders, and the rules only let an
+      // employee list orders with 'orders.view' — reports.view alone
+      // would render an empty report that looks like zero sales, so
+      // the section is shown only when it can actually load data.
+      { id: 'reports', labelAr: 'التقارير', labelEn: 'Reports', icon: BarChart3, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin || (hasPermission('reports.view') && hasPermission('orders.view')) },
       { id: 'org_settings', labelAr: 'إعدادات المؤسسة', labelEn: 'Organization Settings', icon: Settings, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
     ];
     return items.filter((i) => i.allowed);

@@ -1,0 +1,150 @@
+/**
+ * Inline images (store logo, product photo, banner) are stored as data
+ * URLs inside Firestore documents, and firestore.rules caps each one at
+ * 500,000 characters. A raw phone photo is several megabytes, so every
+ * upload is downscaled/re-encoded in the browser until it fits, and a
+ * clear Arabic error is shown when even aggressive compression cannot
+ * make it fit — instead of a raw permission-denied at save time.
+ */
+export const MAX_IMAGE_DATA_URL_CHARS = 500_000;
+
+export type ImageKind = 'logo' | 'product' | 'banner';
+
+const KIND_LABEL_AR: Record<ImageKind, string> = {
+  logo: 'صورة الشعار',
+  product: 'صورة المنتج',
+  banner: 'صورة البنر',
+};
+
+/** Longest edge (px) each kind ever needs on the storefront. */
+export const IMAGE_MAX_DIMENSION: Record<ImageKind, number> = {
+  logo: 512,
+  product: 1024,
+  banner: 1600,
+};
+
+export function imageTooLargeMessage(kind: ImageKind): string {
+  return `${KIND_LABEL_AR[kind]} كبيرة جداً؛ تعذر تصغيرها بما يكفي للحفظ (الحد الأقصى نحو 375 كيلوبايت بعد الضغط). جرّب صورة أصغر أو أبسط.`;
+}
+
+/** Throws the Arabic message above when a data URL exceeds the rules cap. */
+export function assertImageDataUrlFits(
+  dataUrl: string | null,
+  kind: ImageKind
+): void {
+  if (dataUrl !== null && dataUrl.length > MAX_IMAGE_DATA_URL_CHARS) {
+    throw new Error(imageTooLargeMessage(kind));
+  }
+}
+
+/** Scale (width, height) down so the longest edge is at most maxDimension. */
+export function scaledDimensions(
+  width: number,
+  height: number,
+  maxDimension: number
+): { width: number; height: number } {
+  if (width <= 0 || height <= 0) return { width: 1, height: 1 };
+  const longest = Math.max(width, height);
+  if (longest <= maxDimension) return { width, height };
+  const ratio = maxDimension / longest;
+  return {
+    width: Math.max(1, Math.round(width * ratio)),
+    height: Math.max(1, Math.round(height * ratio)),
+  };
+}
+
+/**
+ * Encoding attempts, best quality first. Each step shrinks the longest
+ * edge and/or lowers quality; the first result within the cap wins.
+ * Pure so the regression tests can pin the ladder.
+ */
+export function compressionSteps(
+  maxDimension: number
+): Array<{ maxDimension: number; quality: number }> {
+  const steps: Array<{ maxDimension: number; quality: number }> = [];
+  let dimension = maxDimension;
+  for (const quality of [0.85, 0.72, 0.6, 0.48, 0.36]) {
+    steps.push({ maxDimension: dimension, quality });
+    dimension = Math.max(160, Math.round(dimension * 0.75));
+  }
+  steps.push({ maxDimension: 160, quality: 0.3 });
+  return steps;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('تعذر فتح الصورة؛ تأكد أنها ملف صورة صالح.'));
+    img.src = src;
+  });
+}
+
+/**
+ * Compresses an uploaded image file to a data URL that fits the
+ * 500k-character Firestore cap. WebP is preferred (keeps logo
+ * transparency); browsers without WebP encoding fall back to JPEG on a
+ * white background, and PNG sources that already fit are kept as-is.
+ */
+export async function compressImageFile(
+  file: File,
+  kind: ImageKind
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('الملف المختار ليس صورة. اختر ملف صورة (JPG أو PNG أو WebP).');
+  }
+  const original = await readFileAsDataUrl(file);
+  // SVG logos scale losslessly; keep them verbatim when they fit.
+  if (file.type === 'image/svg+xml') {
+    assertImageDataUrlFits(original, kind);
+    return original;
+  }
+  const img = await loadImage(original);
+  const sourceWidth = img.naturalWidth || img.width;
+  const sourceHeight = img.naturalHeight || img.height;
+  if (!sourceWidth || !sourceHeight) {
+    throw new Error('تعذر قراءة أبعاد الصورة؛ جرّب صورة أخرى.');
+  }
+  // Already small enough and not oversized: keep the original bytes
+  // (preserves PNG transparency exactly).
+  if (
+    original.length <= MAX_IMAGE_DATA_URL_CHARS &&
+    Math.max(sourceWidth, sourceHeight) <= IMAGE_MAX_DIMENSION[kind]
+  ) {
+    return original;
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error(imageTooLargeMessage(kind));
+
+  for (const step of compressionSteps(IMAGE_MAX_DIMENSION[kind])) {
+    const { width, height } = scaledDimensions(sourceWidth, sourceHeight, step.maxDimension);
+    canvas.width = width;
+    canvas.height = height;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    const webp = canvas.toDataURL('image/webp', step.quality);
+    // Browsers without WebP encoding silently return PNG instead.
+    if (webp.startsWith('data:image/webp') && webp.length <= MAX_IMAGE_DATA_URL_CHARS) {
+      return webp;
+    }
+    // JPEG fallback: flatten transparency onto white first.
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'source-over';
+    const jpeg = canvas.toDataURL('image/jpeg', step.quality);
+    if (jpeg.length <= MAX_IMAGE_DATA_URL_CHARS) return jpeg;
+  }
+  throw new Error(imageTooLargeMessage(kind));
+}

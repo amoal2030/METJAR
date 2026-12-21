@@ -54,8 +54,8 @@ export const PERMISSION_LABELS: Record<
   'reports.view': {
     ar: 'عرض التقارير',
     en: 'View Reports',
-    descAr: 'الاطلاع على إحصائيات المبيعات والطلبات وفق الصلاحية.',
-    descEn: 'Access sales and operational analytics.',
+    descAr: 'الاطلاع على إحصائيات المبيعات. يتطلب أيضاً صلاحية «استقبال وعرض الطلبات» لأن التقارير تُبنى من الطلبات.',
+    descEn: 'Access sales analytics. Also requires the View Orders permission, since reports are built from orders.',
   },
 };
 
@@ -78,12 +78,9 @@ export function formatDateTime(iso: string, lang: Language = 'ar'): string {
   }
 }
 
-export function slugify(text: string): string {
-  // Slugs double as Firestore document ids in the slug index collections,
-  // whose rules only accept ASCII ids — keep slugs URL- and id-safe.
-  // An Arabic-only store name therefore falls back to a generated slug
-  // unless the admin supplies a Latin slug explicitly.
-  const cleaned = text
+/** Deterministic slug cleanup without the generated fallback. */
+export function cleanSlugInput(text: string): string {
+  return text
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, '')
@@ -92,6 +89,14 @@ export function slugify(text: string): string {
     .replace(/^-|-$/g, '')
     .slice(0, 100)
     .replace(/-$/g, '');
+}
+
+export function slugify(text: string): string {
+  // Slugs double as Firestore document ids in the slug index collections,
+  // whose rules only accept ASCII ids — keep slugs URL- and id-safe.
+  // An Arabic-only store name therefore falls back to a generated slug
+  // unless the admin supplies a Latin slug explicitly.
+  const cleaned = cleanSlugInput(text);
   return cleaned.length >= 2 ? cleaned : `store-${Date.now().toString(36)}`;
 }
 

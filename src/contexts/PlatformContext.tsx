@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AuthCredential } from 'firebase/auth';
 import {
   AuditLogEntry,
@@ -96,6 +96,14 @@ import {
   orderDocumentId,
   orderNumberForDocumentId,
   saveCustomerOrder,
+  saveAuditLogDoc,
+  saveDomainDoc,
+  deleteDomainDoc,
+  savePlatformSettingsDoc,
+  subscribePlatformSettings,
+  subscribeOfferHistory,
+  subscribeAuditLogs,
+  subscribeDomains,
   updateOrderStatusInFirestore,
   upsertCustomerRecordForOrder,
 } from '../services/firestoreDataService';
@@ -107,6 +115,12 @@ import {
 } from '../services/pricingEngine';
 import { slugify } from '../utils/i18n';
 import { LiveCatalogSlice, liveCatalogKey } from '../services/storefrontLogic';
+import {
+  detectChimeOrders,
+  loadSoundAlertPreference,
+  playNewOrderChime,
+  saveSoundAlertPreference,
+} from '../utils/soundAlert';
 
 export interface CreateStoreInput {
   orgName: string;
@@ -171,7 +185,7 @@ interface PlatformContextValue {
   // Platform Admin Actions
   createStoreWithOrganization: (input: CreateStoreInput) => Promise<{ org: Organization; store: StoreProfile; invitation: RoleInvitation }>;
   toggleOrganizationStatus: (orgId: string) => Promise<void>;
-  updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
+  updatePlatformSettings: (settings: Partial<PlatformSettings>) => Promise<void>;
   toggleAccountActive: (accountId: string) => Promise<void>;
   renameAccount: (accountId: string, name: string) => Promise<void>;
   inviteOrganizationManager: (orgId: string, input: { name: string; email: string }) => Promise<RoleInvitation>;
@@ -236,9 +250,8 @@ interface PlatformContextValue {
   ) => Promise<void>;
 
   // Custom Domains
-  addCustomDomain: (orgId: string, domain: string) => CustomDomainRecord;
-  verifyCustomDomain: (orgId: string, domainId: string) => void;
-  deleteCustomDomain: (orgId: string, domainId: string) => void;
+  addCustomDomain: (orgId: string, domain: string) => Promise<CustomDomainRecord>;
+  deleteCustomDomain: (orgId: string, domainId: string) => Promise<void>;
 
   // Orders & Customer Storefront
   placeCustomerOrder: (input: PlaceOrderInput) => Promise<Order>;
@@ -265,7 +278,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authError, setAuthError] = useState<string | null>(null);
   const [pendingInvitations, setPendingInvitations] = useState<RoleInvitation[]>([]);
   const [liveCatalogLoaded, setLiveCatalogLoaded] = useState<ReadonlySet<string>>(new Set());
-  const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(true);
+  const [soundAlertEnabled, setSoundAlertEnabledState] = useState<boolean>(() =>
+    loadSoundAlertPreference()
+  );
+  const soundAlertRef = useRef(soundAlertEnabled);
+  const setSoundAlertEnabled = useCallback((enabled: boolean) => {
+    soundAlertRef.current = enabled;
+    saveSoundAlertPreference(enabled);
+    setSoundAlertEnabledState(enabled);
+  }, []);
 
   const firebaseReady = getFirebaseEnvStatus().isConfigured;
 
@@ -317,6 +338,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   }, [session?.userId, session?.role, session?.orgId]);
 
+  // Platform settings are real Firestore data (platformSettings/global,
+  // publicly readable per rules): the landing directory gate and the
+  // default currency follow the admin's saved values on every device,
+  // not just this browser. Until the document exists, defaults apply.
+  useEffect(() => {
+    if (!firebaseReady) return;
+    let unsub: Unsubscribe | undefined;
+    try {
+      unsub = subscribePlatformSettings(
+        (settings) => {
+          if (settings) {
+            setDb((prev) => ({ ...prev, platformSettings: settings }));
+          }
+        },
+        (error) => console.error('[METJAR] Platform settings subscription error:', error.message)
+      );
+    } catch (error) {
+      console.error('[METJAR] Platform settings subscription error:', error);
+    }
+    return () => unsub?.();
+  }, [firebaseReady]);
+
   // Firestore is the source of truth for organizations/stores/branches/
   // categories/products/option groups/add-on groups/branch overrides/
   // offers/banners. localStorage only caches the last snapshot for a
@@ -327,6 +370,24 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const onError = (error: Error) =>
       console.error('[METJAR] Firestore subscription error:', error.message);
     const orgSubs = new Map<string, Unsubscribe[]>();
+    // First orders snapshot per org seeds silently; only genuinely new
+    // live orders after that chime (see detectChimeOrders).
+    const seenOrderIds = new Map<string, Set<string>>();
+    const handleOrders = (orgId: string, items: Order[]) => {
+      const previous = seenOrderIds.get(orgId) ?? null;
+      const isOwnOrgOperator =
+        (session?.role === 'organization_manager' || session?.role === 'employee') &&
+        session.orgId === orgId;
+      if (
+        isOwnOrgOperator &&
+        soundAlertRef.current &&
+        detectChimeOrders(previous, items).length > 0
+      ) {
+        playNewOrderChime();
+      }
+      seenOrderIds.set(orgId, new Set(items.map((o) => o.id)));
+      setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] }));
+    };
 
     const markLoaded = (orgId: string, slice: LiveCatalogSlice) => {
       const key = liveCatalogKey(orgId, slice);
@@ -388,8 +449,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...(session?.role === 'platform_admin' ||
         (session?.role === 'organization_manager' && session.orgId === orgId)
           ? [
-              subscribeOrders(orgId, (items) =>
-                setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })), onError),
+              subscribeOrders(orgId, (items) => handleOrders(orgId, items), onError),
               subscribeCustomers(orgId, (items) =>
                 setDb((prev) => ({ ...prev, customers: [...items, ...prev.customers.filter((x) => x.orgId !== orgId)] })), onError),
             ]
@@ -399,13 +459,45 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ? [
                 subscribeOrders(
                   orgId,
-                  (items) =>
-                    setDb((prev) => ({ ...prev, orders: [...items, ...prev.orders.filter((x) => x.orgId !== orgId)] })),
+                  (items) => handleOrders(orgId, items),
                   onError,
                   session.branchIds
                 ),
               ]
             : []),
+        // Offer history, audit log and domain requests: rules allow
+        // listing only to the platform admin or the org's own manager,
+        // so subscribe exactly for those roles (never for employees,
+        // customers or guests, whose subscriptions would just fail).
+        ...(session?.role === 'platform_admin' ||
+        (session?.role === 'organization_manager' && session.orgId === orgId)
+          ? [
+              subscribeOfferHistory(orgId, (items) =>
+                setDb((prev) => ({
+                  ...prev,
+                  offerHistory: [
+                    ...items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
+                    ...prev.offerHistory.filter((x) => x.orgId !== orgId),
+                  ],
+                })), onError),
+              subscribeAuditLogs(orgId, (items) =>
+                setDb((prev) => ({
+                  ...prev,
+                  auditLogs: [
+                    ...items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
+                    ...prev.auditLogs.filter((x) => x.orgId !== orgId),
+                  ],
+                })), onError),
+              subscribeDomains(orgId, (items) =>
+                setDb((prev) => ({
+                  ...prev,
+                  domains: [
+                    ...items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+                    ...prev.domains.filter((x) => x.orgId !== orgId),
+                  ],
+                })), onError),
+            ]
+          : []),
       ]);
     };
 
@@ -428,6 +520,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // phantom order survive into an org manager's dashboard.
         orders: prev.orders.filter((x) => ids.has(x.orgId)),
         customers: prev.customers.filter((x) => ids.has(x.orgId)),
+        offerHistory: prev.offerHistory.filter((x) => ids.has(x.orgId)),
+        domains: prev.domains.filter((x) => ids.has(x.orgId)),
+        // Platform-level audit entries (orgId null) exist only on this
+        // device; org entries are pruned with their organization.
+        auditLogs: prev.auditLogs.filter((x) => x.orgId === null || ids.has(x.orgId)),
       }));
       // Slices of organizations that no longer exist are no longer
       // "live-loaded"; their cached items were pruned above.
@@ -528,22 +625,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => unsubs.forEach((f) => f());
   }, [firebaseReady, session?.role, session?.orgId]);
 
-  const appendAudit = (
-    prev: MetjarDatabaseState,
-    orgId: string | null,
-    action: string,
-    target: string,
-    actorOverride?: { id: string; name: string; role: UserSession['role'] }
-  ): AuditLogEntry => ({
-    id: generateId('aud'),
-    orgId,
-    actorId: actorOverride?.id ?? session?.userId ?? 'system',
-    actorName: actorOverride?.name ?? session?.name ?? 'System',
-    actorRole: actorOverride?.role ?? session?.role ?? 'customer',
-    action,
-    target,
-    timestamp: new Date().toISOString(),
-  });
+  /**
+   * Records an audit entry locally and, for org-scoped actions, in
+   * Firestore (organizations/{id}/auditLogs, create-only per rules).
+   * The Firestore write is best-effort: the audited action itself has
+   * already succeeded, so a failed log write is reported to the
+   * console instead of failing the action. Platform-level entries
+   * (orgId null) have no collection in the rules and stay on this
+   * device only — the admin UI labels them as such.
+   */
+  const recordAudit = (orgId: string | null, action: string, target: string) => {
+    if (!session || session.role === 'customer') return;
+    const entry: AuditLogEntry = {
+      id: generateId('aud'),
+      orgId,
+      actorId: session.userId,
+      actorName: session.name,
+      actorRole: session.role,
+      action,
+      target,
+      timestamp: new Date().toISOString(),
+    };
+    setDb((prev) => ({
+      ...prev,
+      auditLogs: [entry, ...prev.auditLogs.filter((l) => l.id !== entry.id)],
+    }));
+    if (orgId) {
+      void saveAuditLogDoc(entry).catch((error) =>
+        console.error('[METJAR] Audit log save failed:', error)
+      );
+    }
+  };
 
   const requireRole = useCallback(
     (allowed: UserSession['role'][], targetOrgId?: string | null) => {
@@ -740,15 +852,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       expiresAt,
     };
 
+    recordAudit(orgId, 'platform.store_created_with_manager_invite', `${store.name} (${cleanEmail})`);
     setDb((prev) => ({
       ...prev,
       organizations: [org, ...prev.organizations.filter((o) => o.id !== orgId)],
       stores: [store, ...prev.stores.filter((st) => st.id !== storeId)],
       invitations: [invitation, ...prev.invitations],
-      auditLogs: [
-        appendAudit(prev, orgId, 'platform.store_created_with_manager_invite', `${store.name} (${cleanEmail})`),
-        ...prev.auditLogs,
-      ],
     }));
 
     return { org, store, invitation };
@@ -763,23 +872,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       status: target.status === 'active' ? 'suspended' : 'active',
     };
     await updateOrganizationDoc(updated);
+    recordAudit(orgId, 'platform.org_status_changed', `${target.name} -> ${updated.status}`);
     setDb((prev) => ({
       ...prev,
       organizations: prev.organizations.map((o) => (o.id === orgId ? updated : o)),
-      auditLogs: [
-        appendAudit(prev, orgId, 'platform.org_status_changed', `${target.name} -> ${updated.status}`),
-        ...prev.auditLogs,
-      ],
     }));
   };
 
-  const updatePlatformSettings = (settings: Partial<PlatformSettings>) => {
+  const updatePlatformSettings = async (settings: Partial<PlatformSettings>) => {
     requireRole(['platform_admin']);
-    setDb((prev) => ({
-      ...prev,
-      platformSettings: { ...prev.platformSettings, ...settings },
-      auditLogs: [appendAudit(prev, null, 'platform.settings_updated', 'PlatformSettings'), ...prev.auditLogs],
-    }));
+    if (!firebaseReady) {
+      throw new Error('إعدادات Firebase غير مكتملة؛ لا يمكن حفظ إعدادات المنصة دون Firestore.');
+    }
+    const next: PlatformSettings = { ...db.platformSettings, ...settings };
+    // Firestore first (platformSettings/global): the landing directory
+    // gate reads this document on every device, so "saved" must mean
+    // the write landed — a failure throws and nothing is claimed.
+    try {
+      await savePlatformSettingsDoc(next);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر حفظ إعدادات المنصة في Firestore: ${reason}`);
+    }
+    recordAudit(null, 'platform.settings_updated', 'PlatformSettings');
+    setDb((prev) => ({ ...prev, platformSettings: next }));
   };
 
   const toggleAccountActive = async (accountId: string) => {
@@ -790,10 +906,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error('لا يمكن إيقاف حساب مدير المنصة من هذه اللوحة.');
     }
     await setAccountActiveDoc(accountId, !target.isActive);
+    recordAudit(target.orgId, 'platform.account_toggled', `${target.email} -> ${!target.isActive}`);
     setDb((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) => (a.id === accountId ? { ...a, isActive: !a.isActive } : a)),
-      auditLogs: [appendAudit(prev, target.orgId, 'platform.account_toggled', `${target.email} -> ${!target.isActive}`), ...prev.auditLogs],
     }));
   };
 
@@ -809,10 +925,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error('اسم الحساب يجب أن يكون بين حرف واحد و120 حرفاً.');
     }
     await renameAccountDoc(accountId, cleanName);
+    recordAudit(target.orgId, 'platform.account_renamed', `${target.email} -> ${cleanName}`);
     setDb((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) => (a.id === accountId ? { ...a, name: cleanName } : a)),
-      auditLogs: [appendAudit(prev, target.orgId, 'platform.account_renamed', `${target.email} -> ${cleanName}`), ...prev.auditLogs],
     }));
   };
 
@@ -861,11 +977,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       createdAt: now,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     };
+    recordAudit(orgId, 'platform.manager_invited', cleanEmail);
     setDb((prev) => ({
       ...prev,
       organizations: prev.organizations.map((o) => (o.id === orgId ? { ...o, managerId: inviteId } : o)),
       invitations: [invitation, ...prev.invitations.filter((inv) => inv.id !== inviteId)],
-      auditLogs: [appendAudit(prev, orgId, 'platform.manager_invited', cleanEmail), ...prev.auditLogs],
     }));
     return invitation;
   };
@@ -882,6 +998,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     requireRole(['organization_manager', 'platform_admin'], orgId);
     if (updates.name !== undefined && !updates.name.trim()) {
       throw new Error('اسم المتجر لا يمكن أن يكون فارغاً.');
+    }
+    if (updates.name !== undefined && updates.name.trim().length > 140) {
+      throw new Error('اسم المتجر لا يمكن أن يتجاوز 140 حرفاً.');
+    }
+    if (updates.description !== undefined && updates.description.length > 1000) {
+      throw new Error('وصف المتجر لا يمكن أن يتجاوز 1000 حرف.');
     }
     const current = db.stores.find((st) => st.orgId === orgId);
     if (!current) throw new Error('المتجر غير موجود.');
@@ -921,17 +1043,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
+      // Only hint at a slug collision when the slug actually changed;
+      // blaming the link for e.g. an oversized logo misleads the manager.
+      const slugChanged = nextSlug !== undefined && nextSlug !== current.slug;
       throw new Error(
-        `تعذر حفظ بيانات المتجر في Firestore (قد يكون معرّف الرابط "${updated.slug}" مستخدماً من متجر آخر): ${reason}`
+        slugChanged
+          ? `تعذر حفظ بيانات المتجر في Firestore (قد يكون معرّف الرابط "${updated.slug}" مستخدماً من متجر آخر): ${reason}`
+          : `تعذر حفظ بيانات المتجر في Firestore: ${reason}`
       );
     }
+    recordAudit(orgId, 'org.store_profile_updated', orgId);
     setDb((prev) => ({
       ...prev,
       stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
       organizations: updatedOrg
         ? prev.organizations.map((o) => (o.id === orgId ? updatedOrg! : o))
         : prev.organizations,
-      auditLogs: [appendAudit(prev, orgId, 'org.store_profile_updated', orgId), ...prev.auditLogs],
     }));
   };
 
@@ -965,10 +1092,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!current) throw new Error('المؤسسة غير موجودة.');
     const updated: Organization = { ...current, ...updates };
     await updateOrganizationDoc(updated);
+    recordAudit(orgId, 'org.settings_updated', orgId);
     setDb((prev) => ({
       ...prev,
       organizations: prev.organizations.map((o) => (o.id === orgId ? updated : o)),
-      auditLogs: [appendAudit(prev, orgId, 'org.settings_updated', orgId), ...prev.auditLogs],
     }));
   };
 
@@ -984,10 +1111,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updatedAt: new Date().toISOString(),
     };
     await saveStoreDoc(updated);
+    recordAudit(orgId, 'org.moyasar_deferred_configured', accountLabel || orgId);
     setDb((prev) => ({
       ...prev,
       stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
-      auditLogs: [appendAudit(prev, orgId, 'org.moyasar_deferred_configured', accountLabel || orgId), ...prev.auditLogs],
     }));
   };
 
@@ -1014,24 +1141,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     await saveBranchDoc(saved);
+    recordAudit(orgId, existing ? 'org.branch_updated' : 'org.branch_created', saved.name);
     setDb((prev) => ({
       ...prev,
       branches: existing
         ? prev.branches.map((b) => (b.id === saved.id ? saved : b))
         : [saved, ...prev.branches],
-      auditLogs: [appendAudit(prev, orgId, existing ? 'org.branch_updated' : 'org.branch_created', saved.name), ...prev.auditLogs],
     }));
     return saved;
   };
 
   const deleteBranch = async (orgId: string, branchId: string) => {
     requireRole(['organization_manager'], orgId);
-    await deleteBranchDoc(orgId, branchId);
+    // Clean the branch's overrides in the same batch(es): an orphan
+    // override would keep pricing/availability for a deleted branch.
+    const overrideIds = db.branchOverrides
+      .filter((o) => o.orgId === orgId && o.branchId === branchId)
+      .map((o) => o.id);
+    await deleteBranchDoc(orgId, branchId, overrideIds);
+    recordAudit(orgId, 'org.branch_deleted', branchId);
     setDb((prev) => ({
       ...prev,
       branches: prev.branches.filter((b) => !(b.id === branchId && b.orgId === orgId)),
       branchOverrides: prev.branchOverrides.filter((o) => !(o.branchId === branchId && o.orgId === orgId)),
-      auditLogs: [appendAudit(prev, orgId, 'org.branch_deleted', branchId), ...prev.auditLogs],
     }));
   };
 
@@ -1066,13 +1198,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     // Firestore first: no local success if the batch is rejected.
     await saveBranchOverrideDocs(nextOverrides);
+    recordAudit(orgId, 'org.branch_synced_all', branchId);
     setDb((prev) => ({
       ...prev,
       branchOverrides: [
         ...nextOverrides,
         ...prev.branchOverrides.filter((o) => !(o.orgId === orgId && o.branchId === branchId)),
       ],
-      auditLogs: [appendAudit(prev, orgId, 'org.branch_synced_all', branchId), ...prev.auditLogs],
     }));
     return orgProducts.length;
   };
@@ -1102,13 +1234,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
     await saveBranchOverrideDocs(rebuilt);
+    recordAudit(orgId, 'org.all_branches_synced', `${rebuilt.length} items`);
     setDb((prev) => ({
       ...prev,
       branchOverrides: [...rebuilt, ...prev.branchOverrides.filter((o) => o.orgId !== orgId)],
-      auditLogs: [
-        appendAudit(prev, orgId, 'org.all_branches_synced', `${rebuilt.length} items`),
-        ...prev.auditLogs,
-      ],
     }));
     return rebuilt.length;
   };
@@ -1333,12 +1462,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     await saveProductDoc(saved);
+    recordAudit(orgId, existing ? 'org.product_updated' : 'org.product_created', saved.name);
     setDb((prev) => ({
       ...prev,
       products: existing
         ? prev.products.map((pr) => (pr.id === saved.id ? saved : pr))
         : [saved, ...prev.products],
-      auditLogs: [appendAudit(prev, orgId, existing ? 'org.product_updated' : 'org.product_created', saved.name), ...prev.auditLogs],
     }));
     return saved;
   };
@@ -1348,11 +1477,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
       throw new Error('لا تملك صلاحية حذف المنتجات.');
     }
-    await deleteProductDoc(orgId, productId);
+    // Full cleanup (overrides + offer productIds) in the same batch.
+    // Rules only let the org manager update offers and delete other
+    // branches' overrides, so an employee delete removes the product
+    // only and leaves that cleanup to the manager — local state then
+    // mirrors Firestore honestly instead of hiding the leftovers.
+    const isManager = session?.role === 'organization_manager';
+    const overrideIds = isManager
+      ? db.branchOverrides
+          .filter((o) => o.orgId === orgId && o.productId === productId)
+          .map((o) => o.id)
+      : [];
+    const updatedOffers = isManager
+      ? db.offers
+          .filter((o) => o.orgId === orgId && o.productIds.includes(productId))
+          .map((o) => ({ ...o, productIds: o.productIds.filter((id) => id !== productId) }))
+      : [];
+    await deleteProductDoc(orgId, productId, overrideIds, updatedOffers);
+    recordAudit(orgId, 'org.product_deleted', productId);
     setDb((prev) => ({
       ...prev,
       products: prev.products.filter((pr) => !(pr.id === productId && pr.orgId === orgId)),
-      branchOverrides: prev.branchOverrides.filter((o) => !(o.productId === productId && o.orgId === orgId)),
+      branchOverrides: isManager
+        ? prev.branchOverrides.filter((o) => !(o.productId === productId && o.orgId === orgId))
+        : prev.branchOverrides,
+      offers: isManager
+        ? prev.offers.map((o) =>
+            o.orgId === orgId
+              ? { ...o, productIds: o.productIds.filter((id) => id !== productId) }
+              : o
+          )
+        : prev.offers,
     }));
   };
 
@@ -1450,6 +1605,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const savedCategories = newCategories.filter((c) => result.savedCategoryIds.includes(c.id));
     const savedProducts = newProducts.filter((p) => result.savedProductIds.includes(p.id));
     if (savedCategories.length > 0 || savedProducts.length > 0) {
+      recordAudit(orgId, 'org.menu_pdf_imported', `${savedProducts.length} products`);
       setDb((prev) => ({
         ...prev,
         categories: [...savedCategories, ...prev.categories],
@@ -1457,10 +1613,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         optionGroups: [
           ...newOptionGroups.filter((g) => result.savedOptionGroupIds.includes(g.id)),
           ...prev.optionGroups,
-        ],
-        auditLogs: [
-          appendAudit(prev, orgId, 'org.menu_pdf_imported', `${savedProducts.length} products`),
-          ...prev.auditLogs,
         ],
       }));
     }
@@ -1472,9 +1624,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   };
 
-  // NOTE: offers themselves are persisted in Firestore; offerHistory is
-  // still local-only (cache) in this slice and must move to the
-  // offerHistory subcollection in a later stage.
+  // Offers and their history both live in Firestore; each offer write
+  // carries its history entry in the same batch (see saveOfferDoc).
   const makeOfferHistoryEntry = (
     entry: Omit<OfferHistoryEntry, 'id' | 'timestamp' | 'actorName'>
   ): OfferHistoryEntry => ({
@@ -1509,22 +1660,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Rules require createdAt to stay unchanged on update.
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    await saveOfferDoc(saved);
+    const historyEntry = makeOfferHistoryEntry({
+      orgId,
+      offerId: saved.id,
+      offerTitle: saved.title,
+      action: existing ? 'updated' : 'created',
+      details: `${saved.discountType}: ${saved.discountValue} (${saved.discountScope}) (${saved.startDate || '-'} → ${saved.endDate || '-'})`,
+    });
+    await saveOfferDoc(saved, historyEntry);
     setDb((prev) => ({
       ...prev,
       offers: existing
         ? prev.offers.map((o) => (o.id === saved.id && o.orgId === orgId ? saved : o))
         : [saved, ...prev.offers],
-      offerHistory: [
-        makeOfferHistoryEntry({
-          orgId,
-          offerId: saved.id,
-          offerTitle: saved.title,
-          action: existing ? 'updated' : 'created',
-          details: `${saved.discountType}: ${saved.discountValue} (${saved.discountScope}) (${saved.startDate || '-'} → ${saved.endDate || '-'})`,
-        }),
-        ...prev.offerHistory,
-      ],
+      offerHistory: [historyEntry, ...prev.offerHistory.filter((h) => h.id !== historyEntry.id)],
     }));
     return saved;
   };
@@ -1534,20 +1683,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const target = db.offers.find((o) => o.id === offerId && o.orgId === orgId);
     if (!target) throw new Error('العرض غير موجود.');
     const updated: Offer = { ...target, isActive: !target.isActive };
-    await saveOfferDoc(updated);
+    const historyEntry = makeOfferHistoryEntry({
+      orgId,
+      offerId: target.id,
+      offerTitle: target.title,
+      action: updated.isActive ? 'activated' : 'deactivated',
+      details: updated.isActive ? 'تم تفعيل العرض' : 'تم تعطيل العرض',
+    });
+    await saveOfferDoc(updated, historyEntry);
     setDb((prev) => ({
       ...prev,
       offers: prev.offers.map((o) => (o.id === offerId && o.orgId === orgId ? updated : o)),
-      offerHistory: [
-        makeOfferHistoryEntry({
-          orgId,
-          offerId: target.id,
-          offerTitle: target.title,
-          action: updated.isActive ? 'activated' : 'deactivated',
-          details: updated.isActive ? 'تم تفعيل العرض' : 'تم تعطيل العرض',
-        }),
-        ...prev.offerHistory,
-      ],
+      offerHistory: [historyEntry, ...prev.offerHistory.filter((h) => h.id !== historyEntry.id)],
     }));
   };
 
@@ -1555,20 +1702,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     requireRole(['organization_manager'], orgId);
     const target = db.offers.find((o) => o.id === offerId && o.orgId === orgId);
     if (!target) throw new Error('العرض غير موجود.');
-    await deleteOfferDoc(orgId, offerId);
+    const historyEntry = makeOfferHistoryEntry({
+      orgId,
+      offerId: target.id,
+      offerTitle: target.title,
+      action: 'deleted',
+      details: 'تم حذف العرض',
+    });
+    await deleteOfferDoc(orgId, offerId, historyEntry);
     setDb((prev) => ({
       ...prev,
       offers: prev.offers.filter((o) => !(o.id === offerId && o.orgId === orgId)),
-      offerHistory: [
-        makeOfferHistoryEntry({
-          orgId,
-          offerId: target.id,
-          offerTitle: target.title,
-          action: 'deleted',
-          details: 'تم حذف العرض',
-        }),
-        ...prev.offerHistory,
-      ],
+      offerHistory: [historyEntry, ...prev.offerHistory.filter((h) => h.id !== historyEntry.id)],
     }));
   };
 
@@ -1602,15 +1747,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`تعذر حفظ البنر في Firestore: ${reason}`);
     }
+    recordAudit(orgId, existing ? 'org.banner_updated' : 'org.banner_created', saved.title);
     setDb((prev) => ({
       ...prev,
       banners: prev.banners.some((b) => b.id === saved.id && b.orgId === orgId)
         ? prev.banners.map((b) => (b.id === saved.id && b.orgId === orgId ? saved : b))
         : [saved, ...prev.banners],
-      auditLogs: [
-        appendAudit(prev, orgId, existing ? 'org.banner_updated' : 'org.banner_created', saved.title),
-        ...prev.auditLogs,
-      ],
     }));
     return saved;
   };
@@ -1628,15 +1770,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         `تعذر ${updated.isActive ? 'تفعيل' : 'إيقاف'} البنر في Firestore: ${reason}`
       );
     }
+    recordAudit(orgId, updated.isActive ? 'org.banner_activated' : 'org.banner_deactivated', target.title);
     setDb((prev) => ({
       ...prev,
       banners: prev.banners.map((b) =>
         b.id === bannerId && b.orgId === orgId ? updated : b
       ),
-      auditLogs: [
-        appendAudit(prev, orgId, updated.isActive ? 'org.banner_activated' : 'org.banner_deactivated', target.title),
-        ...prev.auditLogs,
-      ],
     }));
   };
 
@@ -1650,10 +1789,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`تعذر حذف البنر من Firestore: ${reason}`);
     }
+    recordAudit(orgId, 'org.banner_deleted', target.title);
     setDb((prev) => ({
       ...prev,
       banners: prev.banners.filter((b) => !(b.id === bannerId && b.orgId === orgId)),
-      auditLogs: [appendAudit(prev, orgId, 'org.banner_deleted', target.title), ...prev.auditLogs],
     }));
   };
 
@@ -1709,10 +1848,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       expiresAt,
     };
 
+    recordAudit(orgId, 'org.employee_invited', cleanEmail);
     setDb((prev) => ({
       ...prev,
       invitations: [invitation, ...prev.invitations.filter((inv) => inv.id !== inviteId)],
-      auditLogs: [appendAudit(prev, orgId, 'org.employee_invited', cleanEmail), ...prev.auditLogs],
     }));
 
     return invitation;
@@ -1723,6 +1862,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (firebaseReady) {
       await revokeInvitationDoc(invitationId);
     }
+    recordAudit(orgId, 'org.invitation_revoked', invitationId);
     setDb((prev) => ({
       ...prev,
       invitations: prev.invitations.map((inv) =>
@@ -1730,7 +1870,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? { ...inv, status: 'revoked' }
           : inv
       ),
-      auditLogs: [appendAudit(prev, orgId, 'org.invitation_revoked', invitationId), ...prev.auditLogs],
     }));
   };
 
@@ -1768,6 +1907,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`تعذر حفظ تغييرات الموظف في Firestore: ${reason}`);
     }
+    recordAudit(orgId, 'org.employee_updated', target.email);
     setDb((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) =>
@@ -1775,18 +1915,27 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? { ...a, ...firestoreUpdates }
           : a
       ),
-      auditLogs: [appendAudit(prev, orgId, 'org.employee_updated', target.email), ...prev.auditLogs],
     }));
   };
 
-  const addCustomDomain = (orgId: string, domain: string): CustomDomainRecord => {
+  /**
+   * Records a custom-domain REQUEST in Firestore. This does not
+   * reserve the domain and does not serve the store: DNS/hosting
+   * wiring is a later stage, the rules keep every record
+   * pending_verification until the platform admin moves it, and the
+   * default store link remains the working address meanwhile.
+   */
+  const addCustomDomain = async (
+    orgId: string,
+    domain: string
+  ): Promise<CustomDomainRecord> => {
     requireRole(['organization_manager'], orgId);
     const cleanDomain = domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-    if (!cleanDomain || !cleanDomain.includes('.')) {
+    if (!cleanDomain || !cleanDomain.includes('.') || cleanDomain.length > 200) {
       throw new Error('يرجى إدخال اسم نطاق صالح مثل store.example.com');
     }
-    if (db.domains.some((d) => d.domain.toLowerCase() === cleanDomain)) {
-      throw new Error('هذا النطاق مربوط مسبقاً بمتجر آخر على المنصة.');
+    if (db.domains.some((d) => d.orgId === orgId && d.domain.toLowerCase() === cleanDomain)) {
+      throw new Error('سجّلت طلباً لهذا النطاق من قبل؛ لا حاجة لتكراره.');
     }
     const record: CustomDomainRecord = {
       id: generateId('dom'),
@@ -1797,32 +1946,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       sslStatus: 'pending',
       createdAt: new Date().toISOString(),
     };
+    try {
+      await saveDomainDoc(record);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر تسجيل طلب النطاق في Firestore: ${reason}`);
+    }
+    recordAudit(orgId, 'org.domain_requested', cleanDomain);
     setDb((prev) => ({
       ...prev,
-      domains: [record, ...prev.domains],
-      auditLogs: [appendAudit(prev, orgId, 'org.domain_added', cleanDomain), ...prev.auditLogs],
+      domains: [record, ...prev.domains.filter((d) => d.id !== record.id)],
     }));
     return record;
   };
 
-  const verifyCustomDomain = (orgId: string, domainId: string) => {
+  const deleteCustomDomain = async (orgId: string, domainId: string) => {
     requireRole(['organization_manager'], orgId);
-    setDb((prev) => ({
-      ...prev,
-      domains: prev.domains.map((d) =>
-        d.id === domainId && d.orgId === orgId
-          ? { ...d, dnsStatus: 'pending_verification' }
-          : d
-      ),
-      auditLogs: [
-        appendAudit(prev, orgId, 'org.domain_dns_check_requested', domainId),
-        ...prev.auditLogs,
-      ],
-    }));
-  };
-
-  const deleteCustomDomain = (orgId: string, domainId: string) => {
-    requireRole(['organization_manager'], orgId);
+    try {
+      await deleteDomainDoc(orgId, domainId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر حذف طلب النطاق من Firestore: ${reason}`);
+    }
+    recordAudit(orgId, 'org.domain_request_deleted', domainId);
     setDb((prev) => ({
       ...prev,
       domains: prev.domains.filter((d) => !(d.id === domainId && d.orgId === orgId)),
@@ -1965,13 +2111,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       { name: session?.name ?? 'Employee', role: session?.role ?? 'employee' },
       note
     );
+    recordAudit(orgId, 'org.order_status_updated', `${targetOrder.orderNumber} -> ${nextStatus}`);
     setDb((prev) => ({
       ...prev,
       orders: prev.orders.map((o) => (o.id === orderId && o.orgId === orgId ? updated : o)),
-      auditLogs: [
-        appendAudit(prev, orgId, 'org.order_status_updated', `${targetOrder.orderNumber} -> ${nextStatus}`),
-        ...prev.auditLogs,
-      ],
     }));
   };
 
@@ -1985,8 +2128,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       stores: prev.stores,
       branches: prev.branches,
       categories: prev.categories,
+      optionGroups: prev.optionGroups,
+      addonGroups: prev.addonGroups,
       products: prev.products,
+      branchOverrides: prev.branchOverrides,
+      offers: prev.offers,
+      offerHistory: prev.offerHistory,
       banners: prev.banners,
+      domains: prev.domains,
+      auditLogs: prev.auditLogs,
     }));
   };
 
@@ -2047,7 +2197,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         revokeInvitation,
         updateStaffAccount,
         addCustomDomain,
-        verifyCustomDomain,
         deleteCustomDomain,
         placeCustomerOrder,
         updateOrderStatus,

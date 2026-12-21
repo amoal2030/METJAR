@@ -42,6 +42,11 @@ import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
+import { computeReportStats, filterReportOrders } from '../../../utils/reportLogic';
+import {
+  ConfirmDeleteModal,
+  PendingDelete,
+} from '../../../components/common/ConfirmDeleteModal';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -510,6 +515,11 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            title={t(
+              language,
+              'عند التفعيل يُسمَع صوت فور وصول طلب جديد أثناء فتح اللوحة، ويُحفظ اختيارك على هذا الجهاز.',
+              'When on, a chime plays as soon as a new order arrives while the dashboard is open; your choice is saved on this device.'
+            )}
             onClick={() => {
               const next = !soundAlertEnabled;
               setSoundAlertEnabled(next);
@@ -843,20 +853,32 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
   store,
 }) => {
   const { language } = useTheme();
-  const { db, addCustomDomain, verifyCustomDomain, deleteCustomDomain } = usePlatform();
+  const { db, addCustomDomain, deleteCustomDomain } = usePlatform();
   const { showToast } = useToast();
 
   const domains = db.domains.filter((d) => d.orgId === org.id);
   const [domainInput, setDomainInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
-      addCustomDomain(org.id, domainInput);
+      await addCustomDomain(org.id, domainInput);
       setDomainInput('');
-      showToast(t(language, 'تمت إضافة النطاق وحجزه لمؤسستك مع توليد رمز التحقق.', 'Domain registered with verification token.'), 'success');
+      showToast(
+        t(
+          language,
+          'تم تسجيل طلب النطاق. تنبيه: هذا لا يحجز النطاق ولا يخدم متجرك بعد؛ رابطك الافتراضي بالأعلى هو العنوان العامل حتى تُفعَّل خدمة النطاقات.',
+          'Domain request recorded. Note: this does not reserve the domain or serve your store yet; your default link above is the working address until the domain service is activated.'
+        ),
+        'success'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -865,24 +887,28 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
       <div>
         <h2 className="text-lg font-bold">{t(language, 'رابط المتجر', 'Store Link')}</h2>
         <p className="text-xs text-stone-500">
-          {t(language, 'هذا هو عنوان متجرك على الإنترنت الذي تشاركه مع عملائك، ويمكنك ربط نطاقك الخاص إن أردت.', 'This is your store\'s address on the internet to share with customers; you can also connect your own domain if you like.')}
+          {t(language, 'هذا هو عنوان متجرك على الإنترنت الذي تشاركه مع عملائك.', 'This is your store\'s address on the internet to share with customers.')}
         </p>
       </div>
       <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-2">
-        <div className="text-xs text-stone-500">{t(language, 'الرابط الافتراضي المجاني (متاح دائماً)', 'Free Default Storefront URL (Always Available)')}</div>
+        <div className="text-xs text-stone-500">{t(language, 'الرابط الافتراضي المجاني (العامل الآن)', 'Free Default Storefront URL (working now)')}</div>
         <div className="font-mono-num text-sm font-bold text-[#8A6508] dark:text-[#C9A227]">
           {storefrontUrl(store.slug, window.location.origin)}
         </div>
         <p className="text-xs text-stone-500">
-          {t(language, 'النطاق الخاص اختياري تماماً؛ وفي حال تعطل أي نطاق خاص يبقى الرابط الافتراضي فعالاً.', 'Custom domains are strictly optional; the default URL remains active even if a custom domain fails.')}
+          {t(language, 'شارك هذا الرابط مع عملائك؛ هو العنوان الذي يفتح متجرك فعلياً اليوم.', 'Share this link with your customers; it is the address that actually opens your store today.')}
         </p>
       </div>
 
-      <form onSubmit={handleAdd} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
+      <form onSubmit={(e) => void handleAdd(e)} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
         <div>
-          <h3 className="text-base font-bold">{t(language, 'نطاق خاص (اختياري)', 'Custom Domain (Optional)')}</h3>
-          <p className="text-xs text-stone-500 mt-0.5">
-            {t(language, 'إن كان لديك نطاق خاص بك (مثل shop.example.com) يمكنك ربطه بمتجرك بدل الرابط الافتراضي.', 'If you own a domain (like shop.example.com), you can connect it to your store instead of the default link.')}
+          <h3 className="text-base font-bold">{t(language, 'طلب نطاق خاص (إعداد مستقبلي)', 'Custom Domain Request (future setup)')}</h3>
+          <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 leading-relaxed">
+            {t(
+              language,
+              'خدمة النطاقات الخاصة غير مفعّلة بعد: تسجيل النطاق هنا مجرد طلب محفوظ لإعداد مستقبلي، لا يحجز النطاق لك ولا يجعل متجرك يفتح عليه. لا تغيّر سجلات DNS الآن، واستمر بمشاركة رابطك الافتراضي بالأعلى.',
+              'The custom-domain service is not active yet: recording a domain here is only a saved request for future setup. It does not reserve the domain or make your store open on it. Do not change DNS records now; keep sharing your default link above.'
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -893,9 +919,9 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
             placeholder="shop.yourdomain.com"
             className="flex-1 min-w-[220px] rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm font-mono-num"
           />
-          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
+          <button type="submit" disabled={submitting} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-semibold">
             <Plus className="w-4 h-4" />
-            <span>{t(language, 'إضافة النطاق', 'Add Domain')}</span>
+            <span>{submitting ? t(language, 'جاري التسجيل...', 'Recording...') : t(language, 'تسجيل طلب النطاق', 'Record Domain Request')}</span>
           </button>
         </div>
       </form>
@@ -903,8 +929,8 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
       {domains.length === 0 ? (
         <EmptyState
           icon={Globe}
-          title={t(language, 'لا يوجد نطاق خاص بعد', 'No custom domain yet')}
-          description={t(language, 'متجرك يعمل بالرابط الافتراضي بالأعلى، وهذا يكفي تماماً. إن أردت نطاقك الخاص، اكتبه في الخانة بالأعلى واضغط «إضافة النطاق» وسيظهر هنا.', 'Your store already works with the default link above, and that is perfectly fine. If you want your own domain, type it in the box above and press Add Domain; it will appear here.')}
+          title={t(language, 'لا طلبات نطاق بعد', 'No domain requests yet')}
+          description={t(language, 'متجرك يعمل بالرابط الافتراضي بالأعلى، وهذا يكفي تماماً. إن أردت نطاقك الخاص مستقبلاً، سجّل طلبه في الخانة بالأعلى وسيظهر هنا بانتظار تفعيل الخدمة.', 'Your store works with the default link above, and that is perfectly fine. If you want your own domain in the future, record the request above and it will appear here awaiting service activation.')}
         />
       ) : (
         <div className="space-y-3">
@@ -916,35 +942,47 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
                   <span>{dom.domain}</span>
                 </div>
                 <span className="text-xs font-semibold text-amber-600">
-                  {t(language, 'بانتظار إعداد سجلات DNS والتحقق الفعلي', 'Pending DNS Verification')}
+                  {t(language, 'طلب مسجل — بانتظار تفعيل خدمة النطاقات (لا يخدم المتجر بعد)', 'Request recorded — awaiting domain service activation (not serving the store yet)')}
                 </span>
               </div>
-              <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 p-3 text-xs font-mono-num space-y-1">
-                <div>TXT Record: _metjar-verification → {dom.verificationToken}</div>
-                <div>CNAME Record: {dom.domain} → stores.metjar.platform</div>
-              </div>
+              <p className="text-xs text-stone-500 leading-relaxed">
+                {t(
+                  language,
+                  'عند تفعيل الخدمة سنطلب منك إضافة سجلات DNS والتحقق منها. حتى ذلك الحين لا حاجة لأي إجراء، ورابطك الافتراضي هو العامل.',
+                  'When the service is activated we will ask you to add and verify DNS records. Until then no action is needed, and your default link is the working one.'
+                )}
+              </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    verifyCustomDomain(org.id, dom.id);
-                    showToast(
-                      t(language, 'يتطلب التحقق الفعلي من DNS ربط خادم النطاقات في مرحلة النشر.', 'Live DNS resolution requires deployment hosting setup.'),
-                      'info'
-                    );
-                  }}
-                  className="px-3 py-1.5 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
+                  onClick={() =>
+                    setPendingDelete({
+                      title: dom.domain,
+                      description: t(
+                        language,
+                        'سيُحذف طلب النطاق هذا نهائياً. رابط متجرك الافتراضي لن يتأثر.',
+                        'This domain request will be permanently deleted. Your default store link is unaffected.'
+                      ),
+                      run: () => deleteCustomDomain(org.id, dom.id),
+                      onDone: () =>
+                        showToast(t(language, 'تم حذف طلب النطاق.', 'Domain request deleted.'), 'info'),
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-rose-200 dark:border-rose-800 text-rose-600 text-xs font-semibold"
                 >
-                  {t(language, 'فحص التحقق', 'Check Verification')}
-                </button>
-                <button type="button" onClick={() => deleteCustomDomain(org.id, dom.id)} className="p-1.5 text-rose-500">
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{t(language, 'حذف الطلب', 'Delete request')}</span>
                 </button>
               </div>
             </div>
           ))}
         </div>
       )}
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };
@@ -960,20 +998,14 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [toDate, setToDate] = useState('');
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
-  const filteredOrders = useMemo(() => {
-    return db.orders.filter((o) => {
-      if (o.orgId !== org.id) return false;
-      if (branchId !== 'all' && o.branchId !== branchId) return false;
-      if (status !== 'all' && o.status !== status) return false;
-      if (fromDate && o.createdAt.slice(0, 10) < fromDate) return false;
-      if (toDate && o.createdAt.slice(0, 10) > toDate) return false;
-      return true;
-    });
-  }, [db.orders, org.id, branchId, status, fromDate, toDate]);
-
-  const totalRevenue = filteredOrders
-    .filter((o) => o.status !== 'cancelled')
-    .reduce((sum, o) => sum + o.grandTotal, 0);
+  // Date filter uses the order's local calendar day; the average
+  // excludes cancelled orders from numerator and denominator alike.
+  const filteredOrders = useMemo(
+    () => filterReportOrders(db.orders, org.id, { branchId, status, fromDate, toDate }),
+    [db.orders, org.id, branchId, status, fromDate, toDate]
+  );
+  const stats = computeReportStats(filteredOrders);
+  const totalRevenue = stats.totalRevenue;
 
   const topProducts = useMemo(() => {
     const map = new Map<string, { name: string; qty: number; revenue: number }>();
@@ -1080,11 +1112,7 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
         />
         <StatCard
           label={t(language, 'متوسط قيمة الطلب', 'Average Order Value')}
-          value={formatCurrency(
-            filteredOrders.length > 0 ? totalRevenue / filteredOrders.length : 0,
-            org.currency,
-            language
-          )}
+          value={formatCurrency(stats.averageOrderValue, org.currency, language)}
           icon={CheckCircle2}
           tone="ink"
         />
@@ -1182,7 +1210,7 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
         <div>
           <h3 className="text-base font-bold">{t(language, 'سجل التغييرات', 'Change Log')}</h3>
           <p className="text-xs text-stone-500 mt-0.5">
-            {t(language, 'أهم التغييرات التي حدثت في مؤسستك، ومن قام بها ومتى.', 'The main changes made in your organization, who made them, and when.')}
+            {t(language, 'أهم التغييرات التي حدثت في مؤسستك، ومن قام بها ومتى. محفوظ في Firestore ويظهر على أي جهاز تدخل منه.', 'The main changes made in your organization, who made them, and when. Stored in Firestore and visible from any device you sign in on.')}
           </p>
         </div>
         {orgAudit.length === 0 ? (

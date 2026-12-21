@@ -31,11 +31,17 @@ import {
 import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
 import { generateId } from '../../../services/storageService';
 import { MenuPdfImport } from './MenuPdfImport';
+import { compressImageFile } from '../../../utils/imageCompression';
+import {
+  ConfirmDeleteModal,
+  PendingDelete,
+} from '../../../components/common/ConfirmDeleteModal';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db, saveCategory, deleteCategory } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const categories = db.categories.filter((c) => c.orgId === org.id);
   const [modalOpen, setModalOpen] = useState(false);
@@ -121,7 +127,19 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void deleteCategory(org.id, cat.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                    onClick={() =>
+                      setPendingDelete({
+                        title: cat.name,
+                        description: t(
+                          language,
+                          'سيُحذف التصنيف نهائياً. منتجاته لن تُحذف لكنها ستبقى دون تصنيف حتى تنقلها لتصنيف آخر.',
+                          'The category will be permanently deleted. Its products are not deleted but stay uncategorized until you move them.'
+                        ),
+                        run: () => deleteCategory(org.id, cat.id),
+                        onDone: () =>
+                          showToast(t(language, 'تم حذف التصنيف.', 'Category deleted.'), 'info'),
+                      })
+                    }
                     className="p-1 text-rose-500"
                     aria-label="Delete category"
                   >
@@ -184,6 +202,11 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };
@@ -192,6 +215,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
   const { language } = useTheme();
   const { db, saveOptionGroup, deleteOptionGroup, saveAddonGroup, deleteAddonGroup } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
   const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
@@ -398,7 +422,19 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               </div>
               <button
                 type="button"
-                onClick={() => { void deleteOptionGroup(org.id, g.id).then(() => showToast(t(language, 'تم حذف مجموعة الخيارات.', 'Option group deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                onClick={() =>
+                  setPendingDelete({
+                    title: g.name,
+                    description: t(
+                      language,
+                      'ستُحذف مجموعة الخيارات نهائياً وتُزال من كل منتج مرتبط بها.',
+                      'The option group will be permanently deleted and removed from every linked product.'
+                    ),
+                    run: () => deleteOptionGroup(org.id, g.id),
+                    onDone: () =>
+                      showToast(t(language, 'تم حذف مجموعة الخيارات.', 'Option group deleted.'), 'success'),
+                  })
+                }
                 className="text-rose-500 p-1"
                 aria-label="Delete option group"
               >
@@ -514,7 +550,19 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
               </div>
               <button
                 type="button"
-                onClick={() => { void deleteAddonGroup(org.id, g.id).then(() => showToast(t(language, 'تم حذف مجموعة الإضافات.', 'Addon group deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                onClick={() =>
+                  setPendingDelete({
+                    title: g.name,
+                    description: t(
+                      language,
+                      'ستُحذف مجموعة الإضافات نهائياً وتُزال من كل منتج مرتبط بها.',
+                      'The add-on group will be permanently deleted and removed from every linked product.'
+                    ),
+                    run: () => deleteAddonGroup(org.id, g.id),
+                    onDone: () =>
+                      showToast(t(language, 'تم حذف مجموعة الإضافات.', 'Addon group deleted.'), 'success'),
+                  })
+                }
                 className="text-rose-500 p-1"
                 aria-label="Delete addon group"
               >
@@ -525,14 +573,24 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
         </div>
         )}
       </div>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };
 
 export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, saveProduct, deleteProduct } = usePlatform();
+  const { db, session, hasPermission, saveProduct, deleteProduct } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  // products.view is read-only: no add/edit/delete/import affordances
+  // for an employee who cannot actually perform them.
+  const canManage =
+    session?.role === 'organization_manager' || hasPermission('products.manage');
 
   const products = db.products.filter((p) => p.orgId === org.id);
   const categories = db.categories.filter((c) => c.orgId === org.id);
@@ -565,12 +623,16 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setModalOpen(true);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setImageDataUrl(String(reader.result));
-    reader.readAsDataURL(file);
+    try {
+      // Downscale/compress to fit the 500k-char Firestore image cap.
+      setImageDataUrl(await compressImageFile(file, 'product'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -604,25 +666,27 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             {t(language, 'كل ما تبيعه في متجرك: أضفه هنا مع سعره وصورته وتصنيفه.', 'Everything you sell in your store: add it here with its price, photo, and category.')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openModal()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
-        </button>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => openModal()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
+          </button>
+        )}
       </div>
 
-      <MenuPdfImport org={org} />
+      {canManage && <MenuPdfImport org={org} />}
 
       {products.length === 0 ? (
         <EmptyState
           icon={Package}
           title={t(language, 'لا توجد منتجات بعد', 'No products yet')}
           description={t(language, 'ستظهر منتجاتك هنا، ويراها عملاؤك في المتجر. أضف أول منتج للبدء.', 'Your products will appear here and customers will see them in your store. Add your first product to get started.')}
-          actionLabel={t(language, 'إضافة منتج', 'Add Product')}
-          onAction={() => openModal()}
+          actionLabel={canManage ? t(language, 'إضافة منتج', 'Add Product') : undefined}
+          onAction={canManage ? () => openModal() : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -655,22 +719,44 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                     <span className="font-mono-num font-bold text-[#8A6508] dark:text-[#C9A227]">
                       {formatCurrency(prod.basePrice, org.currency, language)}
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openModal(prod)}
-                        className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
-                      >
-                        {t(language, 'تعديل', 'Edit')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { void deleteProduct(org.id, prod.id).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
-                        className="p-1 text-rose-500"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    {canManage && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openModal(prod)}
+                          className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
+                        >
+                          {t(language, 'تعديل', 'Edit')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingDelete({
+                              title: prod.name,
+                              description:
+                                session?.role === 'organization_manager'
+                                  ? t(
+                                      language,
+                                      'سيُحذف المنتج نهائياً من المتجر، وتُزال أسعاره الخاصة بالفروع ويُحذف من العروض المرتبطة به. الطلبات السابقة لا تتأثر.',
+                                      'The product will be permanently deleted from the store, its branch prices removed, and it will be taken out of linked offers. Past orders are unaffected.'
+                                    )
+                                  : t(
+                                      language,
+                                      'سيُحذف المنتج نهائياً من المتجر. الطلبات السابقة لا تتأثر.',
+                                      'The product will be permanently deleted from the store. Past orders are unaffected.'
+                                    ),
+                              run: () => deleteProduct(org.id, prod.id),
+                              onDone: () =>
+                                showToast(t(language, 'تم حذف المنتج.', 'Product deleted.'), 'info'),
+                            })
+                          }
+                          className="p-1 text-rose-500"
+                          aria-label="Delete product"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -749,7 +835,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />
               <span>{t(language, 'رفع صورة المنتج', 'Upload Product Image')}</span>
-              <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+              <input type="file" accept="image/*" onChange={(e) => void handleImageUpload(e)} className="hidden" />
             </label>
           </div>
 
@@ -818,6 +904,11 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };
@@ -826,6 +917,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db, saveOffer, toggleOfferActive, deleteOffer } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const offers = db.offers.filter((o) => o.orgId === org.id);
   const products = db.products.filter((p) => p.orgId === org.id);
@@ -938,7 +1030,19 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { void deleteOffer(org.id, offer.id).then(() => showToast(t(language, 'تم حذف العرض.', 'Offer deleted.'), 'success')).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')); }}
+                  onClick={() =>
+                    setPendingDelete({
+                      title: offer.title,
+                      description: t(
+                        language,
+                        'سيُحذف العرض نهائياً ويتوقف خصمه عن العملاء فوراً. سيبقى حذفه مسجلاً في سجل العروض.',
+                        'The offer will be permanently deleted and its discount stops applying immediately. The deletion stays recorded in the offers history.'
+                      ),
+                      run: () => deleteOffer(org.id, offer.id),
+                      onDone: () =>
+                        showToast(t(language, 'تم حذف العرض.', 'Offer deleted.'), 'success'),
+                    })
+                  }
                   className="p-1.5 text-rose-500"
                   aria-label="Delete offer"
                 >
@@ -1089,6 +1193,11 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };
@@ -1102,7 +1211,7 @@ export const OffersHistorySection: React.FC<{ org: Organization }> = ({ org }) =
     <div>
       <h2 className="text-lg font-bold">{t(language, 'سجل العروض', 'Offers History')}</h2>
       <p className="text-xs text-stone-500">
-        {t(language, 'كل تغيير تجريه على عروضك يُسجَّل هنا تلقائياً، لتعرف ماذا تغيّر ومتى.', 'Every change you make to your offers is recorded here automatically, so you can see what changed and when.')}
+        {t(language, 'كل تغيير تجريه على عروضك يُسجَّل هنا تلقائياً في Firestore، لتعرف ماذا تغيّر ومتى — ويظهر على أي جهاز تدخل منه.', 'Every change you make to your offers is recorded here automatically in Firestore, so you can see what changed and when — from any device you sign in on.')}
       </p>
     </div>
   );
@@ -1155,6 +1264,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db, saveBanner, toggleBannerActive, deleteBanner } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const banners = db.banners.filter((b) => b.orgId === org.id);
   const products = db.products.filter((p) => p.orgId === org.id);
@@ -1172,12 +1282,16 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [endDate, setEndDate] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setImageDataUrl(String(reader.result));
-    reader.readAsDataURL(file);
+    try {
+      // Downscale/compress to fit the 500k-char Firestore image cap.
+      setImageDataUrl(await compressImageFile(file, 'banner'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -1294,16 +1408,21 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      void deleteBanner(org.id, b.id)
-                        .then(() =>
-                          showToast(t(language, 'تم حذف البنر.', 'Banner deleted.'), 'info')
-                        )
-                        .catch((err) =>
-                          showToast(err instanceof Error ? err.message : 'Error', 'error')
-                        );
-                    }}
+                    onClick={() =>
+                      setPendingDelete({
+                        title: b.title,
+                        description: t(
+                          language,
+                          'سيُحذف البنر نهائياً ويختفي من واجهة متجرك فوراً.',
+                          'The banner will be permanently deleted and disappear from your storefront immediately.'
+                        ),
+                        run: () => deleteBanner(org.id, b.id),
+                        onDone: () =>
+                          showToast(t(language, 'تم حذف البنر.', 'Banner deleted.'), 'info'),
+                      })
+                    }
                     className="p-1 text-rose-500"
+                    aria-label="Delete banner"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1375,7 +1494,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
             <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />
               <span>{t(language, 'رفع صورة البنر', 'Upload Banner Image')}</span>
-              <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+              <input type="file" accept="image/*" onChange={(e) => void handleUpload(e)} className="hidden" />
             </label>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -1400,6 +1519,11 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };

@@ -155,6 +155,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     const org = db.organizations.find((o) => o.id === store.orgId);
     return org?.status === 'active';
   });
+  // Admin-controlled in Firestore (platformSettings/global): when off,
+  // the public store directory and its links are hidden for visitors.
+  // Direct store links keep working either way.
+  const showStoreDirectory = db.platformSettings.allowPublicStoreDirectory;
 
   const handlePortalSwitch = (role: AuthPortalRole) => {
     setPortalRole(role);
@@ -404,9 +408,11 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             <a href="#capabilities" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'القدرات', 'Capabilities')}
             </a>
-            <a href="#stores" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
-              {t(language, 'المتاجر', 'Storefronts')}
-            </a>
+            {showStoreDirectory && (
+              <a href="#stores" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
+                {t(language, 'المتاجر', 'Storefronts')}
+              </a>
+            )}
             <a href="#architecture" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'الأمان وFirebase', 'Security & Firebase')}
             </a>
@@ -579,7 +585,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   </div>
                 )}
 
-                {activeStores.length > 0 && (
+                {showStoreDirectory && activeStores.length > 0 && (
                   <a
                     href="#stores"
                     className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
@@ -1230,7 +1236,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         </div>
       </section>
 
-      {/* Public Storefronts Directory */}
+      {/* Public Storefronts Directory (admin-gated via platformSettings) */}
+      {showStoreDirectory && (
       <section id="stores" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
@@ -1314,6 +1321,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           </div>
         )}
       </section>
+      )}
 
       {/* Architecture & Firebase Status */}
       <section id="architecture" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10 pb-16">

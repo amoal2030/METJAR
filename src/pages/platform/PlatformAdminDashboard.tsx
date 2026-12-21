@@ -128,8 +128,17 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
   const [managerName, setManagerName] = useState('');
   const [managerEmail, setManagerEmail] = useState('');
 
-  // Platform settings draft
+  // Platform settings draft; kept in sync with the Firestore document
+  // (platformSettings/global) as its subscription delivers.
   const [settingsDraft, setSettingsDraft] = useState(db.platformSettings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  useEffect(() => {
+    setSettingsDraft((prev) =>
+      JSON.stringify(prev) === JSON.stringify(db.platformSettings)
+        ? prev
+        : db.platformSettings
+    );
+  }, [db.platformSettings]);
 
   const navItems: NavItem[] = [
     { id: 'overview', labelAr: 'نظرة عامة', labelEn: 'Overview', icon: LayoutDashboard },
@@ -309,10 +318,27 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     }
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    updatePlatformSettings(settingsDraft);
-    showToast(t(language, 'تم حفظ إعدادات المنصة.', 'Platform settings saved.'), 'success');
+    setSavingSettings(true);
+    try {
+      // Saved to Firestore (platformSettings/global); success is only
+      // claimed after the write lands, and the landing page directory
+      // gate reads the same document on every device.
+      await updatePlatformSettings(settingsDraft);
+      showToast(
+        t(
+          language,
+          'تم حفظ إعدادات المنصة في Firestore، وستنعكس على الصفحة الرئيسية لكل الزوار.',
+          'Platform settings saved to Firestore; the landing page reflects them for every visitor.'
+        ),
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+    } finally {
+      setSavingSettings(false);
+    }
   };
 
   return (
@@ -480,6 +506,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               <h2 className="text-base font-bold text-[#171512] dark:text-white">
                 {t(language, 'سجل تدقيق المنصة', 'Platform Audit Log')}
               </h2>
+              <p className="text-xs text-stone-500 leading-relaxed">
+                {t(
+                  language,
+                  'عمليات المؤسسات محفوظة في Firestore وتظهر على أي جهاز. عمليات المنصة العامة (مثل حفظ الإعدادات) تظهر على هذا الجهاز فقط.',
+                  'Organization actions are stored in Firestore and visible from any device. Platform-level actions (such as saving settings) appear on this device only.'
+                )}
+              </p>
               {db.auditLogs.length === 0 ? (
                 <p className="text-xs text-stone-500">{t(language, 'لا توجد عمليات مسجلة بعد.', 'No audit entries yet.')}</p>
               ) : (
@@ -966,12 +999,19 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       {activeSection === 'settings' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form
-            onSubmit={handleSaveSettings}
+            onSubmit={(e) => void handleSaveSettings(e)}
             className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4"
           >
             <h2 className="text-lg font-bold text-[#171512] dark:text-white">
               {t(language, 'الإعدادات العامة للمنصة', 'General Platform Settings')}
             </h2>
+            <p className="text-xs text-stone-500 leading-relaxed">
+              {t(
+                language,
+                'تُحفظ هذه الإعدادات في Firestore وتنعكس على كل الأجهزة: إظهار دليل المتاجر يتحكم فعلياً بقسم المتاجر في الصفحة الرئيسية، والعملة الافتراضية تُستخدم عند إنشاء متجر جديد. اسم المنصة وبريد الدعم محفوظان مرجعياً ولا يظهران للزوار بعد.',
+                'These settings are stored in Firestore and apply on every device: the store-directory toggle really controls the stores section on the landing page, and the default currency is used for new stores. Platform name and support email are stored for reference and are not shown to visitors yet.'
+              )}
+            </p>
 
             <div>
               <label className="block text-xs font-medium mb-1.5">
@@ -1027,9 +1067,12 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
 
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold transition-colors"
+              disabled={savingSettings}
+              className="px-5 py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold transition-colors"
             >
-              {t(language, 'حفظ الإعدادات', 'Save Settings')}
+              {savingSettings
+                ? t(language, 'جاري الحفظ...', 'Saving...')
+                : t(language, 'حفظ الإعدادات', 'Save Settings')}
             </button>
           </form>
 

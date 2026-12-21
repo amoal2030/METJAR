@@ -24,7 +24,12 @@ import { EmptyState } from '../../../components/common/EmptyState';
 import { Modal } from '../../../components/common/Modal';
 import { Branch, Organization, StoreProfile, StoreThemePalette } from '../../../types/metjar';
 import { extractPalettesFromLogo } from '../../../utils/colorExtractor';
-import { formatCurrency, formatDateTime, t } from '../../../utils/i18n';
+import { cleanSlugInput, formatCurrency, formatDateTime, t } from '../../../utils/i18n';
+import { compressImageFile } from '../../../utils/imageCompression';
+import {
+  ConfirmDeleteModal,
+  PendingDelete,
+} from '../../../components/common/ConfirmDeleteModal';
 import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
 
@@ -343,34 +348,55 @@ export const StoreProfileSection: React.FC<{
   const [dirty, setDirty] = useState(false);
 
   const sampleProduct = db.products.find((p) => p.orgId === store.orgId && p.isVisibleInStore);
-  const liveUrl = storefrontUrl(slug || store.slug, window.location.origin);
-  const slugChanged = slug.trim() !== store.slug;
+  // The slug is cleaned before saving (Latin letters/digits/dashes
+  // only); preview and warnings use the cleaned value, and copying
+  // always copies the SAVED link, never unsaved input text.
+  const cleanedSlug = cleanSlugInput(slug);
+  const slugWillBeCleaned = cleanedSlug !== slug.trim();
+  const slugTooShort = cleanedSlug.length < 2;
+  const liveUrl = storefrontUrl(
+    slugTooShort ? store.slug : cleanedSlug,
+    window.location.origin
+  );
+  const savedUrl = storefrontUrl(store.slug, window.location.origin);
+  const slugChanged = !slugTooShort && cleanedSlug !== store.slug;
 
   const markDirty = () => { setSaved(false); setDirty(true); };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const originalDataUrl = String(reader.result);
-      // Preserve the original uploaded logo file verbatim.
-      setLogoDataUrl(originalDataUrl);
+    setExtracting(true);
+    try {
+      // Palette extraction reads the original; what gets saved is a
+      // compressed copy that fits the 500k-char Firestore image cap.
+      const [compressed, proposals] = await Promise.all([
+        compressImageFile(file, 'logo'),
+        extractPalettesFromLogo(
+          await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error('تعذر قراءة ملف الشعار.'));
+            reader.readAsDataURL(file);
+          })
+        ).catch(() => [] as StoreThemePalette[]),
+      ]);
+      setLogoDataUrl(compressed);
       markDirty();
-      setExtracting(true);
-      try {
-        const proposals = await extractPalettesFromLogo(originalDataUrl);
+      if (proposals.length > 0) {
         setSuggestions(proposals);
         setSuggestionIdx(0);
-      } finally {
-        setExtracting(false);
       }
       showToast(
-        t(language, 'تم رفع شعارك. اختر ألواناً جاهزة أو «ألوان من شعاري» ثم احفظ.', 'Logo uploaded. Pick a ready theme or "Colors from my logo", then save.'),
+        t(language, 'تم رفع شعارك وضغطه للحفظ. اختر ألواناً جاهزة أو «ألوان من شعاري» ثم احفظ.', 'Logo uploaded and compressed for saving. Pick a ready theme or "Colors from my logo", then save.'),
         'success'
       );
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const save = async (paletteToSave: StoreThemePalette) => {
@@ -385,6 +411,7 @@ export const StoreProfileSection: React.FC<{
         suggestedPalettes: suggestions,
         activeSuggestionIndex: suggestionIdx,
       });
+      if (!slugTooShort) setSlug(cleanedSlug);
       setSaved(true);
       setDirty(false);
       showToast(t(language, 'تم الحفظ. افتح متجرك لترى الشكل الجديد.', 'Saved. Open your store to see the new look.'), 'success');
@@ -405,10 +432,15 @@ export const StoreProfileSection: React.FC<{
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(liveUrl);
-      showToast(t(language, 'تم نسخ رابط متجرك.', 'Store link copied.'), 'success');
+      await navigator.clipboard.writeText(savedUrl);
+      showToast(
+        slugChanged || slugWillBeCleaned
+          ? t(language, 'تم نسخ رابط متجرك المحفوظ حالياً. تعديلك على الرابط لم يُحفظ بعد.', 'Copied your currently saved store link. Your link edit is not saved yet.')
+          : t(language, 'تم نسخ رابط متجرك.', 'Store link copied.'),
+        'success'
+      );
     } catch {
-      showToast(liveUrl, 'success');
+      showToast(savedUrl, 'success');
     }
   };
 
@@ -441,6 +473,24 @@ export const StoreProfileSection: React.FC<{
             <p className={fieldHelp}>
               {t(language, 'الكلمة الإنجليزية في نهاية رابط متجرك:', 'The English word at the end of your store link:')}{' '}
               <span dir="ltr" className="font-semibold text-[#8A6508] dark:text-[#C9A227] break-all">{liveUrl}</span>
+              {slugWillBeCleaned && !slugTooShort && (
+                <span className="block mt-1 font-semibold text-amber-700 dark:text-amber-400">
+                  {t(
+                    language,
+                    `تنبيه: سيُنظَّف الرابط قبل الحفظ (أحرف إنجليزية وأرقام وشرطات فقط) ليصبح: ${cleanedSlug}`,
+                    `Note: the link will be cleaned before saving (Latin letters, digits and dashes only) to: ${cleanedSlug}`
+                  )}
+                </span>
+              )}
+              {slugTooShort && (
+                <span className="block mt-1 font-semibold text-amber-700 dark:text-amber-400">
+                  {t(
+                    language,
+                    'تنبيه: الرابط قصير جداً أو بلا أحرف إنجليزية؛ عند الحفظ سيُولَّد رابط تلقائي بدلاً منه. اكتب كلمة إنجليزية من حرفين على الأقل.',
+                    'Note: this link is too short or has no Latin letters; saving will generate an automatic link instead. Type an English word of at least two letters.'
+                  )}
+                </span>
+              )}
               {slugChanged && (
                 <span className="block mt-1 font-semibold text-amber-700 dark:text-amber-400">
                   {t(language, 'تنبيه: تغيير الرابط يعني أن الرابط القديم لن يعمل بعد الحفظ.', 'Note: changing it means the old link will stop working after saving.')}
@@ -483,7 +533,7 @@ export const StoreProfileSection: React.FC<{
             <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-sm font-bold cursor-pointer transition-colors">
               <Upload className="w-4 h-4" />
               <span>{extracting ? t(language, 'لحظة...', 'One moment...') : logoDataUrl ? t(language, 'غيّر الشعار', 'Change logo') : t(language, 'ارفع الشعار', 'Upload logo')}</span>
-              <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+              <input type="file" accept="image/*" onChange={(e) => void handleLogoUpload(e)} className="hidden" />
             </label>
           </div>
         </div>
@@ -687,6 +737,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db, saveBranch, deleteBranch } = usePlatform();
   const { showToast } = useToast();
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
   const [modalOpen, setModalOpen] = useState(false);
@@ -825,14 +876,19 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      await deleteBranch(org.id, br.id);
-                      showToast(t(language, 'تم حذف الفرع.', 'Branch deleted.'), 'info');
-                    } catch (err) {
-                      showToast(err instanceof Error ? err.message : 'تعذر الحذف', 'error');
-                    }
-                  }}
+                  onClick={() =>
+                    setPendingDelete({
+                      title: br.name,
+                      description: t(
+                        language,
+                        'سيُحذف الفرع نهائياً مع أسعاره وتوفر منتجاته الخاصة به، ولن يستقبل طلبات بعد الآن. الطلبات السابقة لا تتأثر.',
+                        'The branch will be permanently deleted with its branch prices and availability, and will stop receiving orders. Past orders are unaffected.'
+                      ),
+                      run: () => deleteBranch(org.id, br.id),
+                      onDone: () =>
+                        showToast(t(language, 'تم حذف الفرع.', 'Branch deleted.'), 'info'),
+                    })
+                  }
                   className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                   aria-label="Delete branch"
                 >
@@ -949,6 +1005,11 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+      <ConfirmDeleteModal
+        pending={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onError={(msg) => showToast(msg, 'error')}
+      />
     </div>
   );
 };

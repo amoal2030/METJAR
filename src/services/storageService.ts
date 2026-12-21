@@ -70,6 +70,12 @@ export function loadDatabaseState(): MetjarDatabaseState {
       // rest of the catalog; a banner cached by the old local-only editor
       // must never be resurrected as if it were published.
       banners: [],
+      // Offer history, audit logs and domain requests live in Firestore
+      // (manager/admin-readable subcollections); a cached copy must
+      // never resurface under another account on this browser.
+      offerHistory: [],
+      auditLogs: [],
+      domains: [],
       platformSettings: {
         ...createEmptyDatabaseState().platformSettings,
         ...(parsed.platformSettings ?? {}),
@@ -95,6 +101,9 @@ export function saveDatabaseState(state: MetjarDatabaseState): void {
       orders: [],
       customers: [],
       banners: [],
+      offerHistory: [],
+      auditLogs: [],
+      domains: [],
     };
     safeLocalStorage.set(DB_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
