@@ -340,12 +340,13 @@ export const StoreProfileSection: React.FC<{
   const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   const sampleProduct = db.products.find((p) => p.orgId === store.orgId && p.isVisibleInStore);
   const liveUrl = storefrontUrl(slug || store.slug, window.location.origin);
   const slugChanged = slug.trim() !== store.slug;
 
-  const markDirty = () => setSaved(false);
+  const markDirty = () => { setSaved(false); setDirty(true); };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -385,6 +386,7 @@ export const StoreProfileSection: React.FC<{
         activeSuggestionIndex: suggestionIdx,
       });
       setSaved(true);
+      setDirty(false);
       showToast(t(language, 'تم الحفظ. افتح متجرك لترى الشكل الجديد.', 'Saved. Open your store to see the new look.'), 'success');
     } catch (err) {
       showToast(
@@ -592,9 +594,14 @@ export const StoreProfileSection: React.FC<{
           >
             {saving ? t(language, 'جاري الحفظ...', 'Saving...') : t(language, 'حفظ', 'Save')}
           </button>
-          {saved && (
+          {saved && !dirty && (
             <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
-              <Check className="w-4 h-4" /> {t(language, 'تم الحفظ', 'Saved')}
+              <Check className="w-4 h-4" /> {t(language, 'تم الحفظ، ويراه عميلك الآن', 'Saved — your customers see it now')}
+            </span>
+          )}
+          {dirty && (
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-amber-700 dark:text-amber-400">
+              {t(language, 'تغييرات غير محفوظة — اضغط «حفظ» ليراها عميلك', 'Unsaved changes — press Save so customers see them')}
             </span>
           )}
           <span className="flex-1" />

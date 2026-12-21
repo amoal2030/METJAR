@@ -21,8 +21,29 @@
   --color-metjar-muted: #6b6252;
 }
 
+@theme inline {
+  --color-store-primary: var(--store-primary);
+  --color-store-secondary: var(--store-secondary);
+  --color-store-accent: var(--store-accent);
+  --color-store-surface: var(--store-surface);
+  --color-store-on-primary: var(--store-on-primary);
+  --color-store-on-accent: var(--store-on-accent);
+  --color-store-accent-ink: var(--store-accent-ink);
+  --color-store-accent-on-primary: var(--store-accent-on-primary);
+}
+
 @layer base {
   :root {
+    /* Classic black/gold defaults; a store's saved palette overrides
+       these on the storefront root (see storePaletteVars). */
+    --store-primary: #171512;
+    --store-secondary: #24211c;
+    --store-accent: #c9a227;
+    --store-surface: #faf7f0;
+    --store-on-primary: #ffffff;
+    --store-on-accent: #171512;
+    --store-accent-ink: #8a6508;
+    --store-accent-on-primary: #e7c65a;
     --metjar-black: #171512;
     --metjar-charcoal: #24211c;
     --metjar-gold: #c9a227;
