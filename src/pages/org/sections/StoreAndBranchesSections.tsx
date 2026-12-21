@@ -78,7 +78,12 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
       done: Boolean(store.name.trim() && store.description.trim()),
       optional: false,
       title: t(language, 'بيانات متجرك وشكله', 'Your store details & look'),
-      desc: t(language, 'الاسم والوصف والشعار والألوان التي يراها العميل.', 'Name, description, logo and colors your customer sees.'),
+      desc:
+        !store.name.trim()
+          ? t(language, 'بقي اسم المتجر: اكتبه في بيانات المتجر ثم اضغط حفظ.', 'Store name is missing: add it in store details, then save.')
+          : !store.description.trim()
+            ? t(language, 'بقي وصف قصير لمتجرك: اكتبه في بيانات المتجر ثم اضغط حفظ لتكتمل هذه الخطوة.', 'A short store description is missing: add it in store details, then save to complete this step.')
+            : t(language, 'الاسم والوصف والشعار والألوان التي يراها العميل.', 'Name, description, logo and colors your customer sees.'),
       action: t(language, 'افتح بيانات المتجر', 'Open store details'),
       target: 'store_profile',
     },
