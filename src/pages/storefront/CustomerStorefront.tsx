@@ -129,6 +129,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [highlightedOfferId, setHighlightedOfferId] = useState<string | null>(null);
+  // Once live banner subscription data for this org has been seen, an
+  // empty list means "all banners deleted", not "not loaded yet" — so
+  // the slug-resolved snapshot must not resurrect deleted banners.
+  const [liveBannersOrgId, setLiveBannersOrgId] = useState<string | null>(null);
+  useEffect(() => {
+    if (org && db.banners.some((b) => b.orgId === org.id)) {
+      setLiveBannersOrgId(org.id);
+    }
+  }, [db.banners, org?.id]);
   const [activeProductModal, setActiveProductModal] = useState<Product | null>(null);
 
   // Product modal selection state
@@ -302,7 +312,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const dbOffers = db.offers.filter((o) => o.orgId === org.id);
   const offers = dbOffers.length > 0 ? dbOffers : resolved?.offers ?? [];
 
-  const activeBanners = db.banners.filter((b) => {
+  const dbBanners = db.banners.filter((b) => b.orgId === org.id);
+  const banners =
+    dbBanners.length > 0 || liveBannersOrgId === org.id
+      ? dbBanners
+      : resolved?.banners ?? [];
+  const activeBanners = banners.filter((b) => {
     if (b.orgId !== org.id || !b.isActive) return false;
     const now = new Date();
     if (b.startDate && new Date(b.startDate) > now) return false;
@@ -318,10 +333,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   // Products filtered strictly by selected branch availability!
   const dbProducts = db.products.filter((p) => p.orgId === org.id && p.isVisibleInStore);
-  const allBranchProducts = (dbProducts.length > 0
+  const visibleCatalogProducts = dbProducts.length > 0
     ? dbProducts
-    : (resolved?.products ?? []).filter((p) => p.isVisibleInStore)
-  )
+    : (resolved?.products ?? []).filter((p) => p.isVisibleInStore);
+  const allBranchProducts = visibleCatalogProducts
     .map((product) => {
       const pricing = activeBranch
         ? computeProductBranchPricing({
@@ -376,14 +391,73 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const handleBannerClick = (banner: Banner) => {
     if (banner.targetType === 'category' && banner.targetId) {
       setSelectedCategoryId(banner.targetId);
+      setSearchQuery('');
+      document
+        .getElementById('store-menu')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (banner.targetType === 'branch' && banner.targetId) {
       if (branches.some((b) => b.id === banner.targetId)) {
         setSelectedBranchId(banner.targetId);
         setCart([]);
       }
     } else if (banner.targetType === 'product' && banner.targetId) {
-      const found = visibleBranchProducts.find((item) => item.product.id === banner.targetId);
-      if (found) openProductDetail(found.product);
+      // Search the branch catalog BEFORE the category/search filter: a
+      // banner product outside the current filter must still open.
+      const found = allBranchProducts.find((item) => item.product.id === banner.targetId);
+      if (found) {
+        setSelectedCategoryId('all');
+        setSearchQuery('');
+        openProductDetail(found.product);
+      } else if (visibleCatalogProducts.some((prod) => prod.id === banner.targetId)) {
+        showToast(
+          t(
+            language,
+            'هذا المنتج غير متاح في الفرع الحالي.',
+            'This product is not available at the current branch.'
+          ),
+          'error'
+        );
+      }
+    } else if (banner.targetType === 'offer' && banner.targetId) {
+      const offer = offers.find((o) => o.id === banner.targetId);
+      if (!offer || !isOfferCurrentlyValid(offer)) {
+        showToast(
+          t(language, 'هذا العرض غير متاح حالياً.', 'This offer is not available right now.'),
+          'error'
+        );
+        return;
+      }
+      // An offer restricted to other branches: switch to an open branch
+      // where it applies (clearing the cart, like a branch banner), so
+      // the target is reachable instead of a dead click.
+      if (
+        activeBranch &&
+        offer.branchIds.length > 0 &&
+        !offer.branchIds.includes(activeBranch.id)
+      ) {
+        const targetBranch = branches.find((b) => offer.branchIds.includes(b.id));
+        if (!targetBranch) {
+          showToast(
+            t(
+              language,
+              'هذا العرض غير متاح في الفروع المفتوحة حالياً.',
+              'This offer is not available at any open branch right now.'
+            ),
+            'error'
+          );
+          return;
+        }
+        setSelectedBranchId(targetBranch.id);
+        setCart([]);
+      }
+      setSelectedCategoryId('all');
+      setSearchQuery('');
+      setHighlightedOfferId(offer.id);
+      window.setTimeout(() => {
+        document
+          .getElementById(`store-offer-${offer.id}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
     }
   };
 
@@ -991,7 +1065,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
         {/* Offers */}
         {activeOffers.length > 0 && (
-          <section>
+          <section id="store-offers" className="scroll-mt-32">
             {sectionHeading(
               t(language, 'عروض الفرع', 'Branch offers'),
               t(language, 'عروض مختارة متاحة الآن في فرعك.', 'Selected offers available now at your branch.')
@@ -1000,7 +1074,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {activeOffers.map((offer) => (
                 <div
                   key={offer.id}
-                  className="rounded-[1.3rem] border border-store-accent/40 bg-store-primary p-6 text-store-on-primary shadow-lg"
+                  id={`store-offer-${offer.id}`}
+                  className={`rounded-[1.3rem] border bg-store-primary p-6 text-store-on-primary shadow-lg ${
+                    highlightedOfferId === offer.id
+                      ? 'border-store-accent ring-4 ring-store-accent/50'
+                      : 'border-store-accent/40'
+                  }`}
                 >
                   <Tag className="mb-4 h-6 w-6 text-store-accent" />
                   <div className="text-lg font-black">{offer.title}</div>

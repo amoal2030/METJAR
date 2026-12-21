@@ -17,6 +17,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  Banner,
+  BannerTargetType,
   Branch,
   BranchProductOverride,
   Category,
@@ -47,8 +49,8 @@ export { allowedOrderTransitions, isValidOrderTransition } from './orderStatus';
 
 /**
  * Firestore is the source of truth for organizations, stores, branches,
- * categories, products, option groups, add-on groups, branch overrides
- * and offers. Every serializer below emits exactly the key set
+ * categories, products, option groups, add-on groups, branch overrides,
+ * offers and banners. Every serializer below emits exactly the key set
  * allowed by firestore.rules (hasOnly) — do not add fields here without
  * updating the rules and their tests in the same change.
  *
@@ -314,6 +316,27 @@ export function offerFromFirestore(id: string, orgId: string, data: DocumentData
   };
 }
 
+const BANNER_TARGET_TYPES: BannerTargetType[] = ['product', 'category', 'offer', 'branch', 'none'];
+
+export function bannerFromFirestore(id: string, orgId: string, data: DocumentData): Banner {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    title: asString(d.title),
+    description: asString(d.description),
+    imageDataUrl: typeof d.imageDataUrl === 'string' ? d.imageDataUrl : null,
+    targetType: BANNER_TARGET_TYPES.includes(d.targetType as BannerTargetType)
+      ? (d.targetType as BannerTargetType)
+      : 'none',
+    targetId: asString(d.targetId),
+    startDate: asString(d.startDate),
+    endDate: asString(d.endDate),
+    isActive: asBool(d.isActive),
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
 // ---------------------------------------------------------------- serializers
 export function organizationToFirestore(
   org: Organization,
@@ -545,6 +568,57 @@ export function offerToFirestore(offer: Offer): Record<string, unknown> {
   };
 }
 
+/**
+ * Exact key set of firestore.rules isValidBanner (hasOnly). The rules cap
+ * the inline image at 500k characters, so an oversized upload is rejected
+ * here with an Arabic message instead of a raw permission-denied.
+ */
+export function bannerToFirestore(banner: Banner): Record<string, unknown> {
+  const title = banner.title.trim();
+  if (!title || title.length > 160) {
+    throw new Error('عنوان البنر يجب أن يكون بين حرف واحد و160 حرفاً.');
+  }
+  const description = banner.description.trim();
+  if (description.length > 500) {
+    throw new Error('وصف البنر لا يمكن أن يتجاوز 500 حرف.');
+  }
+  if (
+    banner.imageDataUrl !== null &&
+    (typeof banner.imageDataUrl !== 'string' || banner.imageDataUrl.length > 500_000)
+  ) {
+    throw new Error('صورة البنر كبيرة جداً؛ اختر صورة أصغر (أقل من 375 كيلوبايت تقريباً).');
+  }
+  if (!BANNER_TARGET_TYPES.includes(banner.targetType)) {
+    throw new Error('نوع وجهة البنر غير صالح.');
+  }
+  const targetId = banner.targetType === 'none' ? '' : banner.targetId.trim();
+  if (banner.targetType !== 'none' && !targetId) {
+    throw new Error('اختر وجهة البنر (المنتج أو التصنيف أو العرض أو الفرع) أو اجعلها بدون رابط.');
+  }
+  if (targetId.length > 128) {
+    throw new Error('معرّف وجهة البنر طويل جداً.');
+  }
+  if (banner.startDate.length > 64 || banner.endDate.length > 64) {
+    throw new Error('تواريخ البنر غير صالحة.');
+  }
+  if (banner.startDate && banner.endDate && banner.startDate > banner.endDate) {
+    throw new Error('تاريخ بداية البنر لا يمكن أن يكون بعد تاريخ نهايته.');
+  }
+  return {
+    id: banner.id,
+    orgId: banner.orgId,
+    title,
+    description,
+    imageDataUrl: banner.imageDataUrl,
+    targetType: banner.targetType,
+    targetId,
+    startDate: banner.startDate,
+    endDate: banner.endDate,
+    isActive: banner.isActive,
+    createdAt: banner.createdAt,
+  };
+}
+
 // ---------------------------------------------------------------- slug index
 /**
  * Slug index documents make a storefront link resolvable directly
@@ -716,6 +790,7 @@ export interface ResolvedStorefront {
   addonGroups: ProductAddonGroup[];
   branchOverrides: BranchProductOverride[];
   offers: Offer[];
+  banners: Banner[];
 }
 
 /**
@@ -749,6 +824,7 @@ export async function fetchStorefrontBySlug(
     addonGroupsSnap,
     branchOverridesSnap,
     offersSnap,
+    bannersSnap,
   ] = await Promise.all([
     getDocs(collection(db, 'organizations', organizationId, 'branches')),
     getDocs(collection(db, 'organizations', organizationId, 'categories')),
@@ -757,6 +833,7 @@ export async function fetchStorefrontBySlug(
     getDocs(collection(db, 'organizations', organizationId, 'addonGroups')),
     getDocs(collection(db, 'organizations', organizationId, 'branchOverrides')),
     getDocs(collection(db, 'organizations', organizationId, 'offers')),
+    getDocs(collection(db, 'organizations', organizationId, 'banners')),
   ]);
 
   return {
@@ -777,6 +854,7 @@ export async function fetchStorefrontBySlug(
       branchOverrideFromFirestore(d.id, organizationId, d.data())
     ),
     offers: offersSnap.docs.map((d) => offerFromFirestore(d.id, organizationId, d.data())),
+    banners: bannersSnap.docs.map((d) => bannerFromFirestore(d.id, organizationId, d.data())),
   };
 }
 
@@ -1034,6 +1112,19 @@ export async function deleteOfferDoc(orgId: string, offerId: string): Promise<vo
   await deleteDoc(doc(db, 'organizations', orgId, 'offers', offerId));
 }
 
+export async function saveBannerDoc(banner: Banner): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', banner.orgId, 'banners', banner.id),
+    bannerToFirestore(banner)
+  );
+}
+
+export async function deleteBannerDoc(orgId: string, bannerId: string): Promise<void> {
+  const db = requireDb();
+  await deleteDoc(doc(db, 'organizations', orgId, 'banners', bannerId));
+}
+
 // ---------------------------------------------------------------- subscriptions
 export type Unsubscribe = () => void;
 type ErrorHandler = (error: Error) => void;
@@ -1084,7 +1175,8 @@ function subscribeSubcollection<T>(
     | 'branchOverrides'
     | 'orders'
     | 'customers'
-    | 'offers',
+    | 'offers'
+    | 'banners',
   convert: (id: string, orgId: string, data: DocumentData) => T,
   onData: (items: T[]) => void,
   onError: ErrorHandler
@@ -1145,6 +1237,12 @@ export const subscribeOffers = (
   onData: (items: Offer[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'offers', offerFromFirestore, onData, onError);
+
+export const subscribeBanners = (
+  orgId: string,
+  onData: (items: Banner[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'banners', bannerFromFirestore, onData, onError);
 
 export function customerFromFirestore(id: string, orgId: string, data: DocumentData): CustomerRecord {
   const d = data as Raw;
@@ -1658,6 +1756,144 @@ export function subscribePlatformInvitations(
     (snap) => onData(snap.docs.map((d) => invitationFromFirestore(d.id, d.data()))),
     (err) => onError(err)
   );
+}
+
+/**
+ * An organization manager's own staff accounts, live. The query is
+ * constrained to organizationId == their org, which is exactly what the
+ * users list rule allows a manager to prove (isOrgManager of that org);
+ * an unconstrained list would be denied. Includes the manager's own
+ * account; callers filter by role.
+ */
+export function subscribeOrgAccounts(
+  orgId: string,
+  onData: (items: OrgAccount[]) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    query(collection(db, 'users'), where('organizationId', '==', orgId)),
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => accountFromFirestore(d.id, d.data()))
+          .filter((a) => a.role === 'organization_manager' || a.role === 'employee')
+      ),
+    (err) => onError(err)
+  );
+}
+
+/**
+ * Invitations issued for one organization (employee invitations a manager
+ * created, plus their own manager invitation). Same provability pattern
+ * as subscribeOrgAccounts: where organizationId == orgId matches the
+ * invitations list rule for that org's manager.
+ */
+export function subscribeOrgInvitations(
+  orgId: string,
+  onData: (items: RoleInvitation[]) => void,
+  onError: ErrorHandler
+): Unsubscribe {
+  const db = requireDb();
+  return onSnapshot(
+    query(collection(db, 'invitations'), where('organizationId', '==', orgId)),
+    (snap) => onData(snap.docs.map((d) => invitationFromFirestore(d.id, d.data()))),
+    (err) => onError(err)
+  );
+}
+
+export interface StaffAccountUpdates {
+  branchIds?: string[];
+  permissions?: StaffPermissionKey[];
+  isActive?: boolean;
+}
+
+const STAFF_PERMISSION_KEYS: StaffPermissionKey[] = [
+  'orders.view',
+  'orders.update_status',
+  'products.view',
+  'products.manage',
+  'inventory.manage',
+  'reports.view',
+];
+
+/**
+ * Exact partial-update shape the users update rule allows an org manager
+ * on their own employee: affected keys subset of
+ * branchIds/permissions/isActive/updatedAt, updatedAt == request.time.
+ * A manager can never rename an employee here (the rule reserves name to
+ * the account owner / platform admin), so name is not accepted at all.
+ */
+export function staffAccountUpdateToFirestore(
+  updates: StaffAccountUpdates,
+  updatedAt: unknown = serverTimestamp()
+): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  if (updates.branchIds !== undefined) {
+    const branchIds = [...new Set(updates.branchIds.filter((id) => typeof id === 'string' && id))];
+    if (branchIds.length > 50) {
+      throw new Error('لا يمكن ربط الموظف بأكثر من 50 فرعاً.');
+    }
+    data.branchIds = branchIds;
+  }
+  if (updates.permissions !== undefined) {
+    const permissions = [...new Set(updates.permissions)];
+    if (permissions.some((perm) => !STAFF_PERMISSION_KEYS.includes(perm))) {
+      throw new Error('إحدى صلاحيات الموظف غير صالحة.');
+    }
+    data.permissions = permissions;
+  }
+  if (updates.isActive !== undefined) {
+    if (typeof updates.isActive !== 'boolean') {
+      throw new Error('حالة تفعيل الموظف غير صالحة.');
+    }
+    data.isActive = updates.isActive;
+  }
+  if (Object.keys(data).length === 0) {
+    throw new Error('لا توجد تغييرات لحفظها على حساب الموظف.');
+  }
+  data.updatedAt = updatedAt;
+  return data;
+}
+
+/** Writes a manager's staff change to users/{uid}; throws on rejection. */
+export async function updateStaffAccountDoc(
+  accountId: string,
+  updates: StaffAccountUpdates
+): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'users', accountId), staffAccountUpdateToFirestore(updates));
+}
+
+/**
+ * Customer order/spend stats derived from the organization's live orders
+ * instead of the stored ordersCount/totalSpent, which are intentionally
+ * kept at zero (the customer who places an order may never write their
+ * own stats, so nothing ever increments them). Cancelled orders count
+ * for neither figure. An order belongs to a customer by uid (customerUid
+ * or customerId); orders with no uid at all fall back to an exact phone
+ * match so legacy records still aggregate.
+ */
+export function computeCustomerStats(
+  customers: CustomerRecord[],
+  orders: Order[]
+): CustomerRecord[] {
+  const digits = (phone: string) => phone.replace(/\D/g, '');
+  return customers.map((customer) => {
+    const uid = customer.uid ?? customer.id;
+    const mine = orders.filter((order) => {
+      if (order.orgId !== customer.orgId || order.status === 'cancelled') return false;
+      if (order.customerUid || order.customerId) {
+        return order.customerUid === uid || order.customerId === uid;
+      }
+      return digits(order.customerPhone) !== '' && digits(order.customerPhone) === digits(customer.phone);
+    });
+    return {
+      ...customer,
+      ordersCount: mine.length,
+      totalSpent: Number(mine.reduce((sum, order) => sum + order.grandTotal, 0).toFixed(2)),
+    };
+  });
 }
 
 /**

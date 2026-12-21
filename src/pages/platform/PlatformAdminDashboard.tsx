@@ -1284,7 +1284,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
               disabled={submitting}
               className="px-5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold"
             >
-              {t(language, 'إنشاء المتجر وإرسال الدعوة', 'Create Store & Issue Invite')}
+              {t(language, 'إنشاء المتجر وإصدار الدعوة', 'Create Store & Issue Invite')}
             </button>
           </div>
         </form>

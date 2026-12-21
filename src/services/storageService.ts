@@ -66,6 +66,10 @@ export function loadDatabaseState(): MetjarDatabaseState {
       // Live subscriptions in PlatformContext are their only source.
       orders: [],
       customers: [],
+      // Banners live in Firestore (organizations/{id}/banners) like the
+      // rest of the catalog; a banner cached by the old local-only editor
+      // must never be resurrected as if it were published.
+      banners: [],
       platformSettings: {
         ...createEmptyDatabaseState().platformSettings,
         ...(parsed.platformSettings ?? {}),
@@ -82,12 +86,15 @@ export function saveDatabaseState(state: MetjarDatabaseState): void {
     // never persisted in localStorage; strip orders & customers too so
     // one account's order/customer data can never reappear from cache
     // under another account (or signed out) on the same browser.
+    // Banners are stripped as well: Firestore is their only source, so
+    // a deleted banner cannot reappear from an old cache.
     const sanitized: MetjarDatabaseState = {
       ...state,
       accounts: [],
       invitations: [],
       orders: [],
       customers: [],
+      banners: [],
     };
     safeLocalStorage.set(DB_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {

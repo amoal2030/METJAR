@@ -41,6 +41,7 @@ import {
 import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
+import { computeCustomerStats } from '../../../services/firestoreDataService';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -86,17 +87,19 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await inviteEmployee(org.id, {
+      const invitation = await inviteEmployee(org.id, {
         name,
         email,
         branchIds,
         permissions,
       });
+      // No email is actually sent: the invitation only exists in
+      // Firestore, so the manager must tell the employee themselves.
       showToast(
         t(
           language,
-          'تم إرسال دعوة الموظف بالصلاحيات والفروع المحددة بنجاح.',
-          'Employee invitation issued with scoped branch permissions.'
+          `تم إنشاء دعوة الموظف ${invitation.invitedEmail}. لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من بوابة الموظفين بنفس هذا البريد لتفعيل حسابه.`,
+          `Employee invitation created for ${invitation.invitedEmail}. No email is sent automatically; tell the employee to sign in from the employee portal with this exact email.`
         ),
         'success'
       );
@@ -139,7 +142,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           <div>
             <h3 className="text-sm font-bold">{t(language, 'الدعوات', 'Invitations')}</h3>
             <p className="text-xs text-stone-500 mt-0.5">
-              {t(language, 'الدعوات التي أرسلتها ومن فعّل حسابه منها.', 'Invitations you sent and who has activated their account.')}
+              {t(language, 'الدعوات التي أنشأتها ومن فعّل حسابه منها. لا يُرسل بريد تلقائياً؛ أخبر كل موظف أن يدخل بنفس بريده المدعو.', 'Invitations you created and who has activated their account. No email is sent automatically; tell each employee to sign in with their invited email.')}
             </p>
           </div>
           <div className="space-y-2.5">
@@ -173,7 +176,9 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                       ? t(language, 'بانتظار التفعيل', 'Pending')
                       : inv.status === 'accepted'
                         ? t(language, 'مقبولة', 'Accepted')
-                        : t(language, 'ملغاة', 'Revoked')}
+                        : inv.status === 'expired'
+                          ? t(language, 'منتهية', 'Expired')
+                          : t(language, 'ملغاة', 'Revoked')}
                   </span>
                   {inv.status === 'pending' && (
                     <button
@@ -204,7 +209,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
         <EmptyState
           icon={Users}
           title={t(language, 'لا يوجد موظفون بعد', 'No employees yet')}
-          description={t(language, 'سيظهر موظفوك ودعواتهم هنا بعد إرسال أول دعوة، ليتمكنوا من مساعدتك في الطلبات والمخزون.', 'Your employees and their invitations will appear here after you send the first invite, so they can help with orders and stock.')}
+          description={t(language, 'سيظهر موظفوك ودعواتهم هنا بعد إنشاء أول دعوة، ليتمكنوا من مساعدتك في الطلبات والمخزون.', 'Your employees and their invitations will appear here after you create the first invite, so they can help with orders and stock.')}
           actionLabel={t(language, 'دعوة موظف', 'Invite Employee')}
           onAction={() => setModalOpen(true)}
         />
@@ -219,7 +224,22 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => updateStaffAccount(org.id, st.id, { isActive: !st.isActive })}
+                  onClick={() => {
+                    void updateStaffAccount(org.id, st.id, { isActive: !st.isActive })
+                      .then(() =>
+                        showToast(
+                          t(
+                            language,
+                            st.isActive ? 'تم تعطيل حساب الموظف.' : 'تم تفعيل حساب الموظف.',
+                            st.isActive ? 'Employee account disabled.' : 'Employee account enabled.'
+                          ),
+                          'success'
+                        )
+                      )
+                      .catch((err) =>
+                        showToast(err instanceof Error ? err.message : 'Error', 'error')
+                      );
+                  }}
                   className={`text-xs font-semibold px-2.5 py-1 rounded border ${
                     st.isActive ? 'text-emerald-600 border-emerald-200' : 'text-rose-600 border-rose-200'
                   }`}
@@ -308,8 +328,8 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           <p className="text-[11px] text-stone-500">
             {t(
               language,
-              'سيفعّل الموظف حسابه عبر بوابة الموظفين باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المؤكد.',
-              'The employee activates their role via the Employee Portal with their own password or Google sign-in.'
+              'لن يُرسل بريد إلى الموظف. أخبره أن يفعّل حسابه عبر بوابة الموظفين باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المدعو أعلاه.',
+              'No email will be sent to the employee. Tell them to activate via the Employee Portal with their own password or Google, using the exact invited email above.'
             )}
           </p>
 
@@ -318,7 +338,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
               {t(language, 'إلغاء', 'Cancel')}
             </button>
             <button type="submit" disabled={submitting} className="px-5 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-semibold">
-              {t(language, 'إرسال الدعوة', 'Send Invitation')}
+              {t(language, 'إنشاء الدعوة', 'Create Invitation')}
             </button>
           </div>
         </form>
@@ -381,8 +401,13 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                         const nextBranches = linked
                           ? st.branchIds.filter((id) => id !== br.id)
                           : [...st.branchIds, br.id];
-                        updateStaffAccount(org.id, st.id, { branchIds: nextBranches });
-                        showToast(t(language, 'تم تحديث فروع الموظف.', 'Staff branches updated.'), 'info');
+                        void updateStaffAccount(org.id, st.id, { branchIds: nextBranches })
+                          .then(() =>
+                            showToast(t(language, 'تم تحديث فروع الموظف.', 'Staff branches updated.'), 'info')
+                          )
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Error', 'error')
+                          );
                       }}
                       className={`px-2.5 py-1 rounded text-xs font-semibold border ${
                         linked
@@ -416,8 +441,13 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                         const nextPerms = enabled
                           ? st.permissions.filter((p) => p !== perm)
                           : [...st.permissions, perm];
-                        updateStaffAccount(org.id, st.id, { permissions: nextPerms });
-                        showToast(t(language, 'تم تحديث الصلاحية.', 'Permission updated.'), 'success');
+                        void updateStaffAccount(org.id, st.id, { permissions: nextPerms })
+                          .then(() =>
+                            showToast(t(language, 'تم تحديث الصلاحية.', 'Permission updated.'), 'success')
+                          )
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Error', 'error')
+                          );
                       }}
                       className="mt-0.5"
                     />
@@ -662,7 +692,17 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
 export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db } = usePlatform();
-  const customers = db.customers.filter((c) => c.orgId === org.id);
+  // Stored ordersCount/totalSpent stay zero by design (a customer may
+  // never write their own stats), so derive both from the org's live
+  // orders instead of displaying the stored zeros.
+  const customers = useMemo(
+    () =>
+      computeCustomerStats(
+        db.customers.filter((c) => c.orgId === org.id),
+        db.orders.filter((o) => o.orgId === org.id)
+      ),
+    [db.customers, db.orders, org.id]
+  );
 
   const heading = (
     <div>

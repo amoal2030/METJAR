@@ -1170,6 +1170,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [targetId, setTargetId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1179,23 +1180,36 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    saveBanner(org.id, {
-      title,
-      description,
-      imageDataUrl,
-      targetType,
-      targetId,
-      startDate,
-      endDate,
-      isActive: true,
-    });
-    showToast(t(language, 'تم حفظ البنر الإعلاني.', 'Banner saved.'), 'success');
-    setModalOpen(false);
-    setTitle('');
-    setDescription('');
-    setImageDataUrl(null);
+    setSaving(true);
+    try {
+      // Saved to Firestore first; only then is success reported, so the
+      // banner really reaches customers and survives a refresh.
+      await saveBanner(org.id, {
+        title,
+        description,
+        imageDataUrl,
+        targetType,
+        targetId,
+        startDate,
+        endDate,
+        isActive: true,
+      });
+      showToast(t(language, 'تم حفظ البنر الإعلاني.', 'Banner saved.'), 'success');
+      setModalOpen(false);
+      setTitle('');
+      setDescription('');
+      setImageDataUrl(null);
+      setTargetType('none');
+      setTargetId('');
+      setStartDate('');
+      setEndDate('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const targetChoices =
@@ -1258,12 +1272,39 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 <div className="flex items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
                   <button
                     type="button"
-                    onClick={() => toggleBannerActive(org.id, b.id)}
+                    onClick={() => {
+                      void toggleBannerActive(org.id, b.id)
+                        .then(() =>
+                          showToast(
+                            t(
+                              language,
+                              b.isActive ? 'تم إيقاف البنر.' : 'تم تفعيل البنر.',
+                              b.isActive ? 'Banner disabled.' : 'Banner enabled.'
+                            ),
+                            'success'
+                          )
+                        )
+                        .catch((err) =>
+                          showToast(err instanceof Error ? err.message : 'Error', 'error')
+                        );
+                    }}
                     className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
                   >
                     {b.isActive ? t(language, 'إيقاف', 'Disable') : t(language, 'تفعيل', 'Enable')}
                   </button>
-                  <button type="button" onClick={() => deleteBanner(org.id, b.id)} className="p-1 text-rose-500">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void deleteBanner(org.id, b.id)
+                        .then(() =>
+                          showToast(t(language, 'تم حذف البنر.', 'Banner deleted.'), 'info')
+                        )
+                        .catch((err) =>
+                          showToast(err instanceof Error ? err.message : 'Error', 'error')
+                        );
+                    }}
+                    className="p-1 text-rose-500"
+                  >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
@@ -1274,7 +1315,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
       )}
 
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={t(language, 'إضافة بنر إعلاني', 'Add Promotional Banner')}>
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, 'عنوان الإعلان *', 'Banner Title *')}</label>
             <input
@@ -1351,8 +1392,10 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
-              {t(language, 'حفظ الإعلان', 'Save Banner')}
+            <button type="submit" disabled={saving} className="px-5 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-semibold">
+              {saving
+                ? t(language, 'جاري الحفظ...', 'Saving...')
+                : t(language, 'حفظ الإعلان', 'Save Banner')}
             </button>
           </div>
         </form>

@@ -52,12 +52,14 @@ import {
   Unsubscribe,
   createOrganizationWithStore,
   deleteAddonGroupDoc,
+  deleteBannerDoc,
   deleteBranchDoc,
   deleteCategoryDoc,
   deleteOfferDoc,
   deleteOptionGroupDoc,
   deleteProductDoc,
   saveAddonGroupDoc,
+  saveBannerDoc,
   saveBranchDoc,
   saveBranchOverrideDoc,
   saveBranchOverrideDocs,
@@ -72,10 +74,13 @@ import {
   saveStoreProfileDocs,
   setAccountActiveDoc,
   subscribeAddonGroups,
+  subscribeBanners,
   subscribeBranchOverrides,
   subscribeBranches,
   subscribeCategories,
   subscribeCustomers,
+  subscribeOrgAccounts,
+  subscribeOrgInvitations,
   subscribePlatformInvitations,
   subscribeOffers,
   subscribeOptionGroups,
@@ -86,6 +91,7 @@ import {
   subscribeProducts,
   subscribeStores,
   updateOrganizationDoc,
+  updateStaffAccountDoc,
   orderDocumentId,
   orderNumberForDocumentId,
   saveCustomerOrder,
@@ -198,9 +204,9 @@ interface PlatformContextValue {
   saveOffer: (orgId: string, offer: Omit<Offer, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Offer>;
   toggleOfferActive: (orgId: string, offerId: string) => Promise<void>;
   deleteOffer: (orgId: string, offerId: string) => Promise<void>;
-  saveBanner: (orgId: string, banner: Omit<Banner, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Banner;
-  toggleBannerActive: (orgId: string, bannerId: string) => void;
-  deleteBanner: (orgId: string, bannerId: string) => void;
+  saveBanner: (orgId: string, banner: Omit<Banner, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Banner>;
+  toggleBannerActive: (orgId: string, bannerId: string) => Promise<void>;
+  deleteBanner: (orgId: string, bannerId: string) => Promise<void>;
 
   // Employees & Permissions (Invitation-based)
   inviteEmployee: (
@@ -217,7 +223,7 @@ interface PlatformContextValue {
     orgId: string,
     accountId: string,
     updates: Partial<Pick<OrgAccount, 'name' | 'branchIds' | 'permissions' | 'isActive'>>
-  ) => void;
+  ) => Promise<void>;
 
   // Custom Domains
   addCustomDomain: (orgId: string, domain: string) => CustomDomainRecord;
@@ -283,22 +289,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsubscribe;
   }, [refreshInvitations]);
 
-  // Orders/customers belong to the signed-in account: drop them from
-  // memory whenever the session identity changes (sign-in, sign-out,
-  // role/org switch) so one account's data never lingers into the next
-  // account on the same page. Authorized subscriptions below repopulate
-  // them from Firestore; nothing is restored from localStorage.
+  // Orders/customers/accounts/invitations belong to the signed-in
+  // account: drop them from memory whenever the session identity
+  // changes (sign-in, sign-out, role/org switch) so one account's data
+  // never lingers into the next account on the same page. Authorized
+  // subscriptions below repopulate them from Firestore; nothing is
+  // restored from localStorage.
   useEffect(() => {
     setDb((prev) =>
-      prev.orders.length === 0 && prev.customers.length === 0
+      prev.orders.length === 0 &&
+      prev.customers.length === 0 &&
+      prev.accounts.length === 0 &&
+      prev.invitations.length === 0
         ? prev
-        : { ...prev, orders: [], customers: [] }
+        : { ...prev, orders: [], customers: [], accounts: [], invitations: [] }
     );
   }, [session?.userId, session?.role, session?.orgId]);
 
   // Firestore is the source of truth for organizations/stores/branches/
   // categories/products/option groups/add-on groups/branch overrides/
-  // offers. localStorage only caches the last snapshot for a
+  // offers/banners. localStorage only caches the last snapshot for a
   // fast first paint; every slice below is replaced by live snapshots and
   // pruned to organizations that actually exist in Firestore.
   useEffect(() => {
@@ -326,6 +336,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] })), onError),
         subscribeOffers(orgId, (items) =>
           setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] })), onError),
+        // Banners: rules allow listing for an active org (public
+        // storefront) or its staff/admin, which is exactly the set of
+        // orgs handleOrgs feeds here. Never from localStorage.
+        subscribeBanners(orgId, (items) =>
+          setDb((prev) => ({ ...prev, banners: [...items, ...prev.banners.filter((x) => x.orgId !== orgId)] })), onError),
         // Orders/customers are live Firestore data only (never cached;
         // see storageService). Rules allow listing them to the platform
         // admin (any org) and to the org's own manager (handleOrgs only
@@ -373,6 +388,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addonGroups: prev.addonGroups.filter((x) => ids.has(x.orgId)),
         branchOverrides: prev.branchOverrides.filter((x) => ids.has(x.orgId)),
         offers: prev.offers.filter((x) => ids.has(x.orgId)),
+        banners: prev.banners.filter((x) => ids.has(x.orgId)),
         // Prune orders/customers to organizations that still exist for
         // every role: keeping them for non-admins is what let a cached
         // phantom order survive into an org manager's dashboard.
@@ -440,6 +456,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     return () => unsubs.forEach((f) => f());
   }, [firebaseReady, session?.role]);
+
+  // Organization manager: their own org's staff accounts and invitations
+  // from Firestore (rules: manager lists users/invitations constrained
+  // to organizationId == own org). Without this the staff section was
+  // empty after a refresh — accounts/invitations were only ever loaded
+  // for the platform admin, and an invited employee vanished from view
+  // until they happened to be re-invited in the same session.
+  useEffect(() => {
+    if (!firebaseReady || session?.role !== 'organization_manager' || !session.orgId) return;
+    const orgId = session.orgId;
+    const onError = (error: Error) =>
+      console.error('[METJAR] Firestore subscription error:', error.message);
+    let unsubs: Unsubscribe[] = [];
+    try {
+      unsubs = [
+        subscribeOrgAccounts(
+          orgId,
+          (items) => setDb((prev) => ({ ...prev, accounts: items })),
+          onError
+        ),
+        subscribeOrgInvitations(
+          orgId,
+          (items) => setDb((prev) => ({ ...prev, invitations: items })),
+          onError
+        ),
+      ];
+    } catch (error) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
+    return () => unsubs.forEach((f) => f());
+  }, [firebaseReady, session?.role, session?.orgId]);
 
   const appendAudit = (
     prev: MetjarDatabaseState,
@@ -1481,11 +1528,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const saveBanner = (
+  const saveBanner = async (
     orgId: string,
     banner: Omit<Banner, 'id' | 'orgId' | 'createdAt'> & { id?: string }
-  ): Banner => {
+  ): Promise<Banner> => {
     requireRole(['organization_manager'], orgId);
+    const existing = banner.id
+      ? db.banners.find((b) => b.id === banner.id && b.orgId === orgId)
+      : undefined;
     const saved: Banner = {
       id: banner.id || generateId('bnr'),
       orgId,
@@ -1493,39 +1543,73 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       description: banner.description.trim(),
       imageDataUrl: banner.imageDataUrl,
       targetType: banner.targetType,
-      targetId: banner.targetId,
+      targetId: banner.targetType === 'none' ? '' : banner.targetId,
       startDate: banner.startDate,
       endDate: banner.endDate,
       isActive: banner.isActive,
-      createdAt: new Date().toISOString(),
+      // Rules require createdAt to stay unchanged on update.
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    setDb((prev) => {
-      const exists = prev.banners.some((b) => b.id === saved.id && b.orgId === orgId);
-      return {
-        ...prev,
-        banners: exists
-          ? prev.banners.map((b) => (b.id === saved.id && b.orgId === orgId ? { ...b, ...saved, createdAt: b.createdAt } : b))
-          : [saved, ...prev.banners],
-      };
-    });
+    // Firestore first: a banner that only exists in this browser must
+    // never be reported as saved (customers would never see it).
+    try {
+      await saveBannerDoc(saved);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر حفظ البنر في Firestore: ${reason}`);
+    }
+    setDb((prev) => ({
+      ...prev,
+      banners: prev.banners.some((b) => b.id === saved.id && b.orgId === orgId)
+        ? prev.banners.map((b) => (b.id === saved.id && b.orgId === orgId ? saved : b))
+        : [saved, ...prev.banners],
+      auditLogs: [
+        appendAudit(prev, orgId, existing ? 'org.banner_updated' : 'org.banner_created', saved.title),
+        ...prev.auditLogs,
+      ],
+    }));
     return saved;
   };
 
-  const toggleBannerActive = (orgId: string, bannerId: string) => {
+  const toggleBannerActive = async (orgId: string, bannerId: string) => {
     requireRole(['organization_manager'], orgId);
+    const target = db.banners.find((b) => b.id === bannerId && b.orgId === orgId);
+    if (!target) throw new Error('البنر غير موجود.');
+    const updated: Banner = { ...target, isActive: !target.isActive };
+    try {
+      await saveBannerDoc(updated);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `تعذر ${updated.isActive ? 'تفعيل' : 'إيقاف'} البنر في Firestore: ${reason}`
+      );
+    }
     setDb((prev) => ({
       ...prev,
       banners: prev.banners.map((b) =>
-        b.id === bannerId && b.orgId === orgId ? { ...b, isActive: !b.isActive } : b
+        b.id === bannerId && b.orgId === orgId ? updated : b
       ),
+      auditLogs: [
+        appendAudit(prev, orgId, updated.isActive ? 'org.banner_activated' : 'org.banner_deactivated', target.title),
+        ...prev.auditLogs,
+      ],
     }));
   };
 
-  const deleteBanner = (orgId: string, bannerId: string) => {
+  const deleteBanner = async (orgId: string, bannerId: string) => {
     requireRole(['organization_manager'], orgId);
+    const target = db.banners.find((b) => b.id === bannerId && b.orgId === orgId);
+    if (!target) throw new Error('البنر غير موجود.');
+    try {
+      await deleteBannerDoc(orgId, bannerId);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر حذف البنر من Firestore: ${reason}`);
+    }
     setDb((prev) => ({
       ...prev,
       banners: prev.banners.filter((b) => !(b.id === bannerId && b.orgId === orgId)),
+      auditLogs: [appendAudit(prev, orgId, 'org.banner_deleted', target.title), ...prev.auditLogs],
     }));
   };
 
@@ -1539,6 +1623,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   ): Promise<RoleInvitation> => {
     requireRole(['organization_manager'], orgId);
+    if (!firebaseReady) {
+      // No local-only fallback: an invitation that only exists in this
+      // browser can never be accepted by the employee. Note no email is
+      // sent either way — the manager must tell the employee to sign in
+      // from the employee portal with this exact email.
+      throw new Error('إعدادات Firebase غير مكتملة؛ لا يمكن إنشاء دعوة دون حفظها فعلياً في Firestore.');
+    }
     const cleanEmail = input.email.trim().toLowerCase();
     if (!input.name.trim() || !cleanEmail) {
       throw new Error('يرجى إدخال اسم الموظف وبريده الإلكتروني.');
@@ -1547,19 +1638,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    let inviteId = generateId('inv');
-    if (firebaseReady) {
-      inviteId = await createFirestoreInvitation({
-        organizationId: orgId,
-        organizationName: org?.name ?? 'Organization',
-        invitedEmail: cleanEmail,
-        invitedName: input.name.trim(),
-        targetRole: 'employee',
-        branchIds: input.branchIds,
-        permissions: input.permissions,
-        actorName: session?.name ?? 'Organization Manager',
-      });
-    }
+    const inviteId = await createFirestoreInvitation({
+      organizationId: orgId,
+      organizationName: org?.name ?? 'Organization',
+      invitedEmail: cleanEmail,
+      invitedName: input.name.trim(),
+      targetRole: 'employee',
+      branchIds: input.branchIds,
+      permissions: input.permissions,
+      actorName: session?.name ?? 'Organization Manager',
+    });
 
     const invitation: RoleInvitation = {
       id: inviteId,
@@ -1579,7 +1667,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setDb((prev) => ({
       ...prev,
-      invitations: [invitation, ...prev.invitations],
+      invitations: [invitation, ...prev.invitations.filter((inv) => inv.id !== inviteId)],
       auditLogs: [appendAudit(prev, orgId, 'org.employee_invited', cleanEmail), ...prev.auditLogs],
     }));
 
@@ -1602,18 +1690,48 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const updateStaffAccount = (
+  const updateStaffAccount = async (
     orgId: string,
     accountId: string,
     updates: Partial<Pick<OrgAccount, 'name' | 'branchIds' | 'permissions' | 'isActive'>>
-  ) => {
+  ): Promise<void> => {
     requireRole(['organization_manager'], orgId);
+    const target = db.accounts.find(
+      (a) => a.id === accountId && a.orgId === orgId && a.role === 'employee'
+    );
+    if (!target) throw new Error('الموظف غير موجود في مؤسستك.');
+    if (updates.name !== undefined && updates.name.trim() !== target.name) {
+      // firestore.rules: a manager may only change an employee's
+      // branchIds/permissions/isActive; the name is the employee's own
+      // (or the platform admin's) to change. Say so instead of
+      // silently pretending the rename saved.
+      throw new Error('لا يمكن لمدير المؤسسة تغيير اسم الموظف؛ يغيّر الموظف اسمه من حسابه.');
+    }
+    const firestoreUpdates: {
+      branchIds?: string[];
+      permissions?: StaffPermissionKey[];
+      isActive?: boolean;
+    } = {};
+    if (updates.branchIds !== undefined) firestoreUpdates.branchIds = updates.branchIds;
+    if (updates.permissions !== undefined) firestoreUpdates.permissions = updates.permissions;
+    if (updates.isActive !== undefined) firestoreUpdates.isActive = updates.isActive;
+    // Firestore first: branch/permission/active changes that only exist
+    // in this browser would leave the employee's real access unchanged
+    // while the dashboard claimed otherwise.
+    try {
+      await updateStaffAccountDoc(accountId, firestoreUpdates);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`تعذر حفظ تغييرات الموظف في Firestore: ${reason}`);
+    }
     setDb((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) =>
-        a.id === accountId && a.orgId === orgId && a.role === 'employee' ? { ...a, ...updates } : a
+        a.id === accountId && a.orgId === orgId && a.role === 'employee'
+          ? { ...a, ...firestoreUpdates }
+          : a
       ),
-      auditLogs: [appendAudit(prev, orgId, 'org.employee_updated', accountId), ...prev.auditLogs],
+      auditLogs: [appendAudit(prev, orgId, 'org.employee_updated', target.email), ...prev.auditLogs],
     }));
   };
 
@@ -1824,6 +1942,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       branches: prev.branches,
       categories: prev.categories,
       products: prev.products,
+      banners: prev.banners,
     }));
   };
 
