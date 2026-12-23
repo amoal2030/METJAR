@@ -12,7 +12,15 @@
  * each photo keeps its own license — the UI shows the license and a
  * link to the source page and tells the store owner to confirm
  * commercial use.
+ *
+ * Since 2026-12-23 the curated Pexels library
+ * (pexelsImageLibrary.ts) is tried first — محمد asked for
+ * Pexels-quality results, and its search page cannot be scraped
+ * from the browser — with this live search as the fallback for
+ * products the library does not cover.
  */
+
+import { pexelsSizedUrl, pexelsUrlsForProduct } from './pexelsImageLibrary';
 
 export interface ProductImageResult {
   id: string;
@@ -26,7 +34,7 @@ export interface ProductImageResult {
   /** Page describing the image and its license. */
   sourceUrl: string;
   license: string;
-  source: 'wikimedia' | 'openverse';
+  source: 'pexels' | 'wikimedia' | 'openverse';
 }
 
 export const IMAGE_SEARCH_FAILED_MESSAGE =
@@ -543,7 +551,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * throws the Arabic failure message when every source is unreachable
  * or Commons stayed busy throughout.
  */
-export async function searchProductImages(
+export async function searchProductImagesFallback(
   productName: string,
   categoryName?: string | FetchFn,
   fetchFn: FetchFn | number = defaultFetch,
@@ -627,4 +635,43 @@ export async function searchProductImages(
 
   if (!answered) throw new Error(IMAGE_SEARCH_FAILED_MESSAGE);
   return [];
+}
+
+/**
+ * Automatic product photo: curated Pexels library first (verified
+ * real images.pexels.com URLs, rotated per product), live openly
+ * licensed search only for products the library does not cover.
+ * When every Pexels candidate fails to download, the modal calls
+ * searchProductImagesFallback directly.
+ */
+export async function searchProductImages(
+  productName: string,
+  categoryName?: string | FetchFn,
+  fetchFn: FetchFn | number = defaultFetch,
+  retryDelayMs = 1500
+): Promise<ProductImageResult[]> {
+  if (typeof categoryName !== 'function') {
+    const urls = pexelsUrlsForProduct(productName, categoryName);
+    if (urls.length > 0) {
+      return urls.map((url) => {
+        const id = url.match(/\/photos\/(\d+)\//)?.[1] ?? url;
+        return {
+          id: `pexels-${id}`,
+          title: productName,
+          description: categoryName ?? '',
+          thumbUrl: pexelsSizedUrl(url, 400),
+          fullUrl: pexelsSizedUrl(url, 800),
+          sourceUrl: `https://www.pexels.com/photo/${id}/`,
+          license: 'Pexels License',
+          source: 'pexels' as const,
+        };
+      });
+    }
+  }
+  return searchProductImagesFallback(
+    productName,
+    categoryName as string | FetchFn,
+    fetchFn,
+    retryDelayMs
+  );
 }

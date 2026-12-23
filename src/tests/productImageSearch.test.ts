@@ -7,8 +7,14 @@ import {
   parseWikimediaResults,
   rankProductImageResults,
   searchProductImages,
+  searchProductImagesFallback,
   IMAGE_SEARCH_FAILED_MESSAGE,
 } from '../services/productImageSearch';
+import {
+  PEXELS_LIBRARY,
+  pexelsGroupForProduct,
+  pexelsUrlsForProduct,
+} from '../services/pexelsImageLibrary';
 
 // Guard for «إضافة صور للمنتجات تلقائياً» (2026-12-21): one press
 // searches an openly licensed photo per product and saves it without
@@ -128,7 +134,7 @@ test('search skips an irrelevant batch and tries the next query', async () => {
   let calls = 0;
   const fetchFn = async () =>
     jsonResponse(page(calls++ === 0 ? 'Rock strata' : 'Layered juice glass'));
-  const results = await searchProductImages('طبقات', 'العصائر', fetchFn, 0);
+  const results = await searchProductImagesFallback('طبقات', 'العصائر', fetchFn, 0);
   assert.equal(results[0]?.title, 'Layered juice glass');
 });
 
@@ -207,20 +213,20 @@ test('busy commons falls back to openverse instead of failing', async () => {
           ],
         })
       : jsonResponse(busy);
-  const results = await searchProductImages('بيتزا سبيشل', fetchFn, 0);
+  const results = await searchProductImagesFallback('بيتزا سبيشل', fetchFn, 0);
   assert.equal(results.length, 1);
   assert.equal(results[0].source, 'openverse');
 });
 
 test('no results anywhere returns empty; unreachable sources throw Arabic', async () => {
   const empty = async () => jsonResponse({ query: { pages: {} }, results: [] });
-  assert.deepEqual(await searchProductImages('بيتزا', empty, 0), []);
+  assert.deepEqual(await searchProductImagesFallback('بيتزا', empty, 0), []);
 
   const down = async () => {
     throw new Error('network');
   };
   await assert.rejects(
-    searchProductImages('بيتزا', down, 0),
+    searchProductImagesFallback('بيتزا', down, 0),
     new RegExp(IMAGE_SEARCH_FAILED_MESSAGE.slice(0, 20))
   );
 });
@@ -239,10 +245,68 @@ test('auto-images UI: scope, progress, stop, report, no silent replace', () => {
   // Search is built on the product's category («عصير طبقات»).
   assert.match(modal, /categories\.find/);
   assert.match(modal, /searchProductImages\(product\.name, categoryName\)/);
+  // Pexels first, named in the UI; download failure falls back live.
+  assert.match(modal, /Pexels/);
+  assert.match(modal, /searchProductImagesFallback/);
+  assert.match(modal, /results\[0\]\?\.source === 'pexels'/);
 
   const catalog = read('../pages/org/sections/CatalogAndMarketingSections.tsx');
   assert.match(catalog, /إضافة صور للمنتجات تلقائياً/);
   assert.match(catalog, /AutoProductImagesModal/);
   assert.match(catalog, /onSaveImage=/);
   assert.match(catalog, /categories=\{categories\}/);
+});
+
+test('pexels library: real verified urls only, every group covered', () => {
+  for (const [group, urls] of Object.entries(PEXELS_LIBRARY)) {
+    assert.ok(urls.length >= 2, `${group} needs alternatives`);
+    for (const url of urls) {
+      assert.match(url, /^https:\/\/images\.pexels\.com\/photos\/\d+\//);
+    }
+  }
+});
+
+test('pexels matching follows product + category (محمد screenshot)', () => {
+  assert.equal(pexelsGroupForProduct('بيتزا جبن سائل', 'البيتزا'), 'pizzaCheese');
+  assert.equal(pexelsGroupForProduct('شاورما تست مع الجبن', 'الشاورما'), 'shawarma');
+  assert.equal(pexelsGroupForProduct('أفوكادو', 'العصائر'), 'avocadoJuice');
+  assert.equal(pexelsGroupForProduct('أصابع دجاج عادي (7 قطع)', 'البروستد'), 'friedChicken');
+  assert.equal(pexelsGroupForProduct('فطيرة جبن موزاريلا', 'الفطائر'), 'pastryCheese');
+  assert.equal(pexelsGroupForProduct('شاي سادة', 'المشروبات الساخنة'), 'tea');
+  assert.equal(pexelsGroupForProduct('طبقات', 'العصائر'), 'layeredJuice');
+  assert.equal(pexelsGroupForProduct('بروستد عادي (4 قطع)', 'البروستد'), 'friedChicken');
+  assert.equal(pexelsGroupForProduct('مشوي مشكل', 'المشويات والإيدامات'), 'mixedGrill');
+  assert.equal(pexelsGroupForProduct('حمص', 'المقبلات'), 'hummus');
+  // Unknown product still covered by its category; no category, no guess.
+  assert.equal(pexelsGroupForProduct('صنف البيت', 'البيتزا'), 'pizza');
+  assert.equal(pexelsGroupForProduct('صنف غامض'), undefined);
+});
+
+test('pexels choice is stable per product and varies across similar ones', () => {
+  const a = pexelsUrlsForProduct('بيتزا جبن سائل', 'البيتزا');
+  assert.deepEqual(a, pexelsUrlsForProduct('بيتزا جبن سائل', 'البيتزا'));
+  const firsts = new Set(
+    ['بيتزا جبن', 'بيتزا موزاريلا', 'بيتزا جبن سائل', 'بيتزا جبن موزاريلا', 'بيتزا جبن خاص', 'بيتزا جبن كبير']
+      .map((name) => pexelsUrlsForProduct(name, 'البيتزا')[0])
+  );
+  assert.ok(firsts.size > 1, 'similar products must not all share one photo');
+});
+
+test('automatic search uses pexels first without network, fallback otherwise', async () => {
+  let calls = 0;
+  const fetchFn = async () => {
+    calls++;
+    return jsonResponse({ query: { pages: {} }, results: [] });
+  };
+  const results = await searchProductImages('أفوكادو', 'العصائر', fetchFn, 0);
+  assert.equal(calls, 0);
+  assert.ok(results.length >= 2);
+  assert.equal(results[0].source, 'pexels');
+  assert.match(results[0].fullUrl, /^https:\/\/images\.pexels\.com\/photos\/\d+\//);
+  assert.match(results[0].fullUrl, /w=800/);
+
+  // Not covered by the library: live fallback runs.
+  const uncovered = await searchProductImages('صنف غامض', undefined, fetchFn, 0);
+  assert.ok(calls > 0);
+  assert.deepEqual(uncovered, []);
 });

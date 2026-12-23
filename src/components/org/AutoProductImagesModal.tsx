@@ -6,6 +6,7 @@ import { t } from '../../utils/i18n';
 import {
   imageSearchQueries,
   searchProductImages,
+  searchProductImagesFallback,
   type ProductImageResult,
 } from '../../services/productImageSearch';
 import { compressImageBlob } from '../../utils/imageCompression';
@@ -134,6 +135,22 @@ export const AutoProductImagesModal: React.FC<Props> = ({
           saved = true;
           break;
         }
+        // Every Pexels candidate failed to download: fall back to
+        // the live openly licensed search before giving up.
+        if (!saved && !stopRef.current && results[0]?.source === 'pexels') {
+          const fallback = await searchProductImagesFallback(
+            product.name,
+            categoryName
+          ).catch(() => []);
+          for (const candidate of fallback.slice(0, 6)) {
+            if (stopRef.current) break;
+            const dataUrl = await downloadUsableImage(candidate);
+            if (!dataUrl) continue;
+            await onSaveImage(product, dataUrl);
+            saved = true;
+            break;
+          }
+        }
         if (saved) added++;
         else if (!stopRef.current) missingNames.push(product.name);
       } catch {
@@ -163,8 +180,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
       title={t(language, 'إضافة صور للمنتجات تلقائياً', 'Add product photos automatically')}
       subtitle={t(
         language,
-        'نبحث لكل منتج بصورته مع قسمه (مثل «عصير طبقات») من مصادر مفتوحة (Wikimedia Commons) ونحفظها تلقائياً دون اختيار يدوي.',
-        'We search an openly licensed photo (Wikimedia Commons) for each product and save it automatically.'
+        'نبحث لكل منتج بصورته مع قسمه (مثل «عصير طبقات») من صور Pexels عالية الجودة أولاً، ومصادر مفتوحة احتياطاً، ونحفظها تلقائياً دون اختيار يدوي.',
+        'We search a high-quality Pexels photo for each product (openly licensed sources as fallback) and save it automatically.'
       )}
       maxWidthClass="max-w-xl"
     >
@@ -208,8 +225,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
             <p className="text-xs text-stone-500 leading-relaxed">
               {t(
                 language,
-                'الصور من مصادر مفتوحة التراخيص، ولكل صورة ترخيصها؛ تأكد من حق استخدامها تجارياً في متجرك. يمكنك إيقاف العملية في أي وقت، وما حُفظ يبقى محفوظاً.',
-                'Photos come from openly licensed sources, each with its own license; confirm commercial use in your store. You can stop anytime; saved photos stay saved.'
+                'الصور من Pexels أولاً (ومصادر مفتوحة التراخيص احتياطاً)؛ تأكد من حق استخدامها تجارياً في متجرك. يمكنك إيقاف العملية في أي وقت، وما حُفظ يبقى محفوظاً.',
+                'Photos come from Pexels first (openly licensed sources as fallback); confirm commercial use in your store. You can stop anytime; saved photos stay saved.'
               )}
             </p>
             <div className="flex justify-end gap-2 pt-1">
