@@ -4,9 +4,7 @@ import { Modal } from '../common/Modal';
 import type { Category, Product } from '../../types/metjar';
 import { t } from '../../utils/i18n';
 import {
-  imageSearchQueries,
   searchProductImages,
-  searchProductImagesFallback,
   type ProductImageResult,
 } from '../../services/productImageSearch';
 import { compressImageBlob } from '../../utils/imageCompression';
@@ -101,7 +99,9 @@ export const AutoProductImagesModal: React.FC<Props> = ({
     setReport(null);
 
     const resultCache = new Map<string, ProductImageResult[]>();
-    const usedCount = new Map<string, number>();
+    // Photos already saved in this run: similar products must not
+    // all land on the identical image (محمد screenshot 2026-12-23).
+    const usedPhotoIds = new Set<string>();
     const missingNames: string[] = [];
     const failedNames: string[] = [];
     let added = 0;
@@ -114,42 +114,34 @@ export const AutoProductImagesModal: React.FC<Props> = ({
         const categoryName = categories.find(
           (c) => c.id === product.categoryId
         )?.name;
-        const cacheKey =
-          imageSearchQueries(product.name, categoryName)[0] ?? product.name;
+        // Per product+category, never per shared query: caching by
+        // query made every similar product rotate through the first
+        // product's list instead of its own matched alternatives.
+        const cacheKey = `${categoryName ?? ''}|${product.name}`;
         let results = resultCache.get(cacheKey);
         if (!results) {
           results = await searchProductImages(product.name, categoryName);
           resultCache.set(cacheKey, results);
         }
-        // Rotate through shared results so similar products do not all
-        // get the identical photo.
-        const offset = usedCount.get(cacheKey) ?? 0;
+        // Unused alternatives first, then the rest; try every
+        // candidate, not just six. A product the Pexels library
+        // covers NEVER falls back to the weaker live search: if
+        // every curated photo fails to download it stays without a
+        // photo and is named in the report — better than a branded
+        // bottle, gloved hands, or a cartoon (محمد 2026-12-23).
+        const ordered = [
+          ...results.filter((r) => !usedPhotoIds.has(r.id)),
+          ...results.filter((r) => usedPhotoIds.has(r.id)),
+        ];
         let saved = false;
-        for (let i = 0; i < Math.min(results.length, 6); i++) {
+        for (const candidate of ordered) {
           if (stopRef.current) break;
-          const candidate = results[(offset + i) % results.length];
           const dataUrl = await downloadUsableImage(candidate);
           if (!dataUrl) continue; // broken image: try the next one
           await onSaveImage(product, dataUrl);
-          usedCount.set(cacheKey, offset + i + 1);
+          usedPhotoIds.add(candidate.id);
           saved = true;
           break;
-        }
-        // Every Pexels candidate failed to download: fall back to
-        // the live openly licensed search before giving up.
-        if (!saved && !stopRef.current && results[0]?.source === 'pexels') {
-          const fallback = await searchProductImagesFallback(
-            product.name,
-            categoryName
-          ).catch(() => []);
-          for (const candidate of fallback.slice(0, 6)) {
-            if (stopRef.current) break;
-            const dataUrl = await downloadUsableImage(candidate);
-            if (!dataUrl) continue;
-            await onSaveImage(product, dataUrl);
-            saved = true;
-            break;
-          }
         }
         if (saved) added++;
         else if (!stopRef.current) missingNames.push(product.name);
@@ -180,8 +172,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
       title={t(language, 'إضافة صور للمنتجات تلقائياً', 'Add product photos automatically')}
       subtitle={t(
         language,
-        'نبحث لكل منتج بصورته مع قسمه (مثل «عصير طبقات») من صور Pexels عالية الجودة أولاً، ومصادر مفتوحة احتياطاً، ونحفظها تلقائياً دون اختيار يدوي.',
-        'We search a high-quality Pexels photo for each product (openly licensed sources as fallback) and save it automatically.'
+        'نبحث لكل منتج بصورته مع قسمه (مثل «عصير طبقات») من صور Pexels عالية الجودة، ونحفظها تلقائياً دون اختيار يدوي. إن لم توجد صورة مناسبة يبقى المنتج بلا صورة ويظهر في التقرير.',
+        'We search a high-quality Pexels photo for each product and save it automatically. Products with no suitable photo stay without one and are named in the report.'
       )}
       maxWidthClass="max-w-xl"
     >
@@ -225,8 +217,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
             <p className="text-xs text-stone-500 leading-relaxed">
               {t(
                 language,
-                'الصور من Pexels أولاً (ومصادر مفتوحة التراخيص احتياطاً)؛ تأكد من حق استخدامها تجارياً في متجرك. يمكنك إيقاف العملية في أي وقت، وما حُفظ يبقى محفوظاً.',
-                'Photos come from Pexels first (openly licensed sources as fallback); confirm commercial use in your store. You can stop anytime; saved photos stay saved.'
+                'الصور من Pexels؛ تأكد من حق استخدامها تجارياً في متجرك. يمكنك إيقاف العملية في أي وقت، وما حُفظ يبقى محفوظاً.',
+                'Photos come from Pexels; confirm commercial use in your store. You can stop anytime; saved photos stay saved.'
               )}
             </p>
             <div className="flex justify-end gap-2 pt-1">

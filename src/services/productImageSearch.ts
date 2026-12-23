@@ -292,6 +292,11 @@ const NON_FOOD_WORDS = [
   'deposit', 'recycling', 'factory', 'processing', 'spacecraft',
   'alcohol', 'beer', 'wine', 'whisky', 'whiskey', 'vodka', 'cocktail',
   'jägermeister', 'liqueur', 'champagne',
+  // محمد 2026-12-23: a cartoon salad, branded bottles, and gloved
+  // hands reached the storefront. No photo beats a bad photo.
+  'cartoon', 'illustration', 'drawing', 'vector', 'clipart', 'emoji',
+  'hand', 'hands', 'glove', 'gloves', 'holding', 'bottle', 'label',
+  'packaging', 'brand', 'tray', 'canteen', 'cafeteria',
 ];
 
 /**
