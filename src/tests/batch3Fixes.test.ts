@@ -369,3 +369,30 @@ test('landing guest does not subscribe to full catalogs; count only when live', 
   const landing = read('pages/LandingAndAuthPage.tsx');
   assert.match(landing, /liveCatalogLoaded\.has\(`\$\{store\.orgId\}:products`\)/);
 });
+
+test('every sign-in path names quota and unknown codes, never bare generic', async () => {
+  const { mapAuthErrorToArabic } = await import('../services/firebaseErrors');
+  // Google + email fallbacks with a wrapped quota failure (JSON, no code).
+  const wrapped = new Error(JSON.stringify({ error: 'Quota exceeded.', path: 'users/x' }));
+  assert.match(mapAuthErrorToArabic(wrapped, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.'), /حد الاستخدام اليومي/);
+  assert.match(mapAuthErrorToArabic(wrapped, 'تعذر تسجيل الدخول بالبريد.'), /حد الاستخدام اليومي/);
+  // Prefixed Firestore code and REST-style 429 message.
+  assert.match(mapAuthErrorToArabic({ code: 'firestore/resource-exhausted' }, 'x'), /حد الاستخدام اليومي/);
+  assert.match(mapAuthErrorToArabic(new Error('HTTP 429'), 'x'), /حد الاستخدام اليومي/);
+  // Wrong credentials stay specific; unknown codes are named, not swallowed.
+  assert.match(mapAuthErrorToArabic({ code: 'auth/invalid-credential' }, 'x'), /بيانات الدخول غير صحيحة/);
+  assert.match(
+    mapAuthErrorToArabic({ code: 'auth/web-storage-unsupported' }, 'تعذر تسجيل الدخول عبر Google.'),
+    /رمز الخطأ: auth\/web-storage-unsupported/
+  );
+});
+
+test('stale bundle reloads once for a newer build only', async () => {
+  const { shouldReloadForBuild } = await import('../services/buildVersion');
+  assert.equal(shouldReloadForBuild('2026-12-23T18:00:00Z', '2026-12-23T19:00:00Z'), true);
+  assert.equal(shouldReloadForBuild('2026-12-23T19:00:00Z', '2026-12-23T19:00:00Z'), false);
+  assert.equal(shouldReloadForBuild('dev', '2026-12-23T19:00:00Z'), false);
+  assert.equal(shouldReloadForBuild('x', undefined), false);
+  const main = read('main.tsx');
+  assert.match(main, /checkForNewerBuild/);
+});

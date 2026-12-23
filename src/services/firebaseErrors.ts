@@ -59,7 +59,10 @@ const FIREBASE_ERROR_MESSAGES_AR: Record<string, string> = {
 /** Extracts a Firebase error code from an error object or its message. */
 export function firebaseErrorCode(error: unknown): string | undefined {
   const err = error as { code?: unknown; message?: unknown } | null;
-  if (typeof err?.code === 'string' && err.code) return err.code;
+  if (typeof err?.code === 'string' && err.code) {
+    // Firestore codes sometimes arrive prefixed ("firestore/resource-exhausted").
+    return err.code.replace(/^firestore\//, '');
+  }
   const message = typeof err?.message === 'string' ? err.message : '';
   // FirebaseError messages embed the code, e.g.
   // "Firebase: Error (auth/weak-password)." or "[code=permission-denied]".
@@ -70,7 +73,7 @@ export function firebaseErrorCode(error: unknown): string | undefined {
   if (message.includes('Missing or insufficient permissions')) return 'permission-denied';
   // handleFirestoreError wraps failures as JSON, losing .code; the inner
   // Firestore message still identifies quota/unavailable failures.
-  if (/quota exceeded|resource[-_ ]exhausted/i.test(message)) return 'resource-exhausted';
+  if (/quota|resource[-_ ]exhausted|\b429\b/i.test(message)) return 'resource-exhausted';
   if (/client is offline|unavailable/i.test(message)) return 'unavailable';
   return undefined;
 }
@@ -87,6 +90,9 @@ export function mapAuthErrorToArabic(error: unknown, fallback: string): string {
   if (typeof message === 'string' && /[\u0600-\u06FF]/.test(message) && !message.startsWith('{')) {
     return message;
   }
+  // Never swallow an unrecognized Firebase code into a bare generic
+  // message: name the code so the real cause is visible and reportable.
+  if (code) return `${fallback} (رمز الخطأ: ${code})`;
   return fallback;
 }
 

@@ -4,8 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+const BUILD_ID = new Date().toISOString();
+
 export default defineConfig(() => {
   return {
+    define: { __METJAR_BUILD_ID__: JSON.stringify(BUILD_ID) },
     // GitHub Pages serves this repo under /METJAR/; the deploy workflow
     // sets VITE_BASE_PATH so built asset URLs resolve under that subpath.
     base: process.env.VITE_BASE_PATH || '/',
@@ -27,6 +30,18 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+      // Emits version.json so a stale cached bundle can detect a newer
+      // deploy on boot and reload itself (see src/services/buildVersion.ts).
+      {
+        name: 'emit-version-json',
+        apply: 'build',
+        closeBundle(): void {
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify({ buildId: BUILD_ID }));
           }
         },
       },
