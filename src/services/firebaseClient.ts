@@ -130,5 +130,8 @@ export function handleFirestoreError(
   };
 
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const wrapped = new Error(JSON.stringify(errInfo)) as Error & { code?: string };
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' && code) wrapped.code = code;
+  throw wrapped;
 }

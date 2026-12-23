@@ -59,6 +59,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   const {
     db,
     session,
+    liveCatalogLoaded,
     authError,
     firebaseReady,
     pendingInvitations,
@@ -1308,8 +1309,12 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                         {storefrontPath(store.slug)}
                       </p>
                       <p className="mt-2 text-xs text-stone-600 dark:text-stone-400">
-                        {orgBranches.length} {t(language, 'فرع متاح', 'open branches')} · {orgProducts.length}{' '}
-                        {t(language, 'منتج', 'products')}
+                        {orgBranches.length} {t(language, 'فرع متاح', 'open branches')}
+                        {liveCatalogLoaded.has(`${store.orgId}:products`) && (
+                          <>
+                            {' '}· {orgProducts.length} {t(language, 'منتج', 'products')}
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>

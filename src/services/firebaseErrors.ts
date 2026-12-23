@@ -51,7 +51,7 @@ const FIREBASE_ERROR_MESSAGES_AR: Record<string, string> = {
   'failed-precondition': 'تعذر تنفيذ الإجراء في الحالة الحالية للسجل. حدّث الصفحة ثم حاول مجدداً.',
   aborted: 'تعارض تنفيذ الإجراء مع تحديث آخر. حدّث الصفحة ثم حاول مجدداً.',
   cancelled: 'أُلغي تنفيذ الإجراء. حاول مرة أخرى.',
-  'resource-exhausted': 'تم تجاوز حد الاستخدام مؤقتاً. انتظر قليلاً ثم حاول مجدداً.',
+  'resource-exhausted': 'تم تجاوز حد الاستخدام اليومي لقاعدة البيانات مؤقتاً، فتعذر التحقق من الصلاحيات. حسابك وبياناتك سليمة؛ حاول لاحقاً بعد تجدد الحد اليومي.',
   internal: 'حدث خطأ داخلي في الخدمة. حاول مرة أخرى بعد قليل.',
   unknown: 'حدث خطأ غير متوقع. حاول مرة أخرى بعد قليل.',
 };
@@ -68,6 +68,10 @@ export function firebaseErrorCode(error: unknown): string | undefined {
   const codeMatch = message.match(/\[code=([a-z-]+)\]/);
   if (codeMatch) return codeMatch[1];
   if (message.includes('Missing or insufficient permissions')) return 'permission-denied';
+  // handleFirestoreError wraps failures as JSON, losing .code; the inner
+  // Firestore message still identifies quota/unavailable failures.
+  if (/quota exceeded|resource[-_ ]exhausted/i.test(message)) return 'resource-exhausted';
+  if (/client is offline|unavailable/i.test(message)) return 'unavailable';
   return undefined;
 }
 

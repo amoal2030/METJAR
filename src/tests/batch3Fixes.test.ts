@@ -349,3 +349,23 @@ test('history/audit/domain slices never resurrect from local cache', () => {
   assert.deepEqual(loaded.auditLogs, []);
   assert.deepEqual(loaded.domains, []);
 });
+
+test('quota failure in session check is named, not a generic permissions error', async () => {
+  const { mapAuthErrorToArabic } = await import('../services/firebaseErrors');
+  const wrapped = new Error(
+    JSON.stringify({ error: 'Quota exceeded.', operationType: 'get', path: 'users/x' })
+  );
+  assert.match(mapAuthErrorToArabic(wrapped, 'تعذر التحقق من الصلاحيات.'), /حد الاستخدام اليومي/);
+  assert.match(
+    mapAuthErrorToArabic({ code: 'resource-exhausted' }, 'fallback'),
+    /حسابك وبياناتك سليمة/
+  );
+});
+
+test('landing guest does not subscribe to full catalogs; count only when live', () => {
+  const ctx = read('contexts/PlatformContext.tsx');
+  assert.match(ctx, /needsCatalog/);
+  assert.match(ctx, /Boolean\(storefrontSlug\)/);
+  const landing = read('pages/LandingAndAuthPage.tsx');
+  assert.match(landing, /liveCatalogLoaded\.has\(`\$\{store\.orgId\}:products`\)/);
+});

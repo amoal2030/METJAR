@@ -13,11 +13,11 @@ import {
   storefrontPath,
 } from './utils/storefrontRouting';
 
-const AppRouter: React.FC = () => {
+const AppRouter: React.FC<{
+  activeStoreSlug: string | null;
+  setActiveStoreSlug: (slug: string | null) => void;
+}> = ({ activeStoreSlug, setActiveStoreSlug }) => {
   const { session, authReady } = usePlatform();
-  const [activeStoreSlug, setActiveStoreSlug] = useState<string | null>(() =>
-    extractStoreSlugFromPath(window.location.pathname)
-  );
   // A signed-in organization account whose organization data is missing
   // must still be able to reach the landing page and the sign-in gates
   // instead of being trapped on an error screen.
@@ -157,12 +157,18 @@ class AppErrorBoundary extends React.Component<
 }
 
 export default function App() {
+  const [activeStoreSlug, setActiveStoreSlug] = useState<string | null>(() =>
+    extractStoreSlugFromPath(window.location.pathname)
+  );
   return (
     <AppErrorBoundary>
       <ThemeProvider>
         <ToastProvider>
-          <PlatformProvider>
-            <AppRouter />
+          <PlatformProvider storefrontSlug={activeStoreSlug}>
+            <AppRouter
+              activeStoreSlug={activeStoreSlug}
+              setActiveStoreSlug={setActiveStoreSlug}
+            />
           </PlatformProvider>
         </ToastProvider>
       </ThemeProvider>

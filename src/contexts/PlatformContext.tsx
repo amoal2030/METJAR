@@ -277,7 +277,7 @@ const DEFAULT_PALETTE: StoreThemePalette = {
   acceptedFromLogo: false,
 };
 
-export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontSlug?: string | null }> = ({ children, storefrontSlug = null }) => {
   const [db, setDb] = useState<MetjarDatabaseState>(() => loadDatabaseState());
   const [session, setSession] = useState<UserSession | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -402,6 +402,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const ensureOrgSubs = (orgId: string) => {
       if (orgSubs.has(orgId)) return;
+      // Catalog slices are heavy (every product document). A landing-page
+      // guest needs only stores/branches; subscribing every visitor to
+      // every organization's full catalog burns the Firestore daily read
+      // quota, after which even sign-in role checks fail. Load catalog
+      // only on a storefront route or for admin/org sessions.
+      const needsCatalog =
+        Boolean(storefrontSlug) ||
+        session?.role === 'platform_admin' ||
+        session?.orgId === orgId;
       orgSubs.set(orgId, [
         subscribeStores(orgId, (items) => {
           markLoaded(orgId, 'stores');
@@ -411,37 +420,41 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           markLoaded(orgId, 'branches');
           setDb((prev) => ({ ...prev, branches: [...items, ...prev.branches.filter((x) => x.orgId !== orgId)] }));
         }, onError),
-        subscribeCategories(orgId, (items) => {
-          markLoaded(orgId, 'categories');
-          setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        subscribeProducts(orgId, (items) => {
-          markLoaded(orgId, 'products');
-          setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        subscribeOptionGroups(orgId, (items) => {
-          markLoaded(orgId, 'optionGroups');
-          setDb((prev) => ({ ...prev, optionGroups: [...items, ...prev.optionGroups.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        subscribeAddonGroups(orgId, (items) => {
-          markLoaded(orgId, 'addonGroups');
-          setDb((prev) => ({ ...prev, addonGroups: [...items, ...prev.addonGroups.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        subscribeBranchOverrides(orgId, (items) => {
-          markLoaded(orgId, 'branchOverrides');
-          setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        subscribeOffers(orgId, (items) => {
-          markLoaded(orgId, 'offers');
-          setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
-        // Banners: rules allow listing for an active org (public
-        // storefront) or its staff/admin, which is exactly the set of
-        // orgs handleOrgs feeds here. Never from localStorage.
-        subscribeBanners(orgId, (items) => {
-          markLoaded(orgId, 'banners');
-          setDb((prev) => ({ ...prev, banners: [...items, ...prev.banners.filter((x) => x.orgId !== orgId)] }));
-        }, onError),
+        ...(needsCatalog
+          ? [
+          subscribeCategories(orgId, (items) => {
+            markLoaded(orgId, 'categories');
+            setDb((prev) => ({ ...prev, categories: [...items, ...prev.categories.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          subscribeProducts(orgId, (items) => {
+            markLoaded(orgId, 'products');
+            setDb((prev) => ({ ...prev, products: [...items, ...prev.products.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          subscribeOptionGroups(orgId, (items) => {
+            markLoaded(orgId, 'optionGroups');
+            setDb((prev) => ({ ...prev, optionGroups: [...items, ...prev.optionGroups.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          subscribeAddonGroups(orgId, (items) => {
+            markLoaded(orgId, 'addonGroups');
+            setDb((prev) => ({ ...prev, addonGroups: [...items, ...prev.addonGroups.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          subscribeBranchOverrides(orgId, (items) => {
+            markLoaded(orgId, 'branchOverrides');
+            setDb((prev) => ({ ...prev, branchOverrides: [...items, ...prev.branchOverrides.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          subscribeOffers(orgId, (items) => {
+            markLoaded(orgId, 'offers');
+            setDb((prev) => ({ ...prev, offers: [...items, ...prev.offers.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+          // Banners: rules allow listing for an active org (public
+          // storefront) or its staff/admin, which is exactly the set of
+          // orgs handleOrgs feeds here. Never from localStorage.
+          subscribeBanners(orgId, (items) => {
+            markLoaded(orgId, 'banners');
+            setDb((prev) => ({ ...prev, banners: [...items, ...prev.banners.filter((x) => x.orgId !== orgId)] }));
+          }, onError),
+            ]
+          : []),
         // Orders/customers are live Firestore data only (never cached;
         // see storageService). Rules allow listing them to the platform
         // admin (any org) and to the org's own manager (handleOrgs only
@@ -573,6 +586,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // branch assignment; joined keys keep the deps primitive/stable.
     session?.permissions.join(','),
     session?.branchIds.join(','),
+    storefrontSlug,
   ]);
 
   // Platform-admin oversight: real manager/employee accounts and manager
