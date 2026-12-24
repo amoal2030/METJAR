@@ -147,6 +147,30 @@ export const PEXELS_LIBRARY = {
     'https://images.pexels.com/photos/33312302/pexels-photo-33312302.jpeg',
     'https://images.pexels.com/photos/33152970/pexels-photo-33152970.jpeg',
   ],
+  // Karak/Adani/milk tea is pale and creamy — never the dark plain
+  // tea above (محمد screenshot 2026-12-24: حليب كرك/عدني/شاي حليب
+  // all showed dark red tea). Visually audited 2026-12-24.
+  milkTea: [
+    'https://images.pexels.com/photos/37186989/pexels-photo-37186989.jpeg',
+    'https://images.pexels.com/photos/12865880/pexels-photo-12865880.jpeg',
+    'https://images.pexels.com/photos/5947062/pexels-photo-5947062.jpeg',
+    'https://images.pexels.com/photos/29650995/pexels-photo-29650995.jpeg',
+    'https://images.pexels.com/photos/37146476/pexels-photo-37146476.jpeg',
+  ],
+  // نسكافيه حليب/كابتشينو/لاتيه: milky coffee with foam/latte art.
+  coffeeMilk: [
+    'https://images.pexels.com/photos/2112749/pexels-photo-2112749.jpeg',
+    'https://images.pexels.com/photos/30853713/pexels-photo-30853713.jpeg',
+    'https://images.pexels.com/photos/15268786/pexels-photo-15268786.jpeg',
+    'https://images.pexels.com/photos/25841519/pexels-photo-25841519.jpeg',
+  ],
+  // نسكافيه سادة/إسبريسو: dark coffee, no milk foam.
+  coffeeBlack: [
+    'https://images.pexels.com/photos/18604200/pexels-photo-18604200.jpeg',
+    'https://images.pexels.com/photos/1191136/pexels-photo-1191136.jpeg',
+    'https://images.pexels.com/photos/2183027/pexels-photo-2183027.jpeg',
+    'https://images.pexels.com/photos/34243157/pexels-photo-34243157.jpeg',
+  ],
   cola: [
     'https://images.pexels.com/photos/8880727/pexels-photo-8880727.jpeg',
     'https://images.pexels.com/photos/8879611/pexels-photo-8879611.jpeg',
@@ -540,8 +564,15 @@ const PRODUCT_RULES: Array<[RegExp, PexelsGroup]> = [
   [/حمص|متبل/, 'hummus'],
   [/فلافل|طعمية/, 'falafel'],
   [/ساندويش|سندويش|رول/, 'sandwich'],
-  [/شاي|كرك|حليب عدني/, 'tea'],
-  [/قهوة|نسكافيه|كابتشينو|لاتيه|اسبريسو|إسبريسو/, 'coffee'],
+  // Hot drinks, exact type before the generic tea/coffee groups:
+  // milk tea is creamy, plain tea is dark, and نسكافيه splits by
+  // حليب/سادة (محمد 2026-12-24). كركديه matched hibiscus above.
+  [/شاي.*حليب|حليب.*(كرك|عدني|شاي)|كرك|عدني|ماسالا/, 'milkTea'],
+  [/^حليب( ساخن)?$/, 'milkTea'],
+  [/(نسكافيه|قهوة).*حليب|كابتشينو|لاتيه|موكا/, 'coffeeMilk'],
+  [/(نسكافيه|قهوة).*سادة|اسبريسو|إسبريسو|قهوة سوداء|قهوة تركية|قهوة عربية/, 'coffeeBlack'],
+  [/شاي/, 'tea'],
+  [/قهوة|نسكافيه/, 'coffee'],
   [/بيبسي|كولا|مشروب غازي/, 'cola'],
   [/^ماء$|مياه/, 'water'],
   [/كنافة/, 'kunafa'],

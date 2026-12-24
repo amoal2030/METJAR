@@ -549,6 +549,22 @@ test('all 188 Meshwar menu products match the Pexels library', () => {
   assert.equal(pexelsGroupForProduct('صحن عربي', 'الشاورما'), 'shawarmaPlate');
   assert.equal(pexelsGroupForProduct('كركديه', 'العصائر'), 'hibiscusJuice');
   assert.equal(pexelsGroupForProduct('ماء', 'العصائر'), 'water');
+  // Hot drinks exact type (محمد 2026-12-24): milk tea is creamy
+  // karak, plain tea stays dark, نسكافيه splits حليب/سادة.
+  assert.equal(pexelsGroupForProduct('شاي حليب', 'المشروبات الساخنة'), 'milkTea');
+  assert.equal(pexelsGroupForProduct('حليب كرك', 'المشروبات الساخنة'), 'milkTea');
+  assert.equal(pexelsGroupForProduct('حليب عدني', 'المشروبات الساخنة'), 'milkTea');
+  assert.equal(pexelsGroupForProduct('كرك', 'المشروبات الساخنة'), 'milkTea');
+  assert.equal(pexelsGroupForProduct('عدني', 'المشروبات الساخنة'), 'milkTea');
+  assert.equal(pexelsGroupForProduct('شاي سادة', 'المشروبات الساخنة'), 'tea');
+  assert.equal(pexelsGroupForProduct('نسكافيه حليب', 'المشروبات الساخنة'), 'coffeeMilk');
+  assert.equal(pexelsGroupForProduct('نسكافيه سادة', 'المشروبات الساخنة'), 'coffeeBlack');
+  assert.equal(pexelsGroupForProduct('كابتشينو', 'المشروبات الساخنة'), 'coffeeMilk');
+  assert.equal(pexelsGroupForProduct('لاتيه', 'المشروبات الساخنة'), 'coffeeMilk');
+  assert.equal(pexelsGroupForProduct('إسبريسو', 'المشروبات الساخنة'), 'coffeeBlack');
+  // Milk in a juice name still belongs to that juice, not karak.
+  assert.equal(pexelsGroupForProduct('فراولة حليب', 'العصائر'), 'strawberryJuice');
+  assert.equal(pexelsGroupForProduct('موز حليب', 'العصائر'), 'bananaJuice');
 });
 
 test('library has no banned photos and no duplicates inside a group', () => {
