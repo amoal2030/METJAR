@@ -567,6 +567,82 @@ test('all 188 Meshwar menu products match the Pexels library', () => {
   assert.equal(pexelsGroupForProduct('موز حليب', 'العصائر'), 'bananaJuice');
 });
 
+test('expanded Pexels types match exactly before generics (2026-12-24)', () => {
+  const cases: Array<[string, string, string]> = [
+    ['قهوة عربية', 'القهوة', 'arabicCoffee'],
+    ['قهوة تركية', 'القهوة', 'turkishCoffee'],
+    ['V60', 'القهوة المختصة', 'v60Coffee'],
+    ['كيمكس', 'القهوة المختصة', 'chemexCoffee'],
+    ['أمريكانو', 'القهوة', 'americano'],
+    ['موكا', 'القهوة', 'mocha'],
+    ['ماتشا لاتيه', 'القهوة', 'matcha'],
+    ['هوت تشوكليت', 'المشروبات الساخنة', 'hotChocolate'],
+    ['آيس لاتيه', 'المشروبات الباردة', 'icedCoffee'],
+    ['آيس تي خوخ', 'المشروبات الباردة', 'icedTea'],
+    ['موهيتو ليمون نعناع', 'العصائر', 'mojito'],
+    ['ليمون نعناع', 'العصائر', 'mojito'],
+    ['سموذي فراولة', 'العصائر', 'smoothie'],
+    ['كنافة نابلسية', 'الحلويات', 'kunafa'],
+    ['بسبوسة بالقشطة', 'الحلويات', 'basbousa'],
+    ['أم علي', 'الحلويات', 'ummAli'],
+    ['تشيز كيك فراولة', 'الحلويات', 'cheesecake'],
+    ['براوني', 'الحلويات', 'brownie'],
+    ['كوكيز شوكولاتة', 'الحلويات', 'cookies'],
+    ['دونات', 'الحلويات', 'donut'],
+    ['كرواسون زبدة', 'المخبوزات', 'croissant'],
+    ['بان كيك', 'الحلويات', 'pancake'],
+    ['وافل', 'الحلويات', 'waffle'],
+    ['آيس كريم فانيليا', 'الحلويات', 'iceCream'],
+    ['كبسة دجاج', 'الأطباق الرئيسية', 'kabsa'],
+    ['مندي لحم', 'الأطباق الرئيسية', 'mandi'],
+    ['مظبي دجاج', 'الأطباق الرئيسية', 'lambRice'],
+    ['حنيذ', 'الأطباق الرئيسية', 'lambRice'],
+    ['جريش', 'الأطباق الشعبية', 'lentilSoup'],
+    ['برياني روبيان', 'الأطباق الرئيسية', 'shrimp'],
+    ['ريزوتو فطر', 'الباستا', 'risotto'],
+    ['ستيك لحم', 'الأطباق الرئيسية', 'steak'],
+    ['سلمون مشوي', 'المأكولات البحرية', 'salmon'],
+    ['روبيان مقلي', 'المأكولات البحرية', 'shrimp'],
+    ['كالاماري', 'المأكولات البحرية', 'calamari'],
+    ['سوشي سلمون', 'المأكولات البحرية', 'sushi'],
+    ['رامن دجاج', 'الأطباق الآسيوية', 'ramen'],
+    ['نودلز خضار', 'الأطباق الآسيوية', 'noodles'],
+    ['تاكو لحم', 'الأطباق المكسيكية', 'tacos'],
+    ['بوريتو دجاج', 'الأطباق المكسيكية', 'burrito'],
+    ['كاساديا جبن', 'الأطباق المكسيكية', 'quesadilla'],
+    ['ناتشوز', 'المقبلات', 'nachos'],
+    ['فتوش', 'السلطات', 'fattoush'],
+    ['تبولة', 'السلطات', 'tabbouleh'],
+    ['ورق عنب', 'المقبلات', 'grapeLeaves'],
+    ['سمبوسة لحم', 'المقبلات', 'samosa'],
+    ['كبة مقلية', 'المقبلات', 'kibbeh'],
+    ['متبل باذنجان', 'المقبلات', 'mutabal'],
+    ['بابا غنوج', 'المقبلات', 'babaGanoush'],
+    ['شوربة عدس', 'الشوربات', 'lentilSoup'],
+    ['شكشوكة', 'الفطور', 'shakshuka'],
+    ['فول مدمس', 'الفطور', 'foul'],
+    ['حمص بالطحينة', 'الفطور', 'hummus'],
+    ['بيض مقلي', 'الفطور', 'egg'],
+    ['أومليت جبن', 'الفطور', 'omelette'],
+    ['توست جبن', 'الفطور', 'toast'],
+    ['أفوكادو توست', 'الفطور', 'avocadoToast'],
+    ['خبز بر', 'المخبوزات', 'bread'],
+    ['جبن حلوم', 'الأجبان', 'cheeseBoard'],
+    ['عسل سدر', 'المتجر', 'honey'],
+    ['تمر سكري', 'المتجر', 'dates'],
+    ['مكسرات مشكلة', 'المتجر', 'nuts'],
+    ['شوكولاتة داكنة', 'المتجر', 'chocolate'],
+    // Specific old dishes still win over new store generics.
+    ['بيتزا جبن سائل', 'البيتزا', 'pizzaCheese'],
+    ['فطيرة لبنة بالعسل', 'الفطائر', 'labnehPastry'],
+    ['شاورما تست مع الجبن', 'الشاورما', 'shawarma'],
+    ['شاي حليب', 'المشروبات الساخنة', 'milkTea'],
+  ];
+  for (const [name, category, group] of cases) {
+    assert.equal(pexelsGroupForProduct(name, category), group, name);
+  }
+});
+
 test('library has no banned photos and no duplicates inside a group', () => {
   // Visually audited 2026-12-23: person/glove, hands, branded or
   // dirty bottles/glasses, institutional trays, raw meat.
