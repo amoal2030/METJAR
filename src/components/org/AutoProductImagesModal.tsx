@@ -4,10 +4,10 @@ import { Modal } from '../common/Modal';
 import type { Category, Product } from '../../types/metjar';
 import { t } from '../../utils/i18n';
 import {
+  productImageNeedsReplacement,
   searchProductImages,
   type ProductImageResult,
 } from '../../services/productImageSearch';
-import { compressImageBlob } from '../../utils/imageCompression';
 
 /**
  * «إضافة صور للمنتجات تلقائياً» (2026-12-21): one press searches an
@@ -36,23 +36,31 @@ interface Props {
   /** Categories give the search its context («عصير طبقات», not «طبقات»). */
   categories: Category[];
   language: 'ar' | 'en';
-  /** Persist the downloaded photo onto the product (existing save path). */
-  onSaveImage: (product: Product, imageDataUrl: string) => Promise<void>;
+  /** Persist the photo URL onto the product (lightweight field update). */
+  onSaveImage: (product: Product, imageUrl: string) => Promise<void>;
 }
 
-/** Download + compress a candidate; null when broken/unusable. */
-async function downloadUsableImage(
-  result: ProductImageResult
-): Promise<string | null> {
-  try {
-    const res = await fetch(result.fullUrl);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (!blob.type.startsWith('image/') || blob.size === 0) return null;
-    return await compressImageBlob(blob, 'product');
-  } catch {
-    return null;
-  }
+/**
+ * Verify a candidate actually loads, then save its URL — never the
+ * bytes. Embedded data URLs (up to 500k chars per product) made every
+ * catalog read cost many Firestore read units and exhausted the daily
+ * quota twice; a Pexels/source URL is ~100 chars in the document and
+ * the photo itself is served by the source CDN.
+ */
+function verifyImageUrl(result: ProductImageResult): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = window.setTimeout(() => resolve(null), 8000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img.naturalWidth > 0 ? result.fullUrl : null);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = result.fullUrl;
+  });
 }
 
 export const AutoProductImagesModal: React.FC<Props> = ({
@@ -71,7 +79,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   const [report, setReport] = useState<RunReport | null>(null);
   const stopRef = useRef(false);
 
-  const withoutImage = products.filter((p) => !p.imageDataUrl).length;
+  const withoutImage = products.filter((p) => productImageNeedsReplacement(p.imageDataUrl)).length;
 
   useEffect(() => {
     if (isOpen) {
@@ -90,7 +98,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   const run = async () => {
     // Snapshot: saving photos updates the products prop mid-run.
     const targets = products.filter(
-      (p) => scope === 'all' || !p.imageDataUrl
+      (p) => scope === 'all' || productImageNeedsReplacement(p.imageDataUrl)
     );
     stopRef.current = false;
     setPhase('running');
@@ -136,9 +144,9 @@ export const AutoProductImagesModal: React.FC<Props> = ({
         let saved = false;
         for (const candidate of ordered) {
           if (stopRef.current) break;
-          const dataUrl = await downloadUsableImage(candidate);
-          if (!dataUrl) continue; // broken image: try the next one
-          await onSaveImage(product, dataUrl);
+          const imageUrl = await verifyImageUrl(candidate);
+          if (!imageUrl) continue; // broken image: try the next one
+          await onSaveImage(product, imageUrl);
           usedPhotoIds.add(candidate.id);
           saved = true;
           break;
@@ -192,8 +200,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
                 <span>
                   {t(
                     language,
-                    `المنتجات بلا صورة فقط (${withoutImage}) — لا نلمس صورة موجودة`,
-                    `Only products without a photo (${withoutImage}) — existing photos stay`
+                    `المنتجات بلا صورة أو بصورة مضمّنة ثقيلة (${withoutImage}) — تُستبدل برابط خفيف`,
+                    `Only products without a photo or with a heavy embedded one (${withoutImage}) — replaced by a light URL`
                   )}
                 </span>
               </label>

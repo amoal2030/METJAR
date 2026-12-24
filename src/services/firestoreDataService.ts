@@ -928,6 +928,23 @@ export async function saveProductDoc(product: Product): Promise<void> {
   );
 }
 
+/**
+ * Automatic-photo save: update ONLY the image field with a lightweight
+ * source URL. Rewriting the whole product document (and an audit log)
+ * for each of ~188 products, with an embedded data URL inside, burned
+ * Firestore write/read units and exhausted the daily quota.
+ */
+export async function updateProductImageDoc(
+  orgId: string,
+  productId: string,
+  imageUrl: string
+): Promise<void> {
+  const db = requireDb();
+  await updateDoc(doc(db, 'organizations', orgId, 'products', productId), {
+    imageDataUrl: imageUrl,
+  });
+}
+
 /** Writes/deletes for a product: remove it from every offer's
  * productIds and delete its branchOverrides, in the same batch(es) as
  * the product delete. Note the rules only let the org manager update

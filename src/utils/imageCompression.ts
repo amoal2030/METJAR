@@ -18,9 +18,22 @@ const KIND_LABEL_AR: Record<ImageKind, string> = {
 
 /** Longest edge (px) each kind ever needs on the storefront. */
 export const IMAGE_MAX_DIMENSION: Record<ImageKind, number> = {
-  logo: 512,
-  product: 1024,
-  banner: 1600,
+  logo: 384,
+  product: 800,
+  banner: 1280,
+};
+
+/**
+ * Compression TARGET per kind, far below the 500k rules cap: every
+ * embedded image is re-read with its document on each catalog load,
+ * and Firestore read units scale with document size — 188 products
+ * with near-cap images exhausted the daily quota twice. Manual
+ * uploads aim for these sizes; automatic photos save URLs instead.
+ */
+export const IMAGE_TARGET_CHARS: Record<ImageKind, number> = {
+  logo: 60_000,
+  product: 90_000,
+  banner: 160_000,
 };
 
 export function imageTooLargeMessage(kind: ImageKind): string {
@@ -106,10 +119,9 @@ export async function compressImageFile(
 }
 
 /**
- * Same compression for an image downloaded from the open-image search:
- * the chosen photo is stored exactly like an upload (compressed data
- * URL within the Firestore cap), so it keeps showing even if the
- * source site later moves or removes it.
+ * Same compression for a manually uploaded image blob. Automatic
+ * product photos no longer pass through here: they save the source
+ * URL, because embedded bytes exhausted the Firestore read quota.
  */
 export async function compressImageBlob(
   blob: Blob,
@@ -133,7 +145,7 @@ export async function compressImageBlob(
   // Already small enough and not oversized: keep the original bytes
   // (preserves PNG transparency exactly).
   if (
-    original.length <= MAX_IMAGE_DATA_URL_CHARS &&
+    original.length <= IMAGE_TARGET_CHARS[kind] &&
     Math.max(sourceWidth, sourceHeight) <= IMAGE_MAX_DIMENSION[kind]
   ) {
     return original;
@@ -143,6 +155,7 @@ export async function compressImageBlob(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error(imageTooLargeMessage(kind));
 
+  let smallestWithinCap: string | null = null;
   for (const step of compressionSteps(IMAGE_MAX_DIMENSION[kind])) {
     const { width, height } = scaledDimensions(sourceWidth, sourceHeight, step.maxDimension);
     canvas.width = width;
@@ -151,8 +164,11 @@ export async function compressImageBlob(
     ctx.drawImage(img, 0, 0, width, height);
     const webp = canvas.toDataURL('image/webp', step.quality);
     // Browsers without WebP encoding silently return PNG instead.
-    if (webp.startsWith('data:image/webp') && webp.length <= MAX_IMAGE_DATA_URL_CHARS) {
-      return webp;
+    if (webp.startsWith('data:image/webp')) {
+      if (webp.length <= IMAGE_TARGET_CHARS[kind]) return webp;
+      if (webp.length <= MAX_IMAGE_DATA_URL_CHARS && !smallestWithinCap) {
+        smallestWithinCap = webp;
+      }
     }
     // JPEG fallback: flatten transparency onto white first.
     ctx.globalCompositeOperation = 'destination-over';
@@ -160,7 +176,13 @@ export async function compressImageBlob(
     ctx.fillRect(0, 0, width, height);
     ctx.globalCompositeOperation = 'source-over';
     const jpeg = canvas.toDataURL('image/jpeg', step.quality);
-    if (jpeg.length <= MAX_IMAGE_DATA_URL_CHARS) return jpeg;
+    if (jpeg.length <= IMAGE_TARGET_CHARS[kind]) return jpeg;
+    if (jpeg.length <= MAX_IMAGE_DATA_URL_CHARS && !smallestWithinCap) {
+      smallestWithinCap = jpeg;
+    }
   }
+  // Target missed but rules cap met: keep the smallest acceptable
+  // result rather than failing the upload outright.
+  if (smallestWithinCap) return smallestWithinCap;
   throw new Error(imageTooLargeMessage(kind));
 }

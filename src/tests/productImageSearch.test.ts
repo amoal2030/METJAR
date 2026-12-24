@@ -258,15 +258,15 @@ test('no results anywhere returns empty; unreachable sources throw Arabic', asyn
 
 test('auto-images UI: scope, progress, stop, report, no silent replace', () => {
   const modal = read('../components/org/AutoProductImagesModal.tsx');
-  assert.match(modal, /المنتجات بلا صورة فقط/);
+  assert.match(modal, /المنتجات بلا صورة أو بصورة مضمّنة ثقيلة/);
   assert.match(modal, /استبدال الصور الحالية أيضاً/);
-  assert.match(modal, /scope === 'all' \|\| !p\.imageDataUrl/);
+  assert.match(modal, /scope === 'all' \|\| productImageNeedsReplacement\(p\.imageDataUrl\)/);
   assert.match(modal, /تم \$\{done\} من \$\{total\}/);
   assert.match(modal, /stopRef\.current = true/);
   assert.match(modal, /أُضيفت صورة لـ/);
   assert.match(modal, /بقيت بلا صورة/);
   // Broken candidates are skipped for the next result.
-  assert.match(modal, /if \(!dataUrl\) continue/);
+  assert.match(modal, /if \(!imageUrl\) continue/);
   // Search is built on the product's category («عصير طبقات»).
   assert.match(modal, /categories\.find/);
   assert.match(modal, /searchProductImages\(product\.name, categoryName\)/);

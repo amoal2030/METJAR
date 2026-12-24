@@ -99,7 +99,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [resolveFailed, setResolveFailed] = useState(false);
   const [resolveAttempt, setResolveAttempt] = useState(0);
   useEffect(() => {
-    if (!firebaseReady || (dbStore && dbOrg)) return;
+    // Fetch this store's catalog exactly once per slug. Guests no
+    // longer subscribe to every organization's catalog in
+    // PlatformContext (that burned the daily read quota), and a cached
+    // store/org must not skip the fresh fetch or prices go stale.
+    if (!firebaseReady) return;
     let cancelled = false;
     setResolvingSlug(true);
     // Public store data must not hang forever on a stalled Firestore
@@ -125,7 +129,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [firebaseReady, storeSlug, dbStore, dbOrg, resolveAttempt]);
+  }, [firebaseReady, storeSlug, resolveAttempt]);
 
   const store = dbStore ?? resolved?.store;
   const org = dbOrg ?? resolved?.org;

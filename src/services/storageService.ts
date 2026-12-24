@@ -94,8 +94,16 @@ export function saveDatabaseState(state: MetjarDatabaseState): void {
     // under another account (or signed out) on the same browser.
     // Banners are stripped as well: Firestore is their only source, so
     // a deleted banner cannot reappear from an old cache.
+    // Embedded data-URL images are stripped from the cache: 188 of
+    // them overflow localStorage and resurrect heavy stale catalogs.
+    // Lightweight image URLs stay; live Firestore data replaces the
+    // rest on load.
+    const stripEmbedded = (url: string | null) =>
+      url && url.startsWith('data:') ? null : url;
     const sanitized: MetjarDatabaseState = {
       ...state,
+      stores: state.stores.map((st) => ({ ...st, logoDataUrl: stripEmbedded(st.logoDataUrl) })),
+      products: state.products.map((pr) => ({ ...pr, imageDataUrl: stripEmbedded(pr.imageDataUrl) })),
       accounts: [],
       invitations: [],
       orders: [],

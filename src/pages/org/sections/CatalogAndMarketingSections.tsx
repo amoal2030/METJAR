@@ -586,7 +586,7 @@ export const OptionsAddonsSection: React.FC<{ org: Organization }> = ({ org }) =
 
 export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, session, hasPermission, saveProduct, deleteProduct, deleteAllProducts } = usePlatform();
+  const { db, session, hasPermission, saveProduct, saveProductImage, deleteProduct, deleteAllProducts } = usePlatform();
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
@@ -980,19 +980,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         products={products}
         categories={categories}
         language={language}
-        onSaveImage={async (product, imageDataUrl) => {
-          await saveProduct(org.id, {
-            id: product.id,
-            name: product.name,
-            description: product.description,
-            imageDataUrl,
-            basePrice: product.basePrice,
-            categoryId: product.categoryId,
-            isAvailable: product.isAvailable,
-            isVisibleInStore: product.isVisibleInStore,
-            optionGroupIds: product.optionGroupIds,
-            addonGroupIds: product.addonGroupIds,
-          });
+        onSaveImage={async (product, imageUrl) => {
+          await saveProductImage(org.id, product, imageUrl);
         }}
       />
       <ConfirmDeleteModal

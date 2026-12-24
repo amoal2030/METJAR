@@ -73,6 +73,7 @@ import {
   saveOfferDoc,
   saveOptionGroupDoc,
   saveProductDoc,
+  updateProductImageDoc,
   saveStoreDoc,
   renameAccountDoc,
   revokeInvitationDoc,
@@ -220,6 +221,8 @@ interface PlatformContextValue {
   saveAddonGroup: (orgId: string, group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }) => Promise<ProductAddonGroup>;
   deleteAddonGroup: (orgId: string, groupId: string) => Promise<void>;
   saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
+  /** Automatic-photo save: image URL field only, no audit entry per product. */
+  saveProductImage: (orgId: string, product: Product, imageUrl: string) => Promise<void>;
   deleteProduct: (orgId: string, productId: string) => Promise<void>;
   deleteAllProducts: (orgId: string) => Promise<number>;
   importMenuCatalog: (
@@ -349,7 +352,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
   // default currency follow the admin's saved values on every device,
   // not just this browser. Until the document exists, defaults apply.
   useEffect(() => {
-    if (!firebaseReady) return;
+    // Landing/admin only: a storefront visitor never displays platform
+    // settings, so do not spend a read on every store visit.
+    if (!firebaseReady || storefrontSlug) return;
     let unsub: Unsubscribe | undefined;
     try {
       unsub = subscribePlatformSettings(
@@ -364,7 +369,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       console.error('[METJAR] Platform settings subscription error:', error);
     }
     return () => unsub?.();
-  }, [firebaseReady]);
+  }, [firebaseReady, storefrontSlug]);
 
   // Firestore is the source of truth for organizations/stores/branches/
   // categories/products/option groups/add-on groups/branch overrides/
@@ -407,10 +412,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       // every organization's full catalog burns the Firestore daily read
       // quota, after which even sign-in role checks fail. Load catalog
       // only on a storefront route or for admin/org sessions.
+      // A public storefront loads ONLY its own organization's catalog
+      // once via the slug resolver (CustomerStorefront); subscribing a
+      // guest to every active organization's catalog burned the daily
+      // read quota. Live catalog subscriptions are for the platform
+      // admin and the organization's own session only.
       const needsCatalog =
-        Boolean(storefrontSlug) ||
-        session?.role === 'platform_admin' ||
-        session?.orgId === orgId;
+        session?.role === 'platform_admin' || session?.orgId === orgId;
       orgSubs.set(orgId, [
         subscribeStores(orgId, (items) => {
           markLoaded(orgId, 'stores');
@@ -562,7 +570,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
     let orgUnsub: Unsubscribe | undefined;
     try {
-      if (session?.role === 'platform_admin') {
+      if (storefrontSlug && session?.role !== 'platform_admin' && !session?.orgId) {
+        // Guest/customer storefront: the slug resolver fetches this one
+        // store's catalog once. Listing every active organization plus
+        // its stores/branches here multiplied reads per visitor.
+      } else if (session?.role === 'platform_admin') {
         orgUnsub = subscribeOrganizations('all', handleOrgs, onError);
       } else if (session?.orgId) {
         orgUnsub = subscribeOrganization(session.orgId, (org) => handleOrgs(org ? [org] : []), onError);
@@ -1492,6 +1504,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     return saved;
   };
 
+  const saveProductImage = async (orgId: string, product: Product, imageUrl: string) => {
+    requireRole(['organization_manager', 'employee'], orgId);
+    if (session?.role === 'employee' && !hasPermission('products.manage')) {
+      throw new Error('لا تملك صلاحية إدارة المنتجات.');
+    }
+    await updateProductImageDoc(orgId, product.id, imageUrl);
+    setDb((prev) => ({
+      ...prev,
+      products: prev.products.map((pr) =>
+        pr.id === product.id && pr.orgId === orgId ? { ...pr, imageDataUrl: imageUrl } : pr
+      ),
+    }));
+  };
+
   const deleteProduct = async (orgId: string, productId: string) => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
@@ -2268,6 +2294,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         saveAddonGroup,
         deleteAddonGroup,
         saveProduct,
+        saveProductImage,
         deleteProduct,
         deleteAllProducts,
         importMenuCatalog,

@@ -365,7 +365,9 @@ test('quota failure in session check is named, not a generic permissions error',
 test('landing guest does not subscribe to full catalogs; count only when live', () => {
   const ctx = read('contexts/PlatformContext.tsx');
   assert.match(ctx, /needsCatalog/);
-  assert.match(ctx, /Boolean\(storefrontSlug\)/);
+  // Even a storefront guest no longer subscribes to catalogs: the slug
+  // resolver fetches that one store's catalog once (quota, 2026-12-24).
+  assert.ok(!ctx.includes('Boolean(storefrontSlug) ||'));
   const landing = read('pages/LandingAndAuthPage.tsx');
   assert.match(landing, /liveCatalogLoaded\.has\(`\$\{store\.orgId\}:products`\)/);
 });

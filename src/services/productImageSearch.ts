@@ -646,6 +646,20 @@ export async function searchProductImagesFallback(
 }
 
 /**
+ * A product needs an automatic photo when it has none — or when its
+ * photo is an embedded data URL. Embedded photos (up to 500k chars
+ * each, 188 products) inflate every catalog read into many Firestore
+ * read units and exhausted the daily quota twice (2026-12-23/24);
+ * automatic photos are now saved as lightweight source URLs, so the
+ * default scope must also replace embedded ones.
+ */
+export function productImageNeedsReplacement(
+  imageDataUrl: string | null | undefined
+): boolean {
+  return !imageDataUrl || imageDataUrl.startsWith('data:');
+}
+
+/**
  * Automatic product photo: curated Pexels library first (verified
  * real images.pexels.com URLs, rotated per product), live openly
  * licensed search only for products the library does not cover.
