@@ -46,9 +46,18 @@ import {
   TEMPLATE_PRICE_LABEL_AR,
   TEMPLATE_PRICE_LABEL_EN,
   TEMPLATE_STATE_LABELS,
+  TEMPLATE_CARD_STYLE_LABELS,
+  TEMPLATE_FONT_LABELS,
+  TEMPLATE_SECTION_ORDER_LABELS,
+  customConfigFromDetails,
+  customTemplateRequestDetails,
   templateRequestDetails,
   templateStateFor,
   type PaidStoreTemplate,
+  type TemplateCardStyle,
+  type TemplateCustomConfig,
+  type TemplateFont,
+  type TemplateSectionOrder,
 } from '../../../services/storeTemplates';
 import {
   branchRequestUrl,
@@ -372,6 +381,48 @@ export const StoreProfileSection: React.FC<{
   const [templateNotes, setTemplateNotes] = useState('');
   const [templateRequests, setTemplateRequests] = useState<ServiceRequest[]>([]);
   const [requestingTemplateId, setRequestingTemplateId] = useState<string | null>(null);
+  const [customConfig, setCustomConfig] = useState<TemplateCustomConfig>({
+    palette: store.palette,
+    font: 'plex',
+    sectionOrder: 'offers-first',
+    cardStyle: 'rounded',
+  });
+  const [savingDraft, setSavingDraft] = useState(false);
+  const draftLoadedRef = React.useRef(false);
+  useEffect(() => {
+    if (draftLoadedRef.current) return;
+    const latest = templateRequests.find((r) => r.kind === 'custom_template');
+    const parsed = latest ? customConfigFromDetails(latest.details) : null;
+    if (parsed) {
+      setCustomConfig(parsed);
+      draftLoadedRef.current = true;
+    }
+  }, [templateRequests]);
+  const saveCustomDraft = async () => {
+    if (!session?.userId) {
+      showToast(t(language, 'سجّل الدخول أولاً لحفظ مسودة التخصيص.', 'Sign in first to save the draft.'), 'error');
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      await createServiceRequest({
+        orgId: org.id,
+        kind: 'custom_template',
+        amountSar: null,
+        details: customTemplateRequestDetails(customConfig, templateNotes),
+        createdByUid: session.userId,
+      });
+      draftLoadedRef.current = true;
+      showToast(
+        t(language, 'حُفظت مسودة تخصيصك: بانتظار الدفع، ولن تظهر لعميلك إلا بعد تفعيل صاحب مِتجار.', 'Your customization draft is saved: awaiting payment, and customers will not see it until the METJAR owner activates it.'),
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
   useEffect(() => {
     try {
       return subscribeOrgServiceRequests(org.id, setTemplateRequests, () => setTemplateRequests([]));
@@ -780,6 +831,102 @@ export const StoreProfileSection: React.FC<{
               );
             })}
           </div>
+        </div>
+
+        {/* Advanced self-customization editor (محمد 2026-12-26): the org
+            designs it itself, draft saved as a paid request, customers
+            see it only after payment + owner activation. */}
+        <div className="space-y-3 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
+          <div>
+            <h3 className="text-sm font-bold">{t(language, 'خصّص قالبك بنفسك (متقدم، بطلب مدفوع)', 'Customize your template yourself (advanced, paid request)')}</h3>
+            <p className={fieldHelp}>
+              {t(language, 'صمّم ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك وشاهد المعاينة الحية. احفظ المسودة وستكون بانتظار الدفع ثم تفعيل صاحب مِتجار؛ لا يراها عميلك قبل التفعيل. التخصيص الأساسي للقالب العادي أعلاه يبقى مجانياً.', 'Design your colors, font, section order and card style with a live preview. Save the draft; it awaits payment then owner activation, and customers do not see it before activation. Basic standard customization above stays free.')}
+              {' '}{t(language, 'الحالة:', 'Status:')}{' '}
+              <span className="font-black">{t(language, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].ar, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].en)}</span>
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {(
+              [
+                ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
+                ['secondary', t(language, 'لون ثانٍ', 'Second color')],
+                ['accent', t(language, 'لون الأزرار', 'Button color')],
+                ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2.5">
+                <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
+                <input
+                  type="color"
+                  aria-label={label}
+                  value={customConfig.palette[key]}
+                  onChange={(e) => setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } })}
+                  className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
+              <select id="custom-font" value={customConfig.font} onChange={(e) => setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont })} className={inputCls}>
+                {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
+                  <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
+              <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder })} className={inputCls}>
+                {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
+                  <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
+              <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle })} className={inputCls}>
+                {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
+                  <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {/* Live preview of the draft only — not the customer storefront */}
+          <div
+            className="overflow-hidden border border-stone-300 dark:border-stone-700"
+            style={{ backgroundColor: customConfig.palette.surface, fontFamily: TEMPLATE_FONT_LABELS[customConfig.font].family, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 16 }}
+            aria-label={t(language, 'معاينة حية لمسودة التخصيص', 'Live draft preview')}
+          >
+            <div className="p-4 text-center" style={{ backgroundColor: customConfig.palette.primary, color: '#fff' }}>
+              <div className="text-lg font-black">{name || store.name}</div>
+              <div className="text-xs opacity-80">{description || t(language, 'وصف متجرك هنا', 'Your store description')}</div>
+              <span className="inline-block mt-2 px-4 py-1.5 text-xs font-black" style={{ backgroundColor: customConfig.palette.accent, color: customConfig.palette.primary, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 999 }}>
+                {t(language, 'اطلب الآن', 'Order now')}
+              </span>
+            </div>
+            <div className="p-3 grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
+              {(customConfig.sectionOrder === 'menu-first'
+                ? [t(language, 'القائمة', 'Menu'), t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers')]
+                : customConfig.sectionOrder === 'featured-first'
+                  ? [t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers'), t(language, 'القائمة', 'Menu')]
+                  : [t(language, 'العروض', 'Offers'), t(language, 'المميزة', 'Featured'), t(language, 'القائمة', 'Menu')]
+              ).map((label) => (
+                <span key={label} className="py-2 bg-white" style={{ border: `2px solid ${customConfig.palette.accent}`, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 12, boxShadow: customConfig.cardStyle === 'elevated' ? '0 10px 24px rgba(0,0,0,0.25)' : undefined, color: customConfig.palette.primary }}>
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={savingDraft}
+            onClick={() => void saveCustomDraft()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
+          >
+            <Palette className="w-4 h-4" />
+            {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ مسودة التخصيص واطلب التفعيل', 'Save customization draft & request activation')}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">

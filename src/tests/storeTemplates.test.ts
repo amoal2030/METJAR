@@ -54,7 +54,7 @@ test('details round-trip carries template id within rules limits', () => {
 test('activation applies palette only from owner flow, rules untouched shape', () => {
   const service = readFileSync(new URL('../services/firestoreDataService.ts', import.meta.url), 'utf8');
   assert.match(service, /activateTemplateRequest/);
-  assert.match(service, /saveStoreDoc\(\{ \.\.\.store, palette/);
+  assert.match(service, /saveStoreDoc\(\{\s*\.\.\.store,/);
   const org = readFileSync(
     new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url),
     'utf8'
@@ -67,4 +67,29 @@ test('activation applies palette only from owner flow, rules untouched shape', (
   );
   assert.match(admin, /اعتماد الدفع/);
   assert.match(admin, /تفعيل القالب للعميل/);
+});
+
+test('advanced customization draft round-trips and stays within limits', async () => {
+  const { customConfigFromDetails, customTemplateRequestDetails, sectionOrderValues } =
+    await import('../services/storeTemplates');
+  const config = {
+    palette: { primary: '#112233', secondary: '#445566', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
+    font: 'serif' as const,
+    sectionOrder: 'menu-first' as const,
+    cardStyle: 'sharp' as const,
+  };
+  const details = customTemplateRequestDetails(config, 'ملاحظة');
+  assert.ok(details.length <= 1000);
+  assert.deepEqual(customConfigFromDetails(details), config);
+  assert.equal(customConfigFromDetails('templateId=custom-design'), null);
+  assert.ok(sectionOrderValues('menu-first').menu < sectionOrderValues('menu-first').offers);
+  const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /templateConfig/);
+  assert.match(rules, /incoming\(\)\.get\('templateConfig', null\) == existing\(\)\.get\('templateConfig', null\)/);
+  const storefront = readFileSync(
+    new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(storefront, /templateConfig/);
+  assert.match(storefront, /sectionOrder\.offers/);
 });

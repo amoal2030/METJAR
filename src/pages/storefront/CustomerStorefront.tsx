@@ -46,6 +46,11 @@ import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../ut
 import { generateId } from '../../services/storageService';
 import { storePaletteVars } from '../../utils/storePalette';
 import {
+  TEMPLATE_FONT_LABELS,
+  isValidTemplateCustomConfig,
+  sectionOrderValues,
+} from '../../services/storeTemplates';
+import {
   ResolvedStorefront,
   fetchStorefrontBySlug,
   subscribeCustomerOrders,
@@ -940,7 +945,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   ) => (
     <article
       key={`${featured ? 'featured' : 'menu'}-${product.id}`}
-      className="group flex flex-col overflow-hidden rounded-[1.4rem] border border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 hover:shadow-[0_18px_45px_rgb(23_21_18/0.13)] dark:border-stone-800 dark:bg-stone-900"
+      className={`group flex flex-col overflow-hidden ${cardStyleClass} border border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 hover:shadow-[0_18px_45px_rgb(23_21_18/0.13)] dark:border-stone-800 dark:bg-stone-900`}
     >
       <button
         type="button"
@@ -1039,10 +1044,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     </div>
   );
 
+  // Advanced paid customization applies only when the platform owner
+  // activated it onto the store (templateConfig); drafts never reach here.
+  const templateConfig = isValidTemplateCustomConfig(store.templateConfig)
+    ? store.templateConfig
+    : null;
+  const sectionOrder = sectionOrderValues(templateConfig?.sectionOrder ?? 'offers-first');
+  const cardStyleClass =
+    templateConfig?.cardStyle === 'sharp'
+      ? 'rounded-none'
+      : templateConfig?.cardStyle === 'elevated'
+        ? 'rounded-[1.4rem] shadow-[0_24px_60px_rgb(23_21_18/0.22)]'
+        : 'rounded-[1.4rem]';
+
   return (
     <div
       className="min-h-screen bg-store-surface text-store-primary dark:bg-[#0C0A09] dark:text-stone-100"
-      style={storePaletteVars(store.palette) as React.CSSProperties}
+      style={{
+        ...(storePaletteVars(store.palette) as React.CSSProperties),
+        ...(templateConfig
+          ? { fontFamily: TEMPLATE_FONT_LABELS[templateConfig.font].family }
+          : {}),
+      }}
     >
       {/* Classic storefront header */}
       <header className="sticky top-0 z-40 border-b border-store-accent/20 bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] backdrop-blur dark:border-stone-800 dark:bg-store-primary/95">
@@ -1480,10 +1503,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </section>
 
-      <main className="mx-auto max-w-[1280px] space-y-16 px-4 py-12 sm:px-6">
+      <main className="mx-auto flex max-w-[1280px] flex-col gap-16 px-4 py-12 sm:px-6">
         {/* Announcements, already filtered to the selected branch */}
         {activeBanners.length > 0 && (
-          <section aria-label={t(language, 'الإعلانات', 'Announcements')}>
+          <section aria-label={t(language, 'الإعلانات', 'Announcements')} style={{ order: sectionOrder.banners }}>
             <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
               <h2 className="text-2xl font-black tracking-tight text-store-accent-ink dark:text-store-accent">
                 {t(language, 'الإعلانات', 'Announcements')}
@@ -1530,7 +1553,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
         {/* Offers: big cards, discount value and branch scope up front */}
         {!profile.appointments && activeOffers.length > 0 && (
-          <section id="store-offers" className="scroll-mt-32">
+          <section id="store-offers" className="scroll-mt-32" style={{ order: sectionOrder.offers }}>
             {sectionHeading(
               t(language, 'العروض والخصومات', 'Offers & discounts'),
               activeBranch
@@ -1589,7 +1612,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             catalog and cart. The form only opens the branch WhatsApp;
             confirmation is the hospital's, never claimed here. */}
         {profile.appointments && (
-          <section id="store-appointments" className="scroll-mt-32">
+          <section id="store-appointments" className="scroll-mt-32" style={{ order: sectionOrder.rest }}>
             {sectionHeading(
               t(language, profile.catalogAr, profile.catalogEn),
               t(
@@ -1731,7 +1754,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         {/* Featured + catalog (not for appointment businesses) */}
         {!profile.appointments && (
           <>
-        <section id="store-featured" className="scroll-mt-32">
+        <section id="store-featured" className="scroll-mt-32" style={{ order: sectionOrder.featured }}>
           {sectionHeading(
             t(language, profile.featuredAr, profile.featuredEn),
             profile.id === 'restaurant' || profile.id === 'buffet'
@@ -1783,7 +1806,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </section>
 
         {/* Full menu */}
-        <section id="store-menu" className="scroll-mt-32">
+        <section id="store-menu" className="scroll-mt-32" style={{ order: sectionOrder.menu }}>
           {sectionHeading(
             t(language, profile.catalogAr, profile.catalogEn),
             profile.barcode
@@ -1898,7 +1921,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             Opens the branch WhatsApp with a prepared message; no order
             is claimed to be saved in the platform. */}
         {profile.customOrder && (
-          <section id="store-custom-order" className="scroll-mt-32">
+          <section id="store-custom-order" className="scroll-mt-32" style={{ order: sectionOrder.rest }}>
             {sectionHeading(
               t(language, 'طلب خاص', 'Custom order'),
               t(
@@ -2034,7 +2057,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
 
         {/* About */}
-        <section id="store-about" className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
+        <section id="store-about" style={{ order: sectionOrder.rest }} className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
           <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[auto_1fr]">
             {store.logoDataUrl ? (
               <img

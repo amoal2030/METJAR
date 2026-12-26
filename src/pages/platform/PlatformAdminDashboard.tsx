@@ -44,7 +44,7 @@ import {
   type OrganizationApplicationStatus,
 } from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
-import { paidTemplateById, templateIdFromDetails } from '../../services/storeTemplates';
+import { customConfigFromDetails, paidTemplateById, templateIdFromDetails } from '../../services/storeTemplates';
 import { OrganizationDetail } from './OrganizationDetail';
 
 interface PlatformAdminDashboardProps {
@@ -154,7 +154,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     }
     setActivatingRequestId(req.id);
     try {
-      await activateTemplateRequest(req, store, template.palette);
+      const customConfig = customConfigFromDetails(req.details);
+      await activateTemplateRequest(
+        req,
+        store,
+        customConfig?.palette ?? template.palette,
+        customConfig ?? undefined
+      );
       showToast(t(language, `فُعّل قالب «${template.nameAr}» وصار يراه عميل المؤسسة.`, `Template "${template.nameEn}" activated for customers.`), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');

@@ -157,6 +157,10 @@ export function storeFromFirestore(id: string, orgId: string, data: DocumentData
     moyasarStatus: d.moyasarStatus === 'deferred' ? 'deferred' : 'not_configured',
     moyasarAccountLabel:
       typeof d.moyasarAccountLabel === 'string' ? d.moyasarAccountLabel : undefined,
+    templateConfig:
+      d.templateConfig && typeof d.templateConfig === 'object'
+        ? (d.templateConfig as StoreProfile['templateConfig'])
+        : null,
     updatedAt: timestampToIso(d.updatedAt),
   };
 }
@@ -401,6 +405,7 @@ export function storeToFirestore(store: StoreProfile): Record<string, unknown> {
     updatedAt: new Date().toISOString(),
   };
   if (store.moyasarAccountLabel) data.moyasarAccountLabel = store.moyasarAccountLabel;
+  if (store.templateConfig) data.templateConfig = store.templateConfig;
   return data;
 }
 
@@ -2802,10 +2807,16 @@ export async function updateServiceRequestStatus(
 export async function activateTemplateRequest(
   request: ServiceRequest,
   store: StoreProfile,
-  palette: StoreThemePalette | null
+  palette: StoreThemePalette | null,
+  templateConfig?: StoreProfile['templateConfig']
 ): Promise<void> {
-  if (palette) {
-    await saveStoreDoc({ ...store, palette, updatedAt: new Date().toISOString() });
+  if (palette || templateConfig) {
+    await saveStoreDoc({
+      ...store,
+      ...(palette ? { palette } : {}),
+      ...(templateConfig !== undefined ? { templateConfig } : {}),
+      updatedAt: new Date().toISOString(),
+    });
   }
   await updateServiceRequestStatus(request.id, 'activated');
 }

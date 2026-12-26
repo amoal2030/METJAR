@@ -198,7 +198,7 @@ service cloud.firestore {
 
     function isValidStoreProfile(data, orgId, storeId) {
       return data.keys().hasAll(['id', 'orgId', 'name', 'slug', 'description', 'palette', 'suggestedPalettes', 'activeSuggestionIndex', 'moyasarStatus', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'orgId', 'name', 'slug', 'description', 'logoDataUrl', 'palette', 'suggestedPalettes', 'activeSuggestionIndex', 'moyasarStatus', 'moyasarAccountLabel', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'slug', 'description', 'logoDataUrl', 'palette', 'suggestedPalettes', 'activeSuggestionIndex', 'moyasarStatus', 'moyasarAccountLabel', 'templateConfig', 'updatedAt']) &&
         data.id == storeId &&
         data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
@@ -210,6 +210,14 @@ service cloud.firestore {
         data.activeSuggestionIndex is number && data.activeSuggestionIndex >= 0 &&
         data.moyasarStatus in ['not_configured', 'deferred'] &&
         (!('moyasarAccountLabel' in data) || (data.moyasarAccountLabel is string && data.moyasarAccountLabel.size() <= 140)) &&
+        (!('templateConfig' in data) || data.templateConfig == null || (
+          data.templateConfig is map &&
+          data.templateConfig.keys().hasOnly(['palette', 'font', 'sectionOrder', 'cardStyle']) &&
+          data.templateConfig.palette is map &&
+          data.templateConfig.font in ['plex', 'serif', 'rounded'] &&
+          data.templateConfig.sectionOrder in ['offers-first', 'featured-first', 'menu-first'] &&
+          data.templateConfig.cardStyle in ['rounded', 'sharp', 'elevated']
+        )) &&
         data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -800,13 +808,21 @@ service cloud.firestore {
         allow get: if isValidId(storeId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
         allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
         allow create: if isValidId(storeId) &&
-          (isPlatformAdmin() || (isOrgManager(orgId) && isOrgActive(orgId))) &&
-          isValidStoreProfile(incoming(), orgId, storeId);
+          isValidStoreProfile(incoming(), orgId, storeId) && (
+            isPlatformAdmin() ||
+            (isOrgManager(orgId) && isOrgActive(orgId) &&
+              incoming().get('templateConfig', null) == null)
+          );
+        // Paid templateConfig changes only by platform owner activation;
+        // the org manager's own saves must leave it untouched.
         allow update: if isValidId(storeId) &&
-          (isPlatformAdmin() || (isOrgManager(orgId) && isOrgActive(orgId))) &&
           isValidStoreProfile(incoming(), orgId, storeId) &&
           incoming().id == existing().id &&
-          incoming().orgId == existing().orgId;
+          incoming().orgId == existing().orgId && (
+            isPlatformAdmin() ||
+            (isOrgManager(orgId) && isOrgActive(orgId) &&
+              incoming().get('templateConfig', null) == existing().get('templateConfig', null))
+          );
         allow delete: if false;
       }
 

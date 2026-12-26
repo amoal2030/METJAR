@@ -64,6 +64,13 @@ export interface Organization {
   employeeLimit?: number | null;
 }
 
+export interface StoreTemplateConfig {
+  palette: StoreThemePalette;
+  font: 'plex' | 'serif' | 'rounded';
+  sectionOrder: 'offers-first' | 'featured-first' | 'menu-first';
+  cardStyle: 'rounded' | 'sharp' | 'elevated';
+}
+
 export interface StoreProfile {
   id: string;
   orgId: string;
@@ -76,6 +83,8 @@ export interface StoreProfile {
   activeSuggestionIndex: number;
   moyasarStatus: 'not_configured' | 'deferred' | 'ready';
   moyasarAccountLabel?: string;
+  /** Advanced paid customization, set only by platform-owner activation. */
+  templateConfig?: StoreTemplateConfig | null;
   updatedAt: string;
 }
 
