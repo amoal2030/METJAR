@@ -107,10 +107,6 @@ export function visibleAnnouncementsForRole(
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export function announcementDismissKey(userId: string, announcementId: string): string {
-  return `metjar:announcement-read:${userId}:${announcementId}`;
-}
-
 function requireDb() {
   const services = getFirebaseServices();
   if (!services) throw new Error('تعذر الاتصال بقاعدة البيانات.');

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  announcementDismissKey,
   validateAnnouncement,
   visibleAnnouncementsForRole,
   type PlatformAnnouncement,
@@ -71,9 +70,11 @@ test('announcement validation is Arabic and rejects bad links', () => {
   );
 });
 
-test('dismiss key is per user and announcement (local read mark)', () => {
-  assert.notEqual(announcementDismissKey('u1', 'a1'), announcementDismissKey('u2', 'a1'));
-  assert.notEqual(announcementDismissKey('u1', 'a1'), announcementDismissKey('u1', 'a2'));
+test('managers/employees cannot dismiss an owner announcement', () => {
+  const component = read('../components/platform/PlatformAnnouncements.tsx');
+  const orgHome = component.slice(0, component.indexOf('const EMPTY_INPUT'));
+  assert.doesNotMatch(orgHome, /dismiss|announcementDismissKey|safeLocalStorage|إغلاق الإعلان/);
+  assert.match(orgHome, /visibleAnnouncementsForRole\(items, session\.role\)/);
 });
 
 test('owner section and org home wiring exist; rules prepared', () => {

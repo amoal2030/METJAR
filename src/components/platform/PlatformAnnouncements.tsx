@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Megaphone, Pause, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { ExternalLink, Megaphone, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { EmptyState } from '../common/EmptyState';
 import { formatDateTime, t } from '../../utils/i18n';
-import { safeLocalStorage } from '../../services/safeStorage';
 import {
   ANNOUNCEMENT_AUDIENCE_LABELS,
-  announcementDismissKey,
   deletePlatformAnnouncement,
   savePlatformAnnouncement,
   setAnnouncementStatus,
@@ -26,14 +24,14 @@ const inputCls =
 /**
  * Announcement cards on the organization home page (manager and
  * employee), below the subscription strip and welcome heading.
- * Dismissing marks the announcement read on this device only.
+ * Managers/employees cannot hide it; it stays until the owner
+ * pauses/deletes it or it expires.
  */
 export const OrgHomeAnnouncements: React.FC = () => {
   const { language } = useTheme();
   const { session } = usePlatform();
   const [items, setItems] = useState<PlatformAnnouncement[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<string[]>([]);
 
   useEffect(() => {
     if (session?.role !== 'organization_manager' && session?.role !== 'employee') return;
@@ -61,21 +59,8 @@ export const OrgHomeAnnouncements: React.FC = () => {
       </div>
     );
   }
-  const visible = visibleAnnouncementsForRole(items, session.role).filter(
-    (a) =>
-      !dismissed.includes(a.id) &&
-      !safeLocalStorage.get(announcementDismissKey(session.userId, a.id))
-  );
+  const visible = visibleAnnouncementsForRole(items, session.role);
   if (visible.length === 0) return null;
-
-  const dismiss = (id: string) => {
-    try {
-      safeLocalStorage.set(announcementDismissKey(session.userId, id), 'read');
-    } catch {
-      // Storage blocked: still hide it for this session.
-    }
-    setDismissed((prev) => [...prev, id]);
-  };
 
   return (
     <section aria-label={t(language, 'إعلانات المنصة', 'Platform announcements')} className="space-y-3">
@@ -111,14 +96,6 @@ export const OrgHomeAnnouncements: React.FC = () => {
                 </a>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => dismiss(a.id)}
-              aria-label={t(language, 'إغلاق الإعلان وتعليمه كمقروء', 'Dismiss announcement')}
-              className="shrink-0 rounded-lg p-1.5 text-stone-500 hover:bg-stone-200/70 dark:hover:bg-stone-800"
-            >
-              <X className="h-4 w-4" />
-            </button>
           </div>
         </article>
       ))}
