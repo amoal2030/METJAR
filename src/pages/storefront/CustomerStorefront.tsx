@@ -1123,13 +1123,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <BrandState
         tone="alert"
         icon={Clock}
-        title={t(language, 'هذا المتجر مغلق تحت التعليق', 'This store is closed and suspended')}
+        title={t(language, 'هذه المؤسسة منتهية أو معلّقة مؤقتاً', 'This organization has expired or is temporarily suspended')}
         description={t(
           language,
           subState.suspensionEnded
-            ? 'انتهى اشتراك هذا المتجر وانتهت مدة تعليقه. بياناته محفوظة، ويُعاد فتحه بعد تجديد صاحبه الاشتراك وتفعيل صاحب مِتجار.'
-            : `انتهى اشتراك هذا المتجر، وهو مغلق تحت التعليق وباقي ${subState.suspensionDaysRemaining} يوم من 30. بياناته محفوظة، ويُعاد فتحه بعد تجديد صاحبه الاشتراك وتفعيل صاحب مِتجار.`,
-          'This store subscription ended and it is closed under suspension. Its data is preserved and it reopens after renewal and platform-owner activation.'
+            ? 'انتهى اشتراك هذه المؤسسة وانتهت مدة تعليقها، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب مِتجار.'
+            : `انتهى اشتراك هذه المؤسسة، وهي معلّقة مؤقتاً وباقي ${subState.suspensionDaysRemaining} يوم من 30، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب مِتجار.`,
+          'This organization subscription ended and it is temporarily suspended; its products are not shown and ordering is unavailable until renewal and platform-owner activation.'
         )}
         detail={store.name}
       />

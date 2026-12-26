@@ -121,7 +121,14 @@ test('wiring: approval starts trial, dashboard/store close suspended, owner rene
     new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(storefront, /هذا المتجر مغلق تحت التعليق/);
+  assert.match(storefront, /هذه المؤسسة منتهية أو معلّقة مؤقتاً/);
+  assert.match(storefront, /لا تظهر منتجاتها ولا يمكن الطلب منها/);
+  // Closed screen returns before header/products/cart render, so
+  // direct store/product links and the cart never expose products.
+  assert.ok(
+    storefront.indexOf('subState?.locked') < storefront.indexOf('data-template-layout'),
+    'suspension screen must return before the storefront (products/cart) renders'
+  );
   assert.doesNotMatch(storefront, /مفتوح للتصفح، والطلبات الجديدة موقوفة/);
 
   const admin = readFileSync(
