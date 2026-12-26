@@ -40,6 +40,7 @@ import {
   AppointmentRequest,
   subscribeOrgAppointments,
 } from '../../../services/firestoreDataService';
+import { allBranchesOptionLabel, employeeCanSeeBranch, visibleBranchesForSession } from '../../../services/employeeAccess';
 
 const ORDER_FLOW: OrderStatus[] = [
   'new', 'confirming', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled',
@@ -69,7 +70,7 @@ const APPOINTMENT_STATUS_AR: Record<string, string> = {
  */
 export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db } = usePlatform();
+  const { db, session } = usePlatform();
   const { showToast } = useToast();
   const profile = resolveBusinessType(org.businessType);
   const terms = catalogTerms(profile);
@@ -85,7 +86,7 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [appointmentsError, setAppointmentsError] = useState('');
 
   useEffect(() => {
-    if (!isHospital) return undefined;
+    if (!isHospital || session?.role === 'employee') return undefined;
     try {
       return subscribeOrgAppointments(
         org.id,
@@ -108,7 +109,10 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
     };
   }, [period, customFrom, customTo]);
 
-  const branches = db.branches.filter((b) => b.orgId === org.id);
+  const allBranches = db.branches.filter((b) => b.orgId === org.id);
+  const branches = visibleBranchesForSession(allBranches, session?.role, session?.branchIds ?? []);
+  const allOption = allBranchesOptionLabel(session?.role, session?.branchIds ?? [], allBranches.length);
+  const scopedOrders = db.orders.filter((o) => employeeCanSeeBranch(session?.role, session?.branchIds ?? [], o.branchId));
   const catalog = useMemo(
     () => ({
       products: db.products.filter((p) => p.orgId === org.id),
@@ -118,10 +122,10 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
   );
 
   const filteredOrders = useMemo(
-    () => filterReportOrdersFull(db.orders, org.id, {
+    () => filterReportOrdersFull(scopedOrders, org.id, {
       branchId, status, payment, fromDate: range.fromDate, toDate: range.toDate,
     }),
-    [db.orders, org.id, branchId, status, payment, range]
+    [scopedOrders, org.id, branchId, status, payment, range]
   );
   const report = useMemo(
     () => computeDetailedReport(filteredOrders, catalog, range),
@@ -130,13 +134,13 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const prevRange = useMemo(() => previousRange(range), [range]);
   const prevReport = useMemo(
     () => computeDetailedReport(
-      filterReportOrdersFull(db.orders, org.id, {
+      filterReportOrdersFull(scopedOrders, org.id, {
         branchId, status, payment, fromDate: prevRange.fromDate, toDate: prevRange.toDate,
       }),
       catalog,
       prevRange
     ),
-    [db.orders, org.id, branchId, status, payment, prevRange, catalog]
+    [scopedOrders, org.id, branchId, status, payment, prevRange, catalog]
   );
   const appointmentsReport = useMemo(
     () => computeAppointmentsReport(appointments, { branchId, range }),
@@ -469,7 +473,7 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       {/* Filters */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
         <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className={selectClass}>
-          <option value="all">{t(language, 'كل الفروع', 'All Branches')}</option>
+          <option value="all">{t(language, allOption.ar === 'جميع الفروع' ? 'كل الفروع' : allOption.ar, allOption.en)}</option>
           {branches.map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>
           ))}

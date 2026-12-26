@@ -49,6 +49,7 @@ import {
   resolveBusinessType,
 } from '../../../services/businessTypes';
 import { AppointmentsSection } from './SiteContentSection';
+import { allBranchesOptionLabel, employeeCanSeeBranch, visibleBranchesForSession } from '../../../services/employeeAccess';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -546,13 +547,17 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null);
 
-  const branches = db.branches.filter((b) => b.orgId === org.id);
+  const allBranches = db.branches.filter((b) => b.orgId === org.id);
+  // Employee filters list ONLY assigned branches — never «جميع الفروع»
+  // with other branches selectable (محمد 2026-12-26 screenshot).
+  const branches = visibleBranchesForSession(allBranches, session?.role, session?.branchIds ?? []);
+  const allOption = allBranchesOptionLabel(session?.role, session?.branchIds ?? [], allBranches.length);
   const canUpdateStatus = session?.role === 'organization_manager' || hasPermission('orders.update_status');
 
   const orders = useMemo(() => {
     return db.orders.filter((o) => {
       if (o.orgId !== org.id) return false;
-      if (session?.role === 'employee' && session.branchIds.length > 0 && !session.branchIds.includes(o.branchId)) {
+      if (!employeeCanSeeBranch(session?.role, session?.branchIds ?? [], o.branchId)) {
         return false;
       }
       if (statusFilter !== 'all' && o.status !== statusFilter) return false;
@@ -609,13 +614,15 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
           className={`px-5 py-2.5 rounded-xl border-2 text-sm font-black ${ordersTab === 'store' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
           {t(language, 'طلبات المتجر', 'Store orders')}
         </button>
+        {session?.role === 'organization_manager' && (
         <button type="button" role="tab" aria-selected={ordersTab === 'booking'} onClick={() => setOrdersTab('booking')}
           className={`px-5 py-2.5 rounded-xl border-2 text-sm font-black ${ordersTab === 'booking' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
           {t(language, 'مواعيد وحجز', 'Appointments & booking')}
         </button>
+        )}
       </div>
 
-      {ordersTab === 'booking' ? (
+      {ordersTab === 'booking' && session?.role === 'organization_manager' ? (
         <AppointmentsSection org={org} embedded />
       ) : (
       <>
@@ -626,7 +633,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
           onChange={(e) => setBranchFilter(e.target.value)}
           className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs font-semibold"
         >
-          <option value="all">{t(language, 'جميع الفروع', 'All Branches')}</option>
+          <option value="all">{t(language, allOption.ar, allOption.en)}</option>
           {branches.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}

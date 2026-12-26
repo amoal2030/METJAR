@@ -84,6 +84,7 @@ import {
   premiumTemplateRequestUrl,
 } from '../../../services/serviceRequests';
 import { isProductAvailableInBranch, primaryBranchId } from '../../../services/branchAvailability';
+import { employeeCanSeeBranch, employeeHomeVisibility, visibleBranchesForSession } from '../../../services/employeeAccess';
 
 
 /** Honest mini storefront for a template card (محمد 2026-12-26:
@@ -169,11 +170,13 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
   onOpenStorefront,
 }) => {
   const { language } = useTheme();
-  const { db } = usePlatform();
+  const { db, session } = usePlatform();
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
   const products = db.products.filter((p) => p.orgId === org.id);
-  const orders = db.orders.filter((o) => o.orgId === org.id);
+  // Employee home/orders are branch-scoped even if a cached snapshot
+  // from another session is still in memory (محمد 2026-12-26).
+  const orders = db.orders.filter((o) => o.orgId === org.id && employeeCanSeeBranch(session?.role, session?.branchIds ?? [], o.branchId));
   const customers = db.customers.filter((c) => c.orgId === org.id);
 
   const totalSales = orders
@@ -258,6 +261,57 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
   const doneCount = requiredSteps.filter((x) => x.done).length;
   const progress = Math.round((doneCount / requiredSteps.length) * 100);
   const nextStep = steps.findIndex((x) => !x.done);
+
+  // Employee home shows ONLY what the manager's task checkboxes
+  // allow (محمد 2026-12-26): no setup steps, sales, branches or
+  // customers cards for an orders-only employee.
+  if (session?.role === 'employee') {
+    const vis = employeeHomeVisibility(session.role, session.permissions);
+    const myBranches = visibleBranchesForSession(branches, session.role, session.branchIds);
+    const newOrders = orders.filter((o) => o.status === 'new').length;
+    const cards: Array<{ label: string; value: string | number; sub: string; target: string }> = [];
+    if (vis.recentOrders) cards.push({ label: t(language, 'طلبات جديدة في فرعك', 'New orders in your branch'), value: newOrders, sub: myBranches.map((b) => b.name).join('، '), target: 'orders' });
+    if (vis.salesTotal) cards.push({ label: t(language, 'إجمالي المبيعات', 'Gross Sales'), value: formatCurrency(totalSales, org.currency, language), sub: `${orders.length} ${t(language, 'طلب مسجل', 'orders')}`, target: 'reports' });
+    if (vis.productsCard) cards.push({ label: t(language, terms.itemsAr, terms.itemsEn), value: products.length, sub: t(language, 'حسب صلاحيتك', 'Per your permission'), target: 'products' });
+    if (vis.inventoryCard) cards.push({ label: t(language, 'أسعار الفروع والتوفر', 'Branch prices & availability'), value: myBranches.length, sub: myBranches.map((b) => b.name).join('، '), target: 'branch_sync' });
+    if (vis.reportsCard) cards.push({ label: t(language, 'التقارير', 'Reports'), value: orders.length, sub: t(language, 'طلبات فروعك', 'Your branch orders'), target: 'reports' });
+    return (
+      <div className="space-y-6">
+        <div>
+          <h2 className="text-xl font-black">{t(language, `مرحباً ${session.name}`, `Welcome ${session.name}`)}</h2>
+          <p className="mt-1 text-sm text-stone-500">{t(language, 'هذه صفحتك حسب مهامك التي حددها مدير المؤسسة وفرعك المكلف به فقط.', 'Your page shows only the tasks your manager assigned and your branch.')}</p>
+        </div>
+        {cards.length === 0 ? (
+          <EmptyState icon={ShoppingBag} title={t(language, 'لا مهام مفعلة لحسابك بعد', 'No tasks enabled yet')} description={t(language, 'اطلب من مدير المؤسسة تحديد مهامك وفرعك من قسم الموظفين.', 'Ask your manager to set your tasks and branch.')} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {cards.map((card) => (
+              <button key={card.target + card.label} type="button" onClick={() => onNavigate(card.target)} className="text-start">
+                <StatCard label={card.label} value={card.value} sublabel={card.sub} icon={ShoppingBag} tone="gold" />
+              </button>
+            ))}
+          </div>
+        )}
+        {vis.recentOrders && (
+          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <h3 className="text-base font-bold">{t(language, 'أحدث طلبات فرعك', 'Latest orders in your branch')}</h3>
+              <button type="button" onClick={() => onNavigate('orders')} className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline">{t(language, 'عرض طلبات فرعك', 'View your branch orders')}</button>
+            </div>
+            {orders.length === 0 ? (
+              <p className="text-sm text-stone-500">{t(language, 'لا طلبات في فرعك بعد.', 'No orders in your branch yet.')}</p>
+            ) : (
+              <div className="overflow-x-auto"><table className="w-full text-sm"><tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                {orders.slice(0, 6).map((ord) => (
+                  <tr key={ord.id}><td className="py-2.5 px-3 font-mono-num font-semibold">{ord.orderNumber}</td><td className="py-2.5 px-3">{ord.branchName}</td><td className="py-2.5 px-3">{ord.customerName}</td><td className="py-2.5 px-3 text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">{ORDER_STATUS_LABELS[ord.status][language]}</td><td className="py-2.5 px-3 text-end font-mono-num font-semibold">{formatCurrency(ord.grandTotal, org.currency, language)}</td></tr>
+                ))}
+              </tbody></table></div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

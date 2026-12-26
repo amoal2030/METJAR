@@ -242,7 +242,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       storeSlug={store.slug}
       onOpenStorefront={onOpenStorefront}
     >
-      {sub.status === 'active' && (
+      {isOrgAdmin && sub.status === 'active' && (
         <div
           className={`mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
             sub.warning

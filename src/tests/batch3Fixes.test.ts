@@ -120,7 +120,7 @@ test('reports: average excludes cancelled, dates use the local day', () => {
   assert.deepEqual(filtered.map((o) => o.id), ['in']);
   // The section uses the shared logic, not UTC slices / naive division.
   const ops = read('pages/org/sections/ReportsSection.tsx');
-  assert.match(ops, /filterReportOrdersFull\(db\.orders/);
+  assert.match(ops, /filterReportOrdersFull\(scopedOrders/);
   assert.match(ops, /report\.stats\.averageOrderValue/);
   assert.ok(!ops.includes('createdAt.slice(0, 10)'));
 });
