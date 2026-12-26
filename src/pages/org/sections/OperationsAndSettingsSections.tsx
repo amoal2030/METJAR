@@ -41,6 +41,7 @@ import {
 import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
+import { defaultPaymentGateway, electronicCheckoutAvailable } from '../../../services/paymentGateway';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
 import { computeReportStats, filterReportOrders } from '../../../utils/reportLogic';
 import {
@@ -605,7 +606,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </div>
                   <div className="mt-1 text-[11px] text-stone-400 flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
-                    <span>{PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}</span>
+                    <span className={ord.paymentStatus === 'failed' ? 'font-bold text-rose-600' : ord.paymentStatus === 'paid_test' ? 'font-bold text-emerald-600' : ''}>{PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}{ord.paymentStatus === 'failed' ? t(language, ' — لا تجهّز الطلب حتى يدفع العميل أو يختار الاستلام', ' — do not prepare until the customer pays') : ''}</span>
                     <span>·</span>
                     <span className="tabular-nums">{formatDateTime(ord.createdAt, language)}</span>
                   </div>
@@ -778,9 +779,21 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
   store,
 }) => {
   const { language } = useTheme();
-  const { setMoyasarDeferredStatus } = usePlatform();
+  const { savePaymentGateway } = usePlatform();
   const { showToast } = useToast();
-  const [accountLabel, setAccountLabel] = useState(store.moyasarAccountLabel ?? '');
+  const initial = store.paymentGateway ?? defaultPaymentGateway();
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [mode, setMode] = useState<'test' | 'live'>(initial.mode);
+  const [publishableKey, setPublishableKey] = useState(initial.publishableKey);
+  const [saving, setSaving] = useState(false);
+  const liveCheckout = electronicCheckoutAvailable(store.paymentGateway);
+  const statusLabel = !store.paymentGateway?.publishableKey
+    ? t(language, 'غير مربوط بعد', 'Not linked yet')
+    : store.paymentGateway.mode === 'live'
+      ? t(language, 'مربوط — بانتظار خادم الدفع الحقيقي', 'Linked — awaiting the real-payment server')
+      : liveCheckout
+        ? t(language, 'مربوط — وضع اختبار يعمل', 'Linked — test mode working')
+        : t(language, 'مربوط — الدفع الإلكتروني متوقف', 'Linked — electronic payment off');
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -791,60 +804,99 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold">{t(language, 'الدفع عبر Moyasar', 'Moyasar Payments')}</h2>
+              <h2 className="text-lg font-bold">{t(language, 'بوابة الدفع — ميسر Moyasar', 'Payment Gateway — Moyasar')}</h2>
               <p className="text-xs text-stone-500">
-                {t(language, 'استقبل مدفوعات عملائك بالبطاقة، وتذهب مباشرة إلى حسابك أنت لا إلى حساب المنصة.', 'Accept card payments from your customers; the money goes directly to your own account, not the platform\'s.')}
+                {t(language, 'عميلك يدفع بمدى وApple Pay وبطاقات، والمال يذهب لحساب مؤسستك أنت عند ميسر لا لحساب المنصة.', 'Your customer pays by mada, Apple Pay and cards; the money goes to your own Moyasar account, not the platform.')}
               </p>
             </div>
           </div>
-          <span className="text-xs font-semibold text-amber-600">
-            {store.moyasarStatus === 'deferred'
-              ? t(language, 'مؤجل للتفعيل لاحقاً', 'Deferred for Later')
-              : t(language, 'غير مربوط بعد', 'Not Configured')}
-          </span>
+          <span className="text-xs font-semibold text-amber-600">{statusLabel}</span>
         </div>
 
         <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 border border-stone-200 dark:border-stone-800 p-4 space-y-2 text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
           <p className="font-bold text-[#171512] dark:text-white">
-            {t(language, 'الضوابط الأمنية المعتمدة لبوابة Moyasar:', 'Enforced Moyasar Security Architecture:')}
+            {t(language, 'خطوات سهلة:', 'Easy steps:')}
           </p>
-          <ul className="list-disc list-inside space-y-1">
-            <li>{t(language, 'لا يتم ربط Moyasar فعلياً أو طلب مفاتيحها السرية في هذه المرحلة.', 'Live Moyasar keys are intentionally not requested or wired in Phase 1.')}</li>
-            <li>{t(language, 'لا يُسمح بتخزين Secret Key في المتصفح أو متغيرات VITE_*.', 'Secret keys are never stored in browser or VITE_* variables.')}</li>
-            <li>{t(language, 'التحقق من الدفع وWebhook يتم حصراً في بيئة خادم موثوقة قبل تأكيد الطلب.', 'Payment and webhook verification must execute server-side.')}</li>
-            <li>{t(language, 'إعداد الدفع اختياري عند إنشاء المتجر ويمكن تأجيله دون تعطيل عمل المتجر.', 'Payment gateway setup is optional; Cash on Delivery works immediately.')}</li>
-          </ul>
+          <ol className="list-decimal list-inside space-y-1">
+            <li>{t(language, 'افتح حساب تاجر باسم مؤسستك عند ميسر (moyasar.com) بسجلك وحسابك البنكي.', 'Open a merchant account for your organization at Moyasar (moyasar.com).')}</li>
+            <li>{t(language, 'من لوحة ميسر انسخ «المفتاح القابل للنشر» فقط والصقه هنا. لا تدخل المفتاح السري في مِتجار أبداً.', 'Copy only the publishable key from Moyasar and paste it here. Never enter the secret key in METJAR.')}</li>
+            <li>{t(language, 'فعّل الدفع الإلكتروني بوضع الاختبار وجرّب طلباً: لا خصم حقيقي. الدفع الحقيقي يبدأ بعد خادم آمن يتحقق من المبلغ ويستقبل تأكيد ميسر.', 'Enable test mode and try an order: no real charge. Real payment starts after a secure server verifies amounts and receives Moyasar confirmation.')}</li>
+          </ol>
+          <p>{t(language, 'بيانات بطاقة العميل تذهب لميسر مباشرة ولا تمر بمِتجار. المفتاح السري سيُحفظ خادمياً مشفراً عند تفعيل الدفع الحقيقي بقرار صاحب المنصة.', 'Card data goes straight to Moyasar and never through METJAR. The secret key will be stored encrypted server-side when real payment is activated.')}</p>
         </div>
 
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            setSaving(true);
             try {
-              await setMoyasarDeferredStatus(org.id, accountLabel);
-              showToast(t(language, 'تم حفظ تفضيل تأجيل ربط Moyasar للمؤسسة.', 'Moyasar deferred preference saved.'), 'success');
+              await savePaymentGateway(org.id, {
+                provider: 'moyasar',
+                enabled,
+                mode,
+                publishableKey,
+              });
+              showToast(
+                mode === 'test'
+                  ? t(language, 'تم حفظ بوابة الدفع بوضع الاختبار. جرّب طلباً من متجرك، لا خصم حقيقي.', 'Payment gateway saved in test mode. Try a store order; no real charge.')
+                  : t(language, 'تم الحفظ. الدفع الحقيقي بانتظار خادم الدفع، ومتجرك يبقى بالدفع عند الاستلام حتى تفعيله.', 'Saved. Real payment awaits the payment server; your store stays cash-on-delivery until then.'),
+                'success'
+              );
             } catch (err) {
               showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+            } finally {
+              setSaving(false);
             }
           }}
-          className="flex flex-wrap items-end gap-3 pt-2"
+          className="space-y-4 pt-2"
         >
-          <div className="flex-1 min-w-[220px]">
+          <div>
             <label className="block text-xs font-medium mb-1">
-              {t(language, 'اسم مرجعي لحساب تاجر المؤسسة (اختياري - بدون مفاتيح)', 'Merchant Account Reference Label (no keys)')}
+              {t(language, 'المفتاح القابل للنشر من ميسر (يبدأ بـ pk_)', 'Moyasar publishable key (starts with pk_)')}
             </label>
             <input
               type="text"
-              value={accountLabel}
-              onChange={(e) => setAccountLabel(e.target.value)}
-              placeholder={t(language, 'مثال: حساب تاجر شركة المذاق', 'e.g. Store Merchant Account')}
-              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+              dir="ltr"
+              value={publishableKey}
+              onChange={(e) => setPublishableKey(e.target.value)}
+              placeholder={mode === 'test' ? 'pk_test_...' : 'pk_live_...'}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
             />
+            <p className="mt-1 text-[11px] text-rose-600 font-semibold">
+              {t(language, 'تحذير: إن بدأ المفتاح بـ sk_ فهو سري، لا تلصقه هنا أبداً.', 'Warning: a key starting with sk_ is secret; never paste it here.')}
+            </p>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setMode('test')}
+              className={`py-2.5 px-3 rounded-lg border text-xs font-bold ${mode === 'test' ? 'border-[#C9A227] bg-[#C9A227]/10' : 'border-stone-200 dark:border-stone-700'}`}
+            >
+              {t(language, 'وضع اختبار — لا خصم', 'Test mode — no charge')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('live')}
+              className={`py-2.5 px-3 rounded-lg border text-xs font-bold ${mode === 'live' ? 'border-[#C9A227] bg-[#C9A227]/10' : 'border-stone-200 dark:border-stone-700'}`}
+            >
+              {t(language, 'حقيقي — بانتظار الخادم', 'Live — awaiting server')}
+            </button>
+          </div>
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2.5 text-sm font-semibold cursor-pointer">
+            <span>{t(language, 'تفعيل الدفع الإلكتروني في متجري', 'Enable electronic payment in my store')}</span>
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="h-5 w-5 accent-[#C9A227]"
+            />
+          </label>
           <button
             type="submit"
-            className="px-4 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
+            disabled={saving}
+            className="px-5 py-2.5 rounded-lg bg-[#171512] hover:bg-[#8A6508] disabled:opacity-50 text-white text-sm font-bold transition-colors"
           >
-            {t(language, 'تثبيت حالة التأجيل الآمن', 'Save Deferred Status')}
+            {saving ? t(language, 'جاري الحفظ...', 'Saving...') : t(language, 'حفظ بوابة الدفع', 'Save payment gateway')}
           </button>
         </form>
       </div>

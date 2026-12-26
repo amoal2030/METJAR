@@ -15,6 +15,7 @@ import {
   OrderStatus,
   Organization,
   OrgAccount,
+  PaymentGatewayConfig,
   PlatformSettings,
   Product,
   ProductAddonGroup,
@@ -120,6 +121,11 @@ import { overridesForProductScope, type ProductBranchScope } from '../services/p
 import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import { subscriptionState, trialWindow } from '../services/subscription';
 import {
+  electronicCheckoutAvailable,
+  validatePublishableKey,
+  type TestPaymentOutcome,
+} from '../services/paymentGateway';
+import {
   CartSelectionInput,
   addonGroupBounds,
   optionGroupBounds,
@@ -155,7 +161,9 @@ export interface PlaceOrderInput {
   customerPhone: string;
   customerAddress: string;
   notes: string;
-  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred';
+  paymentMethod: 'cash_on_delivery' | 'moyasar_test';
+  /** Test-mode simulation outcome; never a real charge. */
+  testPaymentOutcome?: TestPaymentOutcome;
   idempotencyKey: string;
   cartItems: CartSelectionInput[];
 }
@@ -218,6 +226,7 @@ interface PlatformContextValue {
   updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
   updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit' | 'subscriptionKind' | 'subscriptionStartsAt' | 'subscriptionEndsAt'>>) => Promise<void>;
   setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => Promise<void>;
+  savePaymentGateway: (orgId: string, config: PaymentGatewayConfig) => Promise<void>;
 
   // Branches & Branch Sync
   saveBranch: (orgId: string, branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Branch>;
@@ -1225,6 +1234,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     };
     await saveStoreDoc(updated);
     recordAudit(orgId, 'org.moyasar_deferred_configured', accountLabel || orgId);
+    setDb((prev) => ({
+      ...prev,
+      stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
+    }));
+  };
+
+  const savePaymentGateway = async (orgId: string, config: PaymentGatewayConfig) => {
+    requireRole(['organization_manager'], orgId);
+    const current = db.stores.find((st) => st.orgId === orgId);
+    if (!current) throw new Error('المتجر غير موجود.');
+    const clean: PaymentGatewayConfig = {
+      provider: 'moyasar',
+      enabled: config.enabled,
+      mode: config.mode,
+      publishableKey: config.publishableKey.trim(),
+    };
+    if (clean.publishableKey) {
+      const keyError = validatePublishableKey(clean.publishableKey, clean.mode);
+      if (keyError) throw new Error(keyError);
+    }
+    if (clean.enabled && !clean.publishableKey) {
+      throw new Error('أدخل المفتاح القابل للنشر قبل تفعيل الدفع الإلكتروني.');
+    }
+    const updated: StoreProfile = {
+      ...current,
+      moyasarStatus: 'deferred',
+      paymentGateway: clean,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveStoreDoc(updated);
+    recordAudit(orgId, 'org.payment_gateway_saved', `${clean.mode}:${clean.enabled ? 'on' : 'off'}`);
     setDb((prev) => ({
       ...prev,
       stores: prev.stores.map((st) => (st.id === updated.id ? updated : st)),
@@ -2252,8 +2292,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     if (!session || !eligibility.allowed) {
       throw new Error(eligibility.messageAr ?? 'سجّل الدخول بحساب Google لإتمام الطلب.');
     }
-    if (input.paymentMethod !== 'cash_on_delivery') {
-      throw new Error('الدفع الإلكتروني غير مفعّل بعد؛ المتاح حالياً الدفع عند الاستلام فقط.');
+    const electronic = input.paymentMethod === 'moyasar_test';
+    if (electronic) {
+      const store = db.stores.find((st) => st.orgId === input.orgId);
+      if (!electronicCheckoutAvailable(store?.paymentGateway)) {
+        throw new Error('الدفع الإلكتروني غير مفعّل لهذا المتجر؛ المتاح الدفع عند الاستلام.');
+      }
+      if (input.testPaymentOutcome !== 'paid_test' && input.testPaymentOutcome !== 'failed') {
+        throw new Error('اختر نتيجة الدفع الاختباري: نجاح أو فشل. لا خصم حقيقي في وضع الاختبار.');
+      }
     }
 
     const existing = db.orders.find(
@@ -2321,8 +2368,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       deliveryFee: verified.deliveryFee,
       grandTotal: verified.grandTotal,
       status: 'new',
-      paymentStatus: 'unpaid_cod',
-      paymentMethod: 'cash_on_delivery',
+      paymentStatus: electronic ? input.testPaymentOutcome! : 'unpaid_cod',
+      paymentMethod: electronic ? 'moyasar_test' : 'cash_on_delivery',
       notes: input.notes.trim(),
       createdAt: now,
       updatedAt: now,
@@ -2332,7 +2379,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
           timestamp: now,
           actorName: input.customerName.trim(),
           actorRole: 'customer',
-          note: 'تم إنشاء الطلب من واجهة المتجر بعد التحقق من حساب العميل',
+          note: electronic
+            ? input.testPaymentOutcome === 'paid_test'
+              ? 'دفع إلكتروني اختباري ناجح عبر ميسر (لا خصم حقيقي)'
+              : 'فشل الدفع الإلكتروني الاختباري عبر ميسر (لا خصم حقيقي)'
+            : 'تم إنشاء الطلب من واجهة المتجر بعد التحقق من حساب العميل',
         },
       ],
     };
@@ -2462,6 +2513,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         updateStoreProfile,
         updateOrganizationSettings,
         setMoyasarDeferredStatus,
+        savePaymentGateway,
         saveBranch,
         deleteBranch,
         syncAllProductsToBranch,

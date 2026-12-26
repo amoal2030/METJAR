@@ -478,10 +478,9 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
             </div>
             <p className="text-xs text-stone-500">
               {t(language, 'بوابة دفع المتجر:', 'Store payment gateway:')}{' '}
-              {store.moyasarStatus === 'deferred'
-                ? t(language, 'مؤجلة', 'Deferred')
-                : t(language, 'غير مهيأة', 'Not configured')}
-              {store.moyasarAccountLabel ? ` · ${store.moyasarAccountLabel}` : ''}
+              {store.paymentGateway?.publishableKey
+                ? `ميسر · ${store.paymentGateway.mode === 'test' ? t(language, 'وضع اختبار', 'Test mode') : t(language, 'حقيقي بانتظار الخادم', 'Live awaiting server')} · ${store.paymentGateway.enabled ? t(language, 'مفعّلة', 'Enabled') : t(language, 'متوقفة', 'Off')}`
+                : t(language, 'غير مربوطة بعد', 'Not linked yet')}
             </p>
             <button type="submit" disabled={saving === 'store'} className={goldButton}>
               <Save className="w-3.5 h-3.5" />

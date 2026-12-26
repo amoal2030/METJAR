@@ -44,6 +44,7 @@ import {
 } from '../../services/pricingEngine';
 import { primaryBranchId } from '../../services/branchAvailability';
 import { subscriptionState } from '../../services/subscription';
+import { electronicCheckoutAvailable, type TestPaymentOutcome } from '../../services/paymentGateway';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
 import { storePaletteVars } from '../../utils/storePalette';
@@ -196,6 +197,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
+  const [payChoice, setPayChoice] = useState<'cod' | 'electronic'>('cod');
+  const [testOutcome, setTestOutcome] = useState<TestPaymentOutcome>('paid_test');
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateId('idem'));
 
   // Order Tracking
@@ -876,7 +879,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         customerPhone,
         customerAddress,
         notes: orderNotes,
-        paymentMethod: 'cash_on_delivery',
+        paymentMethod: payChoice === 'electronic' ? 'moyasar_test' : 'cash_on_delivery',
+        testPaymentOutcome: payChoice === 'electronic' ? testOutcome : undefined,
         idempotencyKey,
         cartItems: cart.map((c) => ({
           productId: c.productId,
@@ -2731,6 +2735,39 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
                           />
                         )}
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPayChoice('cod')}
+                            className={`py-2 px-3 rounded-lg border text-xs font-semibold ${payChoice === 'cod' ? 'border-store-accent bg-store-accent/10 text-store-accent-ink dark:text-store-accent' : 'border-stone-200 dark:border-stone-700'}`}
+                          >
+                            {t(language, 'الدفع عند الاستلام', 'Cash on delivery')}
+                          </button>
+                          {electronicCheckoutAvailable(store.paymentGateway) && (
+                            <button
+                              type="button"
+                              onClick={() => setPayChoice('electronic')}
+                              className={`py-2 px-3 rounded-lg border text-xs font-semibold ${payChoice === 'electronic' ? 'border-store-accent bg-store-accent/10 text-store-accent-ink dark:text-store-accent' : 'border-stone-200 dark:border-stone-700'}`}
+                            >
+                              {t(language, 'دفع إلكتروني — مدى وApple Pay', 'Electronic payment — mada & Apple Pay')}
+                            </button>
+                          )}
+                        </div>
+                        {payChoice === 'electronic' && electronicCheckoutAvailable(store.paymentGateway) && (
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 p-3 space-y-2">
+                            <p className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                              {t(language, 'وضع اختبار بوابة ميسر: لن يُخصم من بطاقتك أي مبلغ، ولا تدخل بيانات بطاقة حقيقية.', 'Moyasar test mode: nothing will be charged and do not enter real card details.')}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button type="button" onClick={() => setTestOutcome('paid_test')} className={`py-2 px-3 rounded-lg border text-xs font-bold ${testOutcome === 'paid_test' ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-stone-200 bg-white'}`}>
+                                {t(language, 'محاكاة نجاح الدفع', 'Simulate payment success')}
+                              </button>
+                              <button type="button" onClick={() => setTestOutcome('failed')} className={`py-2 px-3 rounded-lg border text-xs font-bold ${testOutcome === 'failed' ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-stone-200 bg-white'}`}>
+                                {t(language, 'محاكاة فشل الدفع', 'Simulate payment failure')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         <input
                           type="text"
                           placeholder={t(language, 'ملاحظات على الطلب (اختياري)', 'Order Notes (optional)')}
@@ -2776,7 +2813,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   >
                     {placingOrder
                       ? t(language, 'جاري إرسال الطلب...', 'Submitting order...')
-                      : t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
+                      : payChoice === 'electronic'
+                        ? t(language, 'إرسال الطلب (دفع إلكتروني اختباري)', 'Submit Order (test electronic payment)')
+                        : t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
                   </button>
                 ) : (
                   <button

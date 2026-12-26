@@ -12,9 +12,10 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, { ar: string; en: string }
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, { ar: string; en: string }> = {
   unpaid_cod: { ar: 'الدفع عند الاستلام (غير مدفوع)', en: 'Cash on Delivery (Unpaid)' },
-  pending_gateway: { ar: 'بانتظار التحقق من البوابة', en: 'Pending Gateway Verification' },
+  pending_gateway: { ar: 'بانتظار الدفع', en: 'Awaiting Payment' },
+  paid_test: { ar: 'مدفوع اختبارياً (لا خصم حقيقي)', en: 'Paid in Test Mode (no real charge)' },
   paid_verified: { ar: 'مدفوع ومؤكد', en: 'Paid & Verified' },
-  failed: { ar: 'فشل الدفع', en: 'Payment Failed' },
+  failed: { ar: 'فشل الدفع الإلكتروني', en: 'Electronic Payment Failed' },
 };
 
 export const PERMISSION_LABELS: Record<

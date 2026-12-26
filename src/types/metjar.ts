@@ -22,7 +22,16 @@ export type OrderStatus =
   | 'completed'
   | 'cancelled';
 
-export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_verified' | 'failed';
+export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_test' | 'paid_verified' | 'failed';
+
+export interface PaymentGatewayConfig {
+  provider: 'moyasar';
+  enabled: boolean;
+  mode: 'test' | 'live';
+  /** Publishable key only (pk_test_/pk_live_). The secret key never
+   * enters the browser or Firestore; it will live server-side. */
+  publishableKey: string;
+}
 
 export type OfferDiscountType = 'percentage' | 'fixed' | 'special_price';
 export type OfferScopeType = 'product' | 'products_group' | 'all_products';
@@ -101,6 +110,8 @@ export interface StoreProfile {
   activeSuggestionIndex: number;
   moyasarStatus: 'not_configured' | 'deferred' | 'ready';
   moyasarAccountLabel?: string;
+  /** Decoded from moyasarAccountLabel within published rules. */
+  paymentGateway?: PaymentGatewayConfig | null;
   /** Advanced paid customization, set only by platform-owner activation. */
   templateConfig?: StoreTemplateConfig | null;
   updatedAt: string;
@@ -321,7 +332,7 @@ export interface Order {
   grandTotal: number;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
-  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred';
+  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred' | 'moyasar_test';
   notes: string;
   createdAt: string;
   updatedAt: string;

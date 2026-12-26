@@ -48,6 +48,12 @@ import {
 import { getFirebaseServices } from './firebaseClient';
 import { mapFirebaseErrorToArabic } from './firebaseErrors';
 import { isValidOrderTransition } from './orderStatus';
+import {
+  decodePaymentGateway,
+  encodePaymentGateway,
+  notesWithPaymentMarker,
+  paymentMarkerFromNotes,
+} from './paymentGateway';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
 import { assertImageDataUrlFits } from '../utils/imageCompression';
 import {
@@ -171,6 +177,9 @@ export function storeFromFirestore(id: string, orgId: string, data: DocumentData
     moyasarStatus: d.moyasarStatus === 'deferred' ? 'deferred' : 'not_configured',
     moyasarAccountLabel:
       typeof d.moyasarAccountLabel === 'string' ? d.moyasarAccountLabel : undefined,
+    paymentGateway: decodePaymentGateway(
+      typeof d.moyasarAccountLabel === 'string' ? d.moyasarAccountLabel : undefined
+    ),
     templateConfig:
       d.templateConfig && typeof d.templateConfig === 'object'
         ? (d.templateConfig as StoreProfile['templateConfig'])
@@ -435,7 +444,10 @@ export function storeToFirestore(store: StoreProfile): Record<string, unknown> {
     moyasarStatus: store.moyasarStatus === 'deferred' ? 'deferred' : 'not_configured',
     updatedAt: new Date().toISOString(),
   };
-  if (store.moyasarAccountLabel) data.moyasarAccountLabel = store.moyasarAccountLabel;
+  if (store.paymentGateway) {
+    data.moyasarStatus = 'deferred';
+    data.moyasarAccountLabel = encodePaymentGateway(store.paymentGateway);
+  } else if (store.moyasarAccountLabel) data.moyasarAccountLabel = store.moyasarAccountLabel;
   if (store.templateConfig) data.templateConfig = store.templateConfig;
   return data;
 }
@@ -1806,13 +1818,23 @@ export function orderFromFirestore(id: string, orgId: string, data: DocumentData
     deliveryFee: asNumber(d.deliveryFee),
     grandTotal: asNumber(d.grandTotal),
     status: ORDER_STATUSES.includes(d.status as OrderStatus) ? (d.status as OrderStatus) : 'new',
-    paymentStatus: (['unpaid_cod', 'pending_gateway', 'paid_verified', 'failed'].includes(
-      d.paymentStatus as string
-    )
-      ? d.paymentStatus
-      : 'unpaid_cod') as PaymentStatus,
-    paymentMethod: d.paymentMethod === 'moyasar_deferred' ? 'moyasar_deferred' : 'cash_on_delivery',
-    notes: asString(d.notes),
+    ...(() => {
+      const marker = paymentMarkerFromNotes(asString(d.notes));
+      return {
+        paymentStatus: (marker.status ??
+          (['unpaid_cod', 'pending_gateway', 'paid_verified', 'failed'].includes(
+            d.paymentStatus as string
+          )
+            ? d.paymentStatus
+            : 'unpaid_cod')) as PaymentStatus,
+        paymentMethod: (marker.status
+          ? 'moyasar_test'
+          : d.paymentMethod === 'moyasar_deferred'
+            ? 'moyasar_deferred'
+            : 'cash_on_delivery') as Order['paymentMethod'],
+        notes: marker.notes,
+      };
+    })(),
     createdAt: timestampToIso(d.createdAt),
     updatedAt: timestampToIso(d.updatedAt),
     timeline: Array.isArray(d.timeline) ? (d.timeline as Order['timeline']) : [],
@@ -2055,7 +2077,7 @@ export function orderToFirestore(
     status: 'new',
     paymentStatus: 'unpaid_cod',
     paymentMethod: 'cash_on_delivery',
-    notes: order.notes,
+    notes: notesWithPaymentMarker(order.notes, order.paymentStatus),
     idempotencyKey: order.idempotencyKey,
     orderNumber: order.orderNumber,
     createdAt: timestamps.createdAt,
