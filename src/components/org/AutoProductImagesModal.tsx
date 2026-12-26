@@ -240,21 +240,21 @@ export const AutoProductImagesModal: React.FC<Props> = ({
               <p className="font-black">
                 {t(
                   language,
-                  `هذه الخدمة بطلب مدفوع: ${AUTO_IMAGES_FEE_SAR} ر.س للتشغيل الواحد`,
+                  `صور منتجاتك تلقائياً: ${AUTO_IMAGES_FEE_SAR} ريالات للمرة الواحدة`,
                   `Paid service: ${AUTO_IMAGES_FEE_SAR} SAR per run`
                 )}
               </p>
               <p className="text-stone-600 dark:text-stone-400">
                 {t(
                   language,
-                  'لأن التشغيل يبحث ويحفظ صورة لكل منتج، فيستهلك من حصة قراءات قاعدة البيانات اليومية للمنصة. سجّل الطلب هنا وأكمل الدفع واتساب، وصاحب مِتجار وحده يفعّله من لوحته لتشغيل واحد؛ لا يوجد تفعيل من حساب المؤسسة.',
-                  'Each run consumes the daily database read quota. Record the request here, complete payment on WhatsApp, and only the METJAR owner activates it from his dashboard for one run.'
+                  'اطلب وادفع واتساب، وصاحب مِتجار يفعّله لتشغيل واحد. السعر لأن التشغيل يستهلك قراءة المنصة اليومية.',
+                  'Request and pay on WhatsApp; the owner activates one run. The fee covers daily read usage.'
                 )}
               </p>
               <p className="text-xs text-stone-500">
                 {t(
                   language,
-                  `منتجاتك الحالية: ${products.length} منتجاً، منها ${withoutImage} بلا صورة أو بصورة ثقيلة.`,
+                  `منتجاتك: ${products.length}، بلا صورة خفيفة: ${withoutImage}.`,
                   `Your products: ${products.length}, of which ${withoutImage} lack a light photo.`
                 )}
               </p>
@@ -284,30 +284,24 @@ export const AutoProductImagesModal: React.FC<Props> = ({
                 type="button"
                 disabled={sendingRequest || !orgId || !userId}
                 onClick={() => {
+                  const win = window.open('', '_blank');
                   setSendingRequest(true);
                   void createServiceRequest({
                     orgId, kind: 'auto_images', amountSar: AUTO_IMAGES_FEE_SAR,
                     details: autoImagesRequestDetails(products.length), createdByUid: userId,
-                  }).catch((err) => setRequestsError(err instanceof Error ? err.message : 'تعذر تسجيل الطلب'))
+                  }).then(() => {
+                    if (win) win.location.href = autoImagesRequestUrl({
+                      orgName: orgName || storeName || '—',
+                      storeName: storeName || undefined,
+                      productCount: products.length,
+                    });
+                  }).catch((err) => { win?.close(); setRequestsError(err instanceof Error ? err.message : 'تعذر تسجيل الطلب'); })
                     .finally(() => setSendingRequest(false));
                 }}
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
               >
-                {sendingRequest ? t(language, 'جارٍ التسجيل...', 'Recording...') : t(language, `تسجيل طلب التشغيل (${AUTO_IMAGES_FEE_SAR} ر.س)`, `Record run request (${AUTO_IMAGES_FEE_SAR} SAR)`)}
+                {sendingRequest ? t(language, 'لحظة...', 'One moment...') : t(language, `اطلب وادفع واتساب (${AUTO_IMAGES_FEE_SAR} ريالات)`, `Request & pay on WhatsApp (${AUTO_IMAGES_FEE_SAR} SAR)`)}
               </button>
-              <a
-                href={autoImagesRequestUrl({
-                  orgName: orgName || storeName || '—',
-                  storeName: storeName || undefined,
-                  productCount: products.length,
-                })}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#171512] text-white text-sm font-semibold hover:bg-[#8A6508]"
-              >
-                <MessageCircle className="w-4 h-4" />
-                {t(language, 'اطلب التفعيل واتساب', 'Request on WhatsApp')}
-              </a>
             </div>
           </>
         )}

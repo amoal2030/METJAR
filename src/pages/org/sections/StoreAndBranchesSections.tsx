@@ -413,8 +413,8 @@ export const StoreProfileSection: React.FC<{
   }, [templateRequests]);
   const saveCustomDraft = async () => {
     if (!session?.userId) {
-      showToast(t(language, 'سجّل الدخول أولاً لحفظ مسودة التخصيص.', 'Sign in first to save the draft.'), 'error');
-      return;
+      showToast(t(language, 'سجّل الدخول أولاً.', 'Sign in first.'), 'error');
+      return false;
     }
     setSavingDraft(true);
     try {
@@ -426,12 +426,11 @@ export const StoreProfileSection: React.FC<{
         createdByUid: session.userId,
       });
       draftLoadedRef.current = true;
-      showToast(
-        t(language, 'حُفظت مسودة تخصيصك: بانتظار الدفع، ولن تظهر لعميلك إلا بعد تفعيل صاحب مِتجار.', 'Your customization draft is saved: awaiting payment, and customers will not see it until the METJAR owner activates it.'),
-        'success'
-      );
+      showToast(t(language, 'حُفظ طلبك: بانتظار الدفع.', 'Saved: awaiting payment.'), 'success');
+      return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
+      return false;
     } finally {
       setSavingDraft(false);
     }
@@ -446,8 +445,8 @@ export const StoreProfileSection: React.FC<{
   }, [org.id]);
   const requestPaidTemplate = async (template: PaidStoreTemplate) => {
     if (!session?.userId) {
-      showToast(t(language, 'سجّل الدخول أولاً لإرسال طلب القالب.', 'Sign in first to request a template.'), 'error');
-      return;
+      showToast(t(language, 'سجّل الدخول أولاً.', 'Sign in first.'), 'error');
+      return false;
     }
     setRequestingTemplateId(template.id);
     try {
@@ -458,12 +457,11 @@ export const StoreProfileSection: React.FC<{
         details: templateRequestDetails(template, templateNotes),
         createdByUid: session.userId,
       });
-      showToast(
-        t(language, 'سُجّل طلب القالب: بانتظار الدفع، ولن يظهر لعميلك إلا بعد تفعيل صاحب مِتجار. أكمل الدفع معه واتساب.', 'Template request recorded: awaiting payment. Customers will not see it until the METJAR owner activates it. Complete payment with him on WhatsApp.'),
-        'success'
-      );
+      showToast(t(language, 'سُجّل طلبك: بانتظار الدفع.', 'Request saved: awaiting payment.'), 'success');
+      return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
+      return false;
     } finally {
       setRequestingTemplateId(null);
     }
@@ -581,7 +579,7 @@ export const StoreProfileSection: React.FC<{
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleSave}
-        className="xl:col-span-7 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-6"
+        className="xl:col-span-6 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-6"
       >
         <div>
           <h2 className="text-lg font-black">{t(language, 'بيانات متجرك وشكله', 'Your store details & look')}</h2>
@@ -590,122 +588,120 @@ export const StoreProfileSection: React.FC<{
           </p>
         </div>
 
-        {/* Template flow, one clean section (محمد 2026-12-26):
-            1 pick a template, 2 customize yourself if you want,
-            3 status/payment/owner activation. No repeated headings. */}
-        <section aria-label={t(language, 'قالب متجرك', 'Your store template')} className="space-y-5">
+        {/* Simple template picker (محمد 2026-12-26): pick a look,
+            free now or premium paid; one button per state. */}
+        <section aria-label={t(language, 'شكل متجرك', 'Your store look')} className="space-y-4">
           <div>
-            <h3 className="flex items-center gap-2.5 text-base font-black">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">1</span>
-              {t(language, 'اختر قالباً', 'Pick a template')}
-            </h3>
-            <p className="mt-1 ps-9 text-sm text-stone-500">
-              {t(language, 'العادي مجاني ويعمل عند الحفظ. الممتاز شكل جاهز بتصميم ممتاز بطلب مدفوع — اختر الشكل المناسب وشاهده في المعاينة قبل أن تطلب.', 'Standard is free and applies on save. Premium is a paid request — preview it first.')}
+            <h3 className="text-xl font-black">{t(language, 'اختر شكل متجرك', 'Pick your store look')}</h3>
+            <p className="mt-1 text-sm text-stone-500">
+              {t(language, 'العادي مجاناً ويعمل الآن. الممتاز بفلوس، ويعمل بعد الدفع وتفعيل صاحب مِتجار.', 'Standard is free and live now. Premium is paid, live after payment and owner activation.')}
             </p>
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          </div>
+
+          <p className="text-sm font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني — يعمل الآن', 'Free — live now')}</p>
+          <div className={`rounded-3xl border-2 p-4 ${look === 'standard' ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800'}`}>
+            <button type="button" aria-pressed={look === 'standard'}
+              onClick={() => { setLook('standard'); markDirty(); }}
+              className="block w-full text-start">
+              <span className="block rounded-2xl px-5 py-5" style={{ background: `linear-gradient(135deg, ${palette.primary}, ${palette.secondary})` }}>
+                <span className="block truncate text-lg font-black text-white">{name || store.name}</span>
+                <span className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-black" style={{ backgroundColor: palette.accent, color: palette.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
+              </span>
+              <span className="mt-3 flex items-center gap-2">
+                <span className="flex-1 text-base font-black">{t(language, 'العادي', 'Standard')}</span>
+                <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
+                {look === 'standard' && <Check className="h-5 w-5 text-[#8A6508] dark:text-[#C9A227]" />}
+              </span>
+            </button>
+            <p className="mt-3 text-xs font-bold text-stone-500">{t(language, 'لون العادي:', 'Standard color:')}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
               {IDENTITY_PRESETS.map((preset) => {
                 const selected = look === 'standard' && samePalette(palette, preset.palette);
                 return (
-                  <button key={preset.id} type="button" aria-pressed={selected}
+                  <button key={preset.id} type="button" aria-pressed={selected} aria-label={t(language, preset.nameAr, preset.nameEn)}
+                    title={t(language, preset.nameAr, preset.nameEn)}
                     onClick={() => { setPalette(preset.palette); setLook('standard'); markDirty(); }}
-                    className={`overflow-hidden rounded-2xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
-                    <span className="block px-4 py-3" style={{ background: `linear-gradient(135deg, ${preset.palette.primary}, ${preset.palette.secondary})` }}>
-                      <span className="block truncate text-sm font-black text-white">{name || store.name}</span>
-                      <span className="mt-1.5 inline-block rounded-full px-3 py-1 text-[11px] font-black" style={{ backgroundColor: preset.palette.accent, color: preset.palette.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
-                    </span>
-                    <span className="block bg-white dark:bg-stone-900 p-3.5">
-                      <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, preset.nameAr, preset.nameEn)}</span>
-                        <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
-                        {selected && <Check className="h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />}
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">{t(language, preset.descAr, preset.descEn)}</span>
-                    </span>
+                    className={`flex items-center gap-2 rounded-full border-2 py-1.5 pe-3 ps-1.5 text-xs font-black ${selected ? 'border-[#C9A227]' : 'border-stone-200 dark:border-stone-800'}`}>
+                    <span className="h-6 w-6 rounded-full border border-white/40" style={{ background: `linear-gradient(135deg, ${preset.palette.primary} 55%, ${preset.palette.accent} 55%)` }} />
+                    {t(language, preset.nameAr, preset.nameEn)}
                   </button>
                 );
               })}
               {suggestions.length > 0 && (
                 <button type="button" aria-pressed={look === 'standard' && palette.acceptedFromLogo}
                   onClick={() => { const next = suggestions[suggestionIdx] ?? suggestions[0]; setPalette({ ...next, acceptedFromLogo: true }); setLook('standard'); markDirty(); }}
-                  className={`overflow-hidden rounded-2xl border-2 text-start transition ${look === 'standard' && palette.acceptedFromLogo ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
-                  <span className="flex items-center gap-1.5 px-4 py-3" style={{ backgroundColor: suggestions[suggestionIdx]?.primary ?? '#171512' }}>
-                    {[suggestions[suggestionIdx]?.primary, suggestions[suggestionIdx]?.secondary, suggestions[suggestionIdx]?.accent, suggestions[suggestionIdx]?.surface].filter(Boolean).map((c) => (
-                      <span key={c} className="h-6 w-6 rounded-full border border-white/40" style={{ backgroundColor: c }} />
-                    ))}
-                    <Palette className="ms-auto h-4 w-4 text-white" />
-                  </span>
-                  <span className="block bg-white dark:bg-stone-900 p-3.5">
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, 'ألوان من شعاري', 'Colors from my logo')}</span>
-                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
-                    </span>
-                    <span className="mt-0.5 block text-xs text-stone-500">{t(language, 'ألوان مقترحة تلقائياً من شعارك.', 'Colors suggested automatically from your logo.')}</span>
-                  </span>
+                  className={`flex items-center gap-2 rounded-full border-2 py-1.5 pe-3 ps-1.5 text-xs font-black ${look === 'standard' && palette.acceptedFromLogo ? 'border-[#C9A227]' : 'border-stone-200 dark:border-stone-800'}`}>
+                  <span className="h-6 w-6 rounded-full border border-white/40" style={{ backgroundColor: suggestions[suggestionIdx]?.primary ?? '#171512' }} />
+                  {t(language, 'ألوان شعاري', 'My logo colors')}
                 </button>
               )}
-              {PAID_STORE_TEMPLATES.map((template) => {
-                const state = templateStateFor(templateRequests, template.id);
-                const selected = look === template.id || (template.id === 'custom-design' && look === 'custom');
-                const pal = template.palette ?? customConfig.palette;
-                return (
-                  <button key={template.id} type="button" aria-pressed={selected}
-                    onClick={() => {
-                      const def = templateDefaultConfig(template);
-                      if (def) setCustomConfig(def);
-                      setBaseTemplateId(template.id);
-                      if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); }
-                      else setLook(template.id);
-                    }}
-                    className={`overflow-hidden rounded-2xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
-                    <span className="block px-4 py-3" style={{ background: template.layout === 'pearl' ? pal.surface : `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
-                      <span className={`block truncate text-sm font-black ${template.layout === 'pearl' ? 'text-[#334155]' : 'text-white'} ${template.layout === 'royal' ? 'text-center' : ''}`}>{name || store.name}</span>
-                      <span className={`mt-2 flex gap-1.5 ${template.layout === 'royal' ? 'justify-center' : ''}`} aria-hidden="true">
-                        {(template.layout === 'pearl' ? [0,1,2,3] : template.layout === 'royal' ? [0] : [0,1,2]).map((i) => (
-                          <span key={i} className={`block h-7 ${template.layout === 'royal' ? 'w-24' : 'flex-1'} ${template.layout === 'oasis' ? 'rounded-t-full' : template.layout === 'modern' ? 'rounded-none' : 'rounded-md'}`}
-                            style={{ backgroundColor: pal.accent, opacity: 0.35 + i * 0.18 }} />
-                        ))}
-                      </span>
-                      <span className="mt-1.5 block text-[10px] font-bold" style={{ color: pal.accent }}>{TEMPLATE_LAYOUT_LABELS[template.layout].shapeAr}</span>
-                    </span>
-                    <span className="block bg-white dark:bg-stone-900 p-3.5">
-                      <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
-                        <span className="shrink-0 rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بطلب مدفوع', 'Paid request')}</span>
-                        {selected && <Check className="h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />}
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">{t(language, template.descAr, template.descEn)}</span>
-                      <span className="mt-1.5 block text-xs font-black text-amber-700 dark:text-amber-400">
-                        {t(language, TEMPLATE_STATE_LABELS[state].ar, TEMPLATE_STATE_LABELS[state].en)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
             </div>
           </div>
 
+          <p className="text-sm font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'ممتاز — بفلوس', 'Premium — paid')}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {PAID_STORE_TEMPLATES.map((template) => {
+              const state = templateStateFor(templateRequests, template.id);
+              const selected = look === template.id || (template.id === 'custom-design' && look === 'custom');
+              const pal = template.palette ?? customConfig.palette;
+              return (
+                <button key={template.id} type="button" aria-pressed={selected}
+                  onClick={() => {
+                    const def = templateDefaultConfig(template);
+                    if (def) setCustomConfig(def);
+                    setBaseTemplateId(template.id);
+                    if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); }
+                    else setLook(template.id);
+                  }}
+                  className={`overflow-hidden rounded-3xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
+                  <span className="block px-5 py-5" style={{ background: template.layout === 'pearl' ? pal.surface : `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
+                    <span className={`block truncate text-lg font-black ${template.layout === 'pearl' ? 'text-[#334155]' : 'text-white'} ${template.layout === 'royal' ? 'text-center' : ''}`}>{name || store.name}</span>
+                    <span className={`mt-3 flex gap-2 ${template.layout === 'royal' ? 'justify-center' : ''}`} aria-hidden="true">
+                      {(template.layout === 'pearl' ? [0,1,2,3] : template.layout === 'royal' ? [0] : [0,1,2]).map((i) => (
+                        <span key={i} className={`block h-10 ${template.layout === 'royal' ? 'w-28' : 'flex-1'} ${template.layout === 'oasis' ? 'rounded-t-full' : template.layout === 'modern' ? 'rounded-none' : 'rounded-lg'}`}
+                          style={{ backgroundColor: pal.accent, opacity: 0.35 + i * 0.18 }} />
+                      ))}
+                    </span>
+                  </span>
+                  <span className="block bg-white dark:bg-stone-900 p-4">
+                    <span className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 text-base font-black">{t(language, template.nameAr, template.nameEn)}</span>
+                      <span className="shrink-0 rounded-full bg-[#C9A227]/20 px-3 py-1 text-xs font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بفلوس', 'Paid')}</span>
+                      {selected && <Check className="h-5 w-5 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />}
+                    </span>
+                    <span className="mt-1 block text-sm text-stone-500">{t(language, template.descAr, template.descEn)}</span>
+                    {state !== 'available' && (
+                      <span className="mt-2 block text-sm font-black text-amber-700 dark:text-amber-400">
+                        {t(language, TEMPLATE_STATE_LABELS[state].ar, TEMPLATE_STATE_LABELS[state].en)}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <details open={customOpen} onToggle={(e) => setCustomOpen((e.target as HTMLDetailsElement).open)}
-            className="rounded-2xl border border-stone-200 dark:border-stone-800 p-4">
-            <summary className="flex cursor-pointer items-center gap-2.5 text-base font-black">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">2</span>
-              {t(language, 'خصّص الشكل الجاهز بنفسك إن أردت', 'Customize it yourself if you want')}
-              <span className="rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بطلب مدفوع', 'Paid request')}</span>
+            className="rounded-3xl border border-stone-200 dark:border-stone-800 p-4">
+            <summary className="cursor-pointer text-base font-black">
+              {t(language, 'غيّر الألوان إن أردت', 'Change colors if you want')}
+              <span className="ms-2 text-xs font-bold text-stone-500">{t(language, 'اختياري', 'Optional')}</span>
             </summary>
-            <p className="mt-2 ps-9 text-sm text-stone-500">
-              {t(language, 'تخصيصك فوق القالب الجاهز المختار: ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك، وتظهر في المعاينة فوراً. مسودة فقط حتى الدفع وتفعيل صاحب مِتجار.', 'Your colors, font, section order and cards, shown in the preview instantly. A draft until payment and owner activation.')}
+            <p className="mt-2 text-sm text-stone-500">
+              {t(language, 'جرّب الألوان والخط، وشاهد المعاينة. لا يراه العميل إلا بعد الدفع والتفعيل.', 'Try colors and font in the preview. Customers see it after payment and activation.')}
             </p>
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
               {([
-                ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
+                ['primary', t(language, 'اللون الداكن', 'Dark color')],
                 ['secondary', t(language, 'لون ثانٍ', 'Second color')],
                 ['accent', t(language, 'لون الأزرار', 'Button color')],
-                ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
+                ['surface', t(language, 'خلفية الصفحة', 'Page background')],
               ] as const).map(([key, label]) => (
                 <div key={key} className="rounded-xl border border-stone-200 dark:border-stone-800 p-2.5">
                   <label className="mb-1.5 block text-[11px] text-stone-500">{label}</label>
                   <input type="color" aria-label={label} value={customConfig.palette[key]}
                     onChange={(e) => { setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } }); setLook('custom'); }}
-                    className="h-9 w-9 cursor-pointer rounded border-0 bg-transparent" />
+                    className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent" />
                 </div>
               ))}
             </div>
@@ -719,7 +715,7 @@ export const StoreProfileSection: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-sm font-bold" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
+                <label className="mb-1 block text-sm font-bold" htmlFor="custom-order">{t(language, 'ما يظهر أولاً', 'What shows first')}</label>
                 <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => { setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder }); setLook('custom'); }} className={inputCls}>
                   {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
                     <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
@@ -737,57 +733,58 @@ export const StoreProfileSection: React.FC<{
             </div>
           </details>
 
-          <div className="rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
-            <h3 className="flex items-center gap-2.5 text-base font-black">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">3</span>
-              {t(language, 'الحالة والدفع والتفعيل', 'Status, payment & activation')}
-            </h3>
-            {look === 'standard' ? (
-              <p className="mt-2 ps-9 text-sm text-stone-600 dark:text-stone-400">
-                {t(language, 'اخترت القالب العادي المجاني. اضغط «حفظ» أسفل الصفحة ويراه عميلك مباشرة.', 'You picked the free standard template. Press Save below and customers see it immediately.')}
-              </p>
-            ) : (
-              <div className="mt-2 ps-9 space-y-3">
-                <p className="text-sm text-stone-600 dark:text-stone-400">
-                  {look === 'custom'
-                    ? t(language, 'مسودة تخصيصك لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Your customization draft reaches customers only after payment and owner activation.')
-                    : t(language, `قالب «${selectedPaid?.nameAr ?? ''}» لا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.`, 'This template reaches customers only after payment and owner activation.')}
-                  {' '}{t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}.
-                  {' '}{t(language, 'الحالة:', 'Status:')}{' '}
-                  <span className="font-black">{t(language,
-                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look)].ar,
-                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look)].en)}</span>
-                </p>
-                <div>
-                  <label className="mb-1 block text-sm font-bold" htmlFor="template-notes">{t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}</label>
-                  <textarea id="template-notes" rows={2} value={templateNotes} onChange={(e) => setTemplateNotes(e.target.value)}
-                    placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
-                    className={inputCls} />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {look === 'custom' ? (
-                    <button type="button" disabled={savingDraft} onClick={() => void saveCustomDraft()}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#8A6508] disabled:opacity-50">
-                      <Palette className="h-4 w-4" />
-                      {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ المسودة واطلب التفعيل', 'Save draft & request activation')}
-                    </button>
-                  ) : selectedPaid && (templateStateFor(templateRequests, selectedPaid.id) === 'available' || templateStateFor(templateRequests, selectedPaid.id) === 'rejected') ? (
-                    <button type="button" disabled={requestingTemplateId === selectedPaid.id} onClick={() => void requestPaidTemplate(selectedPaid)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#8A6508] disabled:opacity-50">
-                      <Sparkles className="h-4 w-4" />
-                      {requestingTemplateId === selectedPaid.id ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...') : t(language, 'اطلب هذا القالب', 'Request this template')}
-                    </button>
-                  ) : null}
-                  <a href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: look === 'custom' ? 'custom' : 'premium', notes: `${look === 'custom' ? 'تخصيص خاص' : selectedPaid?.nameAr ?? ''}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
-                    target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#C9A227] px-5 py-2.5 text-sm font-bold hover:bg-[#C9A227]/10">
-                    <MessageCircle className="h-4 w-4" />
-                    {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
-                  </a>
-                </div>
+          {(() => {
+            const state = look === 'standard' ? null
+              : templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look);
+            const waUrl = premiumTemplateRequestUrl({
+              orgName: org.name, storeName: store.name,
+              kind: look === 'custom' ? 'custom' : 'premium',
+              notes: look === 'custom' ? 'تخصيص خاص' : selectedPaid?.nameAr ?? '',
+            });
+            const busy = savingDraft || (selectedPaid !== null && requestingTemplateId === selectedPaid.id);
+            return (
+              <div className="rounded-3xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-5 text-center">
+                {look === 'standard' ? (
+                  <>
+                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{t(language, 'يعمل الآن', 'Live now')}</p>
+                    <p className="mt-1 text-sm text-stone-500">{t(language, 'اضغط «حفظ» أسفل الصفحة، ويراه عميلك.', 'Press Save below and customers see it.')}</p>
+                  </>
+                ) : state === 'active' ? (
+                  <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{t(language, 'يعمل الآن في متجرك', 'Live in your store now')}</p>
+                ) : (
+                  <>
+                    <p className="text-lg font-black">
+                      {state && t(language, TEMPLATE_STATE_LABELS[state].ar, TEMPLATE_STATE_LABELS[state].en)}
+                    </p>
+                    <p className="mt-1 text-sm text-stone-500">
+                      {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
+                      {' · '}{t(language, 'يعمل بعد الدفع وتفعيل صاحب مِتجار.', 'Live after payment and owner activation.')}
+                    </p>
+                    {state === 'available' || state === 'rejected' ? (
+                      <button type="button" disabled={busy}
+                        onClick={() => {
+                          const win = window.open('', '_blank');
+                          void (look === 'custom' ? saveCustomDraft() : selectedPaid ? requestPaidTemplate(selectedPaid) : Promise.resolve(false))
+                            .then((ok) => { if (ok && win) win.location.href = waUrl; else win?.close(); });
+                        }}
+                        className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#171512] px-6 py-4 text-base font-black text-white hover:bg-[#8A6508] disabled:opacity-50 sm:w-auto">
+                        <MessageCircle className="h-5 w-5" />
+                        {busy ? t(language, 'لحظة...', 'One moment...') : t(language, 'اطلب وادفع واتساب', 'Request & pay on WhatsApp')}
+                      </button>
+                    ) : (
+                      <a href={waUrl} target="_blank" rel="noreferrer"
+                        className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#171512] px-6 py-4 text-base font-black text-white hover:bg-[#8A6508] sm:w-auto">
+                        <MessageCircle className="h-5 w-5" />
+                        {state === 'awaiting_payment'
+                          ? t(language, 'أكمل الدفع واتساب', 'Complete payment on WhatsApp')
+                          : t(language, 'اسأل عن التفعيل واتساب', 'Ask about activation on WhatsApp')}
+                      </a>
+                    )}
+                  </>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
         </section>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -897,12 +894,12 @@ export const StoreProfileSection: React.FC<{
       </form>
 
       {/* Mini preview mirroring the real customer storefront */}
-      <div className="xl:col-span-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3 xl:sticky xl:top-6">
-        <h3 className="text-base font-black">{t(language, 'هكذا سيرى عميلك متجرك', 'How your customer will see your store')}</h3>
-        <p className="text-xs text-stone-500">{t(language, 'معاينة مباشرة تتحدث أثناء الكتابة، قبل الحفظ.', 'A live preview that updates as you type, before saving.')}</p>
+      <div className="xl:col-span-6 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3 xl:sticky xl:top-6">
+        <h3 className="text-base font-black">{t(language, 'معاينة متجرك', 'Your store preview')}</h3>
+        <p className="text-xs text-stone-500">{t(language, 'تتغير فوراً مع اختيارك.', 'Updates instantly with your choice.')}</p>
         {look !== 'standard' && (
           <p className="rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300">
-            {t(language, 'هذه معاينة القالب المختار/مسودتك فقط — لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Preview of your selected template/draft only — customers see it after payment and owner activation.')}
+            {t(language, 'معاينة فقط — يراها العميل بعد الدفع والتفعيل.', 'Preview only — customers see it after payment and activation.')}
           </p>
         )}
         <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: previewPalette.surface }}>
@@ -989,7 +986,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [requestOpen, setRequestOpen] = useState(false);
   const [reqBranchName, setReqBranchName] = useState('');
   const [reqCity, setReqCity] = useState('');
-  const [reqPlanId, setReqPlanId] = useState<SubscriptionPlanId>('starter');
+  const [reqPlanId] = useState<SubscriptionPlanId>(org.planId ?? 'starter');
   const [reqSyncSourceId, setReqSyncSourceId] = useState('');
   const [sendingRequest, setSendingRequest] = useState(false);
   const [savingBranch, setSavingBranch] = useState(false);
@@ -1298,7 +1295,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
         isOpen={requestOpen}
         onClose={() => setRequestOpen(false)}
         title={t(language, 'طلب إضافة فرع', 'Request an extra branch')}
-        subtitle={t(language, 'أنت تطلب فقط: سجّل الطلب هنا وأكمل الدفع واتساب مع صاحب مِتجار، وهو ينشئ الفرع من لوحته بعد الدفع. يبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم.', 'You only request: record the request here and complete payment on WhatsApp with the METJAR owner, who creates the branch from his dashboard after payment. It starts empty unless you choose sync from an existing branch.')}
+        subtitle={t(language, 'اطلب وادفع واتساب، وصاحب مِتجار ينشئ الفرع بعد الدفع. يبدأ فارغاً إلا إن اخترت نسخ منتجات فرع آخر.', 'Request and pay on WhatsApp; the owner creates the branch after payment. It starts empty unless you copy another branch.')}
       >
         <div className="space-y-4">
           <div>
@@ -1312,7 +1309,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
               className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="req-city">{t(language, 'المدينة', 'City')}</label>
               <input
@@ -1323,44 +1320,29 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
                 className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="req-plan">{t(language, 'باقتك', 'Your plan')}</label>
-              <select
-                id="req-plan"
-                value={reqPlanId}
-                onChange={(e) => setReqPlanId(e.target.value as SubscriptionPlanId)}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-              >
-                {SUBSCRIPTION_PLANS.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {language === 'ar' ? plan.nameAr : plan.nameEn} — {extraBranchFeeLabelAr(plan.id)}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
           <div className="rounded-xl border border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-950 p-3.5 text-sm leading-relaxed">
             {t(
               language,
-              `رسوم الفرع الإضافي في باقتك: ${extraBranchFeeLabelAr(reqPlanId)} (قبل ضريبة القيمة المضافة إن انطبقت). فروعك الحالية: ${branches.length}. التفعيل يدوي بعد الدفع، ولا يُنشأ الفرع تلقائياً بإرسال الطلب.`,
-              `Extra-branch fee on your plan: ${extraBranchFeeLabelAr(reqPlanId)} (before VAT if applicable). Current branches: ${branches.length}. Activation is manual after payment; sending the request does not create the branch automatically.`
+              `سعر الفرع الإضافي: ${extraBranchFeeLabelAr(reqPlanId)}. فروعك الآن: ${branches.length}.`,
+              `Extra branch price: ${extraBranchFeeLabelAr(reqPlanId)}. Branches now: ${branches.length}.`
             )}
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1" htmlFor="req-sync">{t(language, 'منتجات الفرع الجديد', 'New branch products')}</label>
+            <label className="block text-xs font-medium mb-1" htmlFor="req-sync">{t(language, 'منتجات الفرع الجديد؟', 'New branch products?')}</label>
             <select id="req-sync" value={reqSyncSourceId} onChange={(e) => setReqSyncSourceId(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm">
-              <option value="">{t(language, 'يبدأ فارغاً بلا منتجات (الافتراضي)', 'Start empty, no products (default)')}</option>
+              <option value="">{t(language, 'فارغ، بلا منتجات', 'Empty, no products')}</option>
               {branches.map((br) => (
-                <option key={br.id} value={br.id}>{t(language, `مزامنة من فرع: ${br.name}`, `Sync from branch: ${br.name}`)}</option>
+                <option key={br.id} value={br.id}>{t(language, `انسخ منتجات فرع ${br.name}`, `Copy products of ${br.name}`)}</option>
               ))}
             </select>
-            <p className="text-[11px] text-stone-500 mt-1">{t(language, 'المزامنة اختيارك الصريح في الطلب، وينفذها صاحب مِتجار عند إنشاء الفرع بعد الدفع.', 'Sync is your explicit choice in the request, applied by the owner when creating the branch after payment.')}</p>
           </div>
           <button
             type="button"
             disabled={sendingRequest || !reqBranchName.trim()}
             onClick={() => {
-              if (!session?.userId) { showToast(t(language, 'سجّل الدخول أولاً لإرسال طلب الفرع.', 'Sign in first.'), 'error'); return; }
+              if (!session?.userId) { showToast(t(language, 'سجّل الدخول أولاً.', 'Sign in first.'), 'error'); return; }
+              const win = window.open('', '_blank');
               setSendingRequest(true);
               void createServiceRequest({
                 orgId: org.id,
@@ -1374,33 +1356,21 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
                 }),
                 createdByUid: session.userId,
               }).then(() => {
-                showToast(t(language, 'سُجّل طلب الفرع: بانتظار الدفع، وبعد الدفع ينشئه صاحب مِتجار من لوحته ويظهر هنا.', 'Branch request recorded: awaiting payment. After payment the owner creates it and it appears here.'), 'success');
+                showToast(t(language, 'سُجّل طلبك: بانتظار الدفع.', 'Saved: awaiting payment.'), 'success');
                 setRequestOpen(false);
-              }).catch((err) => showToast(err instanceof Error ? err.message : 'تعذر تسجيل الطلب', 'error'))
+                if (win) win.location.href = branchRequestUrl({
+                  orgName: org.name, storeName, planId: reqPlanId,
+                  branchName: reqBranchName.trim(), city: reqCity.trim() || undefined,
+                  currentBranches: branches.length,
+                });
+              }).catch((err) => { win?.close(); showToast(err instanceof Error ? err.message : 'تعذر تسجيل الطلب', 'error'); })
                 .finally(() => setSendingRequest(false));
             }}
             className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
           >
             <Plus className="w-4 h-4" />
-            {sendingRequest ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...') : t(language, 'تسجيل طلب إضافة فرع', 'Record extra-branch request')}
+            {sendingRequest ? t(language, 'لحظة...', 'One moment...') : t(language, 'اطلب وادفع واتساب', 'Request & pay on WhatsApp')}
           </button>
-          <a
-            href={branchRequestUrl({
-              orgName: org.name,
-              storeName,
-              planId: reqPlanId,
-              branchName: reqBranchName.trim() || t(language, 'فرع جديد', 'New branch'),
-              city: reqCity.trim() || undefined,
-              currentBranches: branches.length,
-            })}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]"
-          >
-            <MessageCircle className="w-4 h-4" />
-            {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
-          </a>
-          <p className="text-xs text-stone-500 leading-relaxed">{t(language, 'لا يوجد إنشاء فرع من حساب المؤسسة؛ الإنشاء والتفعيل لصاحب مِتجار فقط بعد الدفع.', 'There is no branch creation from the organization account; creation and activation are the owner\'s only, after payment.')}</p>
         </div>
       </Modal>
 

@@ -21,7 +21,7 @@ const req = (templateId: string, status: TemplateRequestLike['status'], createdA
 test('paid gallery has named templates, no invented price', () => {
   assert.ok(PAID_STORE_TEMPLATES.length >= 3);
   assert.ok(PAID_STORE_TEMPLATES.every((t) => t.nameAr.length > 2));
-  assert.equal(TEMPLATE_PRICE_LABEL_AR, 'السعر حسب القالب/التصميم');
+  assert.equal(TEMPLATE_PRICE_LABEL_AR, 'السعر يُتفق عليه واتساب');
   assert.ok(paidTemplateById('premium-royal')?.palette);
   assert.equal(paidTemplateById('custom-design')?.palette, null);
 });
@@ -59,8 +59,8 @@ test('activation applies palette only from owner flow, rules untouched shape', (
     new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(org, /اختر قالباً/);
-  assert.match(org, /لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار/);
+  assert.match(org, /اختر شكل متجرك/);
+  assert.match(org, /يعمل بعد الدفع وتفعيل صاحب مِتجار/);
   const admin = readFileSync(
     new URL('../pages/platform/PlatformAdminDashboard.tsx', import.meta.url),
     'utf8'

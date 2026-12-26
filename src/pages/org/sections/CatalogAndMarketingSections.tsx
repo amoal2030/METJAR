@@ -1245,8 +1245,8 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 <div>
                   <span className="inline-block rounded-full bg-[#FAF7F0] dark:bg-stone-800 border border-[#E5D9B8] dark:border-stone-700 px-2 py-0.5 text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
                     {offer.branchIds.length === 0
-                      ? t(language, 'النطاق: جميع الفروع', 'Scope: All branches')
-                      : `${t(language, 'النطاق', 'Scope')}: ${offer.branchIds
+                      ? t(language, 'كل الفروع', 'Scope: All branches')
+                      : `${offer.branchIds
                           .map((id) => branches.find((b) => b.id === id)?.name ?? t(language, 'فرع محذوف', 'Deleted branch'))
                           .join('، ')}`}
                   </span>
@@ -1385,20 +1385,20 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق العرض — أين يسري الخصم؟', 'Offer scope — where does the discount apply?')}</label>
+            <label className="block text-xs font-medium mb-1">{t(language, 'في أي فرع يسري الخصم؟', 'Offer scope — where does the discount apply?')}</label>
             <div className="space-y-2">
               <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
                 <input type="radio" name="offer-branch-scope" checked={branchScope === 'all'} onChange={() => setBranchScope('all')} className="mt-0.5" />
                 <span>
                   <span className="font-semibold">{t(language, 'جميع الفروع', 'All branches')}</span>
-                  <span className="block text-[11px] text-stone-500">{t(language, 'يسري الخصم على عملاء كل فروعك.', 'The discount applies to customers of every branch.')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'كل عملائك يرونه.', 'The discount applies to customers of every branch.')}</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
                 <input type="radio" name="offer-branch-scope" checked={branchScope === 'specific'} onChange={() => setBranchScope('specific')} className="mt-0.5" disabled={branches.length === 0} />
                 <span>
                   <span className="font-semibold">{t(language, 'فروع محددة', 'Specific branches')}</span>
-                  <span className="block text-[11px] text-stone-500">{t(language, 'يسري الخصم فقط على الفروع التي تختارها بالأسفل.', 'The discount applies only to the branches you pick below.')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'فقط عملاء الفروع التي تختارها.', 'The discount applies only to the branches you pick below.')}</span>
                 </span>
               </label>
             </div>
@@ -1626,7 +1626,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
         <div>
           <h2 className="text-lg font-bold">{t(language, 'الإعلانات', 'Banners')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'إعلانات تظهر للعميل أعلى صفحة متجرك قبل المنتجات. لكل إعلان نطاق: يراه عملاء جميع الفروع، أو عملاء فرع واحد تحدده.', 'Banners your customers see at the top of your store page, above the products. Each banner has a scope: customers of all branches, or of one branch you choose.')}
+            {t(language, 'إعلان أعلى متجرك. اختر: كل الفروع أو فرع واحد.', 'Banners your customers see at the top of your store page, above the products. Each banner has a scope: customers of all branches, or of one branch you choose.')}
           </p>
         </div>
         <button
@@ -1670,7 +1670,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   <span className="inline-block rounded-full bg-[#FAF7F0] dark:bg-stone-800 border border-[#E5D9B8] dark:border-stone-700 px-2 py-0.5 text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
                     {b.targetType === 'branch' && b.targetId
                       ? `${t(language, 'النطاق: فرع', 'Scope: branch')} ${branches.find((br) => br.id === b.targetId)?.name ?? t(language, 'محذوف', '(deleted)')}`
-                      : t(language, 'النطاق: جميع الفروع', 'Scope: All branches')}
+                      : t(language, 'كل الفروع', 'Scope: All branches')}
                   </span>
                   {b.targetType !== 'branch' && b.targetType !== 'none' && (
                     <span className="inline-block rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-0.5 text-[11px] text-stone-600 dark:text-stone-300">
@@ -1763,7 +1763,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق الإعلان — من يراه أعلى المتجر؟', 'Banner scope — who sees it at the top of the store?')}</label>
+            <label className="block text-xs font-medium mb-1">{t(language, 'في أي فرع يظهر الإعلان؟', 'Banner scope — who sees it at the top of the store?')}</label>
             <div className="space-y-2">
               <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
                 <input type="radio" name="banner-scope" checked={scopeBranchId === ''} onChange={() => setScopeBranchId('')} className="mt-0.5" />

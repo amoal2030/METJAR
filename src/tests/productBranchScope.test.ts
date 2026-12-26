@@ -82,14 +82,14 @@ test('branch sync writes overrides individually, not one rejected batch', () => 
 
 test('template section: one numbered flow, no duplicated headings, preview reflects selection', () => {
   const ui = readFileSync(new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
-  for (const step of ['اختر قالباً', 'خصّص الشكل الجاهز بنفسك إن أردت', 'الحالة والدفع والتفعيل']) {
+  for (const step of ['اختر شكل متجرك', 'غيّر الألوان إن أردت', 'مجاني — يعمل الآن', 'ممتاز — بفلوس']) {
     assert.equal(ui.split(step).length - 1, 1, step);
   }
   for (const gone of ['معرض القوالب الممتازة', 'قالب متجرك وألوانه (العادي)', 'اختر قالب متجرك أولاً', 'خصّص قالبك بنفسك (متقدم']) {
     assert.ok(!ui.includes(gone), gone);
   }
   assert.match(ui, /previewPalette/);
-  assert.match(ui, /لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار/);
+  assert.match(ui, /يعمل بعد الدفع وتفعيل صاحب مِتجار/);
   // No self-activation anywhere in the template flow.
   assert.ok(!ui.includes('تم تفعيل طلبي'));
 });
@@ -101,4 +101,22 @@ test('product form: branch scope selector and grouped options with search', () =
   assert.match(ui, /groupOptionGroups\(optionGroups\)/);
   assert.match(ui, /ابحث في الخيارات/);
   assert.match(ui, /branchScope,/);
+});
+
+test('simple wording: one request-and-pay button, plain states (محمد: سهل الاستخدام)', () => {
+  const ui = readFileSync(new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
+  const images = readFileSync(new URL('../components/org/AutoProductImagesModal.tsx', import.meta.url), 'utf8');
+  // One clear button per paid gate; no separate record + WhatsApp pair.
+  assert.match(ui, /اطلب وادفع واتساب/);
+  assert.ok(!ui.includes('تسجيل طلب إضافة فرع'));
+  assert.ok(!ui.includes('إكمال الدفع واتساب مع صاحب مِتجار'));
+  assert.match(images, /اطلب وادفع واتساب/);
+  assert.ok(!images.includes('اطلب التفعيل واتساب'));
+  // Plain states a non-technical owner understands in seconds.
+  for (const label of ['يعمل الآن', 'بانتظار الدفع', 'بانتظار تفعيل صاحب مِتجار']) {
+    assert.ok(ui.includes(label) || images.includes(label), label);
+  }
+  const templates = readFileSync(new URL('../services/storeTemplates.ts', import.meta.url), 'utf8');
+  assert.match(templates, /يعمل الآن/);
+  assert.match(templates, /بانتظار تفعيل صاحب مِتجار/);
 });

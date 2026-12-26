@@ -42,7 +42,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     layout: 'royal', font: 'serif', sectionOrder: 'featured-first', cardStyle: 'elevated',
     nameAr: 'الملكي الأسود والذهبي',
     nameEn: 'Royal black & gold',
-    descAr: 'شكل جاهز فاخر: ترويسة داكنة، هيرو متمركز بإطار ذهبي مزدوج، بطاقات منتجات عريضة وخط كلاسيكي.',
+    descAr: 'فاخر، أسود وذهبي.',
     descEn: 'A premium luxury design in dark royal tones with bold gold.',
     kind: 'premium_template',
     palette: { primary: '#0B0B0F', secondary: '#1C1A24', accent: '#D4AF37', surface: '#F7F2E7', acceptedFromLogo: false },
@@ -52,7 +52,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     layout: 'pearl', font: 'rounded', sectionOrder: 'menu-first', cardStyle: 'rounded',
     nameAr: 'اللؤلؤي الفاتح',
     nameEn: 'Pearl light',
-    descAr: 'شكل جاهز فاتح ونظيف: هيرو مضغوط، شبكة منتجات خفيفة كثيفة وبطاقات ناعمة. يناسب الصيدليات والمخابز.',
+    descAr: 'فاتح ونظيف.',
     descEn: 'A premium clean light design for pharmacies, bakeries and sweets.',
     kind: 'premium_template',
     palette: { primary: '#334155', secondary: '#64748B', accent: '#B08D57', surface: '#FFFFFF', acceptedFromLogo: false },
@@ -62,7 +62,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     layout: 'oasis', font: 'plex', sectionOrder: 'offers-first', cardStyle: 'rounded',
     nameAr: 'الواحة الخضراء',
     nameEn: 'Green oasis',
-    descAr: 'شكل جاهز طبيعي: هيرو بقوس أخضر وبطاقات ورقية الانحناء والعروض أولاً. يناسب المقاهي والبقالات.',
+    descAr: 'أخضر طبيعي.',
     descEn: 'A premium rich green design for cafes, healthy food and groceries.',
     kind: 'premium_template',
     palette: { primary: '#052E22', secondary: '#0B5340', accent: '#D9A441', surface: '#F2F7F0', acceptedFromLogo: false },
@@ -72,7 +72,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     layout: 'modern', font: 'plex', sectionOrder: 'menu-first', cardStyle: 'elevated',
     nameAr: 'الحديث الداكن',
     nameEn: 'Modern dark',
-    descAr: 'شكل جاهز عصري: صفحة داكنة، بطاقات بارزة بظل قوي، وتصنيفات جانبية على الشاشات الواسعة.',
+    descAr: 'عصري داكن.',
     descEn: 'A ready modern shape: dark page, elevated cards, side categories on wide screens.',
     kind: 'premium_template',
     palette: { primary: '#111827', secondary: '#1F2937', accent: '#F59E0B', surface: '#0B1120', acceptedFromLogo: false },
@@ -82,14 +82,14 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     layout: 'classic', font: 'plex', sectionOrder: 'offers-first', cardStyle: 'rounded',
     nameAr: 'تخصيص خاص بهوية متجرك',
     nameEn: 'Custom design for your brand',
-    descAr: 'تصميم يُبنى على هوية متجرك وشعارك بالاتفاق مع صاحب مِتجار.',
+    descAr: 'على هوية متجرك.',
     descEn: 'A design built around your store identity, agreed with the owner.',
     kind: 'custom_template',
     palette: null,
   },
 ];
 
-export const TEMPLATE_PRICE_LABEL_AR = 'السعر حسب القالب/التصميم';
+export const TEMPLATE_PRICE_LABEL_AR = 'السعر يُتفق عليه واتساب';
 export const TEMPLATE_PRICE_LABEL_EN = 'Price by template/design';
 
 export type TemplateRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated' | 'used';
@@ -124,11 +124,11 @@ export type TemplateState =
   | 'rejected';
 
 export const TEMPLATE_STATE_LABELS: Record<TemplateState, { ar: string; en: string }> = {
-  available: { ar: 'متاح للطلب', en: 'Available to request' },
+  available: { ar: 'اختره ثم اطلب', en: 'Pick it, then request' },
   awaiting_payment: { ar: 'بانتظار الدفع', en: 'Awaiting payment' },
-  awaiting_activation: { ar: 'بانتظار تفعيل صاحب المنصة', en: 'Awaiting platform-owner activation' },
-  active: { ar: 'مفعّل', en: 'Active' },
-  rejected: { ar: 'مرفوض — يمكنك الطلب مجدداً', en: 'Rejected — you may request again' },
+  awaiting_activation: { ar: 'بانتظار تفعيل صاحب مِتجار', en: 'Awaiting METJAR owner activation' },
+  active: { ar: 'يعمل الآن', en: 'Live now' },
+  rejected: { ar: 'لم يُقبل — اطلب من جديد', en: 'Not accepted — request again' },
 };
 
 /**

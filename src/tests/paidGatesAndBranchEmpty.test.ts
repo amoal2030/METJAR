@@ -65,8 +65,7 @@ test('no self-approval anywhere in paid gates (محمد screenshots)', () => {
     assert.doesNotMatch(text, /setActivated\(true\)/);
   }
   // Org can only request; owner creates/activates.
-  assert.match(orgSections, /تسجيل طلب إضافة فرع/);
-  assert.match(orgSections, /لا يوجد إنشاء فرع من حساب المؤسسة/);
+  assert.match(orgSections, /اطلب وادفع واتساب/);
   assert.match(autoImages, /status === 'activated'/);
   assert.match(autoImages, /'used'/);
   assert.match(context, /لا يمكن إنشاؤه من حساب المؤسسة/);
@@ -77,9 +76,9 @@ test('no self-approval anywhere in paid gates (محمد screenshots)', () => {
 
 test('template gallery and self-customization sit at the top of store section', () => {
   const orgSections = src('../pages/org/sections/StoreAndBranchesSections.tsx');
-  const heading = orgSections.indexOf('اختر قالباً');
+  const heading = orgSections.indexOf('اختر شكل متجرك');
   const gallery = orgSections.indexOf('PAID_STORE_TEMPLATES.map');
-  const editor = orgSections.indexOf('خصّص الشكل الجاهز بنفسك إن أردت');
+  const editor = orgSections.indexOf('غيّر الألوان إن أردت');
   const storeName = orgSections.indexOf('htmlFor="store-name"');
   assert.ok(heading > -1 && gallery > heading && editor > gallery);
   assert.ok(gallery < storeName, 'gallery must not be buried below store fields');
