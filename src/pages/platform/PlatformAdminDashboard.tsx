@@ -47,6 +47,7 @@ import type { Organization } from '../../types/metjar';
 import { customConfigFromDetails, paidTemplateById, templateDefaultConfig, templateIdFromDetails } from '../../services/storeTemplates';
 import { parseExtraBranchRequestDetails } from '../../services/serviceRequests';
 import { resolveBusinessType } from '../../services/businessTypes';
+import { subscriptionLabelAr, subscriptionState } from '../../services/subscription';
 import { OrganizationDetail } from './OrganizationDetail';
 
 interface PlatformAdminDashboardProps {
@@ -119,6 +120,33 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       showToast(t(language, 'تم تحديث حالة الطلب.', 'Application status updated.'), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : t(language, 'تعذر تحديث الحالة.', 'Could not update status.'), 'error');
+    }
+  };
+
+  const [approvingApplicationId, setApprovingApplicationId] = useState<string | null>(null);
+  // Approving an open-organization request creates its account and
+  // starts the 15-day free trial automatically (محمد 2026-12-26).
+  const handleApproveApplication = async (app: OrganizationApplication) => {
+    if (app.status === 'approved' || approvingApplicationId) return;
+    setApprovingApplicationId(app.id);
+    try {
+      const { org, store, invitation } = await createStoreWithOrganization({
+        orgName: app.organizationName,
+        storeName: app.storeName,
+        businessType: APPLICATION_BUSINESS_TYPE_LABELS[app.businessType]?.ar ?? app.businessType,
+        currency: 'SAR',
+        managerName: app.fullName,
+        managerEmail: app.email,
+        planId: app.planId,
+      });
+      await updateOrganizationApplicationStatus(app.id, 'approved');
+      showToast(t(language,
+        `اعتُمد طلب «${org.name}» وأُنشئ متجر «${store.name}» وبدأت تجربته المجانية 15 يوماً، وأُصدرت دعوة مديره إلى ${invitation.invitedEmail}.`,
+        `Approved "${org.name}"; 15-day free trial started.`), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر اعتماد الطلب وإنشاء المؤسسة.', 'Could not approve.'), 'error');
+    } finally {
+      setApprovingApplicationId(null);
     }
   };
 
@@ -819,7 +847,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
             {t(language, 'طلبات فتح المؤسسات', 'Organization Applications')}
           </h2>
           <p className="text-sm text-stone-600 dark:text-stone-400">
-            {t(language, 'طلبات المؤسسات الجديدة من صفحة الهبوط. راجع الطلب وتواصل مع صاحبه، ثم غيّر حالته. التفعيل يدوي منك.', 'New organization requests from the landing page. Review, contact the applicant, then update the status. Activation is manual.')}
+            {t(language, 'طلبات المؤسسات الجديدة. اعتماد الطلب ينشئ حساب المؤسسة ومتجرها ويبدأ تجربتها المجانية 15 يوماً تلقائياً، ثم بعدها تُغلق تحت التعليق 30 يوماً حتى الدفع وتفعيلك.', 'Approving creates the organization and starts its 15-day free trial; afterwards it closes under 30-day suspension until payment and your activation.')}
           </p>
           {applicationsError && (
             <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-4 text-sm text-rose-700 dark:text-rose-300">{applicationsError}</div>
@@ -892,6 +920,18 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                             <option value="approved">{t(language, 'مقبول', 'Approved')}</option>
                             <option value="rejected">{t(language, 'مرفوض', 'Rejected')}</option>
                           </select>
+                          {app.status !== 'approved' && (
+                            <button
+                              type="button"
+                              disabled={approvingApplicationId === app.id}
+                              onClick={() => void handleApproveApplication(app)}
+                              className="mt-2 block rounded-lg bg-[#C9A227] px-3 py-1.5 text-xs font-black text-[#171512] hover:bg-[#A67F1A] disabled:opacity-50"
+                            >
+                              {approvingApplicationId === app.id
+                                ? t(language, 'جارٍ الاعتماد والإنشاء...', 'Approving...')
+                                : t(language, 'اعتماد وإنشاء وبدء التجربة', 'Approve, create & start trial')}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1114,20 +1154,20 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       {activeSection === 'billing' && (
         <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
           <h2 className="text-lg font-bold text-[#171512] dark:text-white">
-            {t(language, 'الاشتراكات والفوترة المستقبلية', 'Subscriptions & Billing Roadmap')}
+            {t(language, 'الاشتراكات والتجربة والتعليق', 'Subscriptions, trial & suspension')}
           </h2>
           <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed max-w-2xl">
             {t(
               language,
-              'هذا القسم مهيأ لمتابعة خطط اشتراك المؤسسات وفواتير المنصة مستقبلاً. ملاحظة معمارية: مدفوعات العملاء تمر مباشرة عبر حساب Moyasar الخاص بكل مؤسسة وليس عبر حساب المنصة.',
-              'Prepared for future platform SaaS subscriptions. Customer order payments go directly to each organization’s own Moyasar merchant account.'
+              'كل مؤسسة جديدة تبدأ تجربة مجانية 15 يوماً. عند انتهاء التجربة أو الاشتراك تُغلق المؤسسة وتظل تحت التعليق 30 يوماً وبياناتها محفوظة، وبعدها لا حذف تلقائياً بل تظهر «انتهى التعليق» لتقرر. التجديد والتفعيل يدوي منك بعد الدفع، من تفاصيل المؤسسة.',
+              'New organizations start a 15-day free trial. On expiry they close under 30-day suspension with data preserved; no automatic deletion afterwards. Renewal is manual after payment.'
             )}
           </p>
           <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 p-4 text-xs text-stone-600 dark:text-stone-300">
             {t(
               language,
-              `إجمالي المؤسسات المسجلة حالياً: ${db.organizations.length} مؤسسة (تعمل على وضع الإطلاق المبكر بدون بوابات فوترة مفعلة).`,
-              `Registered organizations: ${db.organizations.length} (early launch mode, billing gateway not yet activated).`
+              `إجمالي المؤسسات المسجلة حالياً: ${db.organizations.length} مؤسسة · تحت التعليق الآن: ${db.organizations.filter((o) => subscriptionState(o).locked && !subscriptionState(o).suspensionEnded).length} · انتهى تعليقها بانتظار قرارك: ${db.organizations.filter((o) => subscriptionState(o).suspensionEnded).length}.`,
+              `Registered organizations: ${db.organizations.length}.`
             )}
           </div>
           {db.organizations.length > 0 && (
@@ -1150,8 +1190,15 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                           {org.status === 'active' ? t(language, 'مفعّلة', 'Active') : t(language, 'معلّقة', 'Suspended')}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-xs text-stone-500">
-                        {t(language, 'لا اشتراك مسجل بعد (إطلاق مبكر)', 'No subscription recorded yet (early launch)')}
+                      <td className="py-3 px-3 text-xs">
+                        <span className={subscriptionState(org).locked ? 'font-black text-rose-600' : subscriptionState(org).warning ? 'font-black text-amber-600' : 'text-stone-600 dark:text-stone-300'}>
+                          {subscriptionLabelAr(subscriptionState(org))}
+                        </span>
+                        {subscriptionState(org).endsAt && (
+                          <span className="block text-stone-500">
+                            {t(language, 'النهاية', 'Ends')} {formatDateTime(subscriptionState(org).endsAt!, language)}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-end">
                         <button

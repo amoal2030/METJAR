@@ -118,6 +118,7 @@ import {
 import { primaryBranchId } from '../services/branchAvailability';
 import { overridesForProductScope, type ProductBranchScope } from '../services/productBranchScope';
 import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
+import { subscriptionState, trialWindow } from '../services/subscription';
 import {
   CartSelectionInput,
   addonGroupBounds,
@@ -141,6 +142,8 @@ export interface CreateStoreInput {
   currency: string;
   managerName: string;
   managerEmail: string;
+  /** Plan chosen in the open-organization request, when approved. */
+  planId?: Organization['planId'];
 }
 
 export interface PlaceOrderInput {
@@ -213,7 +216,7 @@ interface PlatformContextValue {
 
   // Organization & Store Profile Actions
   updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
-  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit'>>) => Promise<void>;
+  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit' | 'subscriptionKind' | 'subscriptionStartsAt' | 'subscriptionEndsAt'>>) => Promise<void>;
   setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => Promise<void>;
 
   // Branches & Branch Sync
@@ -851,6 +854,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
+    // Approving/creating the account starts the approved 15-day free
+    // trial automatically (محمد 2026-12-26), full platform use.
+    const trial = trialWindow(new Date(now));
     const org: Organization = {
       id: orgId,
       name: input.orgName.trim(),
@@ -862,6 +868,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       currency: input.currency || db.platformSettings.defaultCurrency || 'SAR',
       defaultDeliveryFee: 0,
       taxPercent: 0,
+      ...(input.planId ? { planId: input.planId } : {}),
+      subscriptionKind: trial.kind,
+      subscriptionStartsAt: trial.startsAt,
+      subscriptionEndsAt: trial.endsAt,
     };
 
     const store: StoreProfile = {
@@ -886,11 +896,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     //    and no success is reported.
     try {
       await createOrganizationWithStore(org, store);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `تعذر إنشاء المؤسسة والمتجر في Firestore (قد يكون معرّف الرابط "${uniqueSlug}" مستخدماً من متجر آخر): ${reason}`
-      );
+    } catch (firstError) {
+      // Until the prepared subscription rules are published, the
+      // published org shape rejects the subscription fields. The
+      // batch is atomic, so retry once without them: the trial is
+      // then derived from createdAt (+15 days) by subscriptionState.
+      try {
+        const { subscriptionKind: _k, subscriptionStartsAt: _s, subscriptionEndsAt: _e, ...orgWithoutSubscription } = org;
+        await createOrganizationWithStore(orgWithoutSubscription, store);
+      } catch {
+        const reason = firstError instanceof Error ? firstError.message : String(firstError);
+        throw new Error(
+          `تعذر إنشاء المؤسسة والمتجر في Firestore (قد يكون معرّف الرابط "${uniqueSlug}" مستخدماً من متجر آخر): ${reason}`
+        );
+      }
     }
 
     // 2) Only now issue the manager invitation against the existing org.
@@ -1148,7 +1167,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
   const updateOrganizationSettings = async (
     orgId: string,
-    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit'>>
+    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit' | 'subscriptionKind' | 'subscriptionStartsAt' | 'subscriptionEndsAt'>>
   ) => {
     requireRole(['organization_manager', 'platform_admin'], orgId);
     if (session?.role !== 'platform_admin' && updates.status !== undefined) {
@@ -1157,9 +1176,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     if (
       session?.role !== 'platform_admin' &&
       (updates.planId !== undefined || updates.productLimit !== undefined ||
-        updates.branchLimit !== undefined || updates.employeeLimit !== undefined)
+        updates.branchLimit !== undefined || updates.employeeLimit !== undefined ||
+        updates.subscriptionKind !== undefined ||
+        updates.subscriptionStartsAt !== undefined ||
+        updates.subscriptionEndsAt !== undefined)
     ) {
-      throw new Error('الباقة وحدودها يديرها صاحب مِتجار فقط.');
+      throw new Error('الباقة وحدودها والاشتراك يديرها صاحب مِتجار فقط.');
     }
     if (updates.name !== undefined && !updates.name.trim()) {
       throw new Error('اسم المؤسسة لا يمكن أن يكون فارغاً.');
@@ -2243,6 +2265,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
     const org = db.organizations.find((o) => o.id === input.orgId && o.status === 'active');
     if (!org) throw new Error('المتجر غير متاح حالياً.');
+    // Expired trial/subscription: organization closed and suspended
+    // for 30 days, no orders until renewal (محمد 2026-12-26).
+    if (subscriptionState(org).locked) {
+      throw new Error('هذا المتجر مغلق تحت التعليق لانتهاء اشتراكه؛ لا تُقبل طلبات جديدة حتى يجدد صاحبه الاشتراك ويعيد صاحب مِتجار فتحه.');
+    }
 
     const branch = db.branches.find(
       (b) => b.id === input.branchId && b.orgId === input.orgId && b.status === 'open'

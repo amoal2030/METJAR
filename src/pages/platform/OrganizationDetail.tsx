@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Ban,
   Building2,
+  CreditCard as CreditCardIcon,
   ExternalLink,
   GitBranch,
   MailPlus,
@@ -25,6 +26,12 @@ import {
 import { SUBSCRIPTION_PLANS, type SubscriptionPlanId } from '../../services/firestoreDataService';
 import { PLAN_LIMITS, orgPlanId } from '../../services/planLimits';
 import { BUSINESS_TYPE_PROFILES, resolveBusinessType, type BusinessTypeId } from '../../services/businessTypes';
+import {
+  renewalWindow,
+  subscriptionLabelAr,
+  subscriptionState,
+  trialWindow,
+} from '../../services/subscription';
 import type { Language, Organization, RoleInvitation } from '../../types/metjar';
 
 interface OrganizationDetailProps {
@@ -131,6 +138,9 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
     branchLimit: org.branchLimit != null ? String(org.branchLimit) : '',
     employeeLimit: org.employeeLimit != null ? String(org.employeeLimit) : '',
   });
+  const [subscriptionEndDraft, setSubscriptionEndDraft] = useState(
+    org.subscriptionEndsAt ? org.subscriptionEndsAt.slice(0, 10) : ''
+  );
   const [storeDraft, setStoreDraft] = useState({
     name: store?.name ?? '',
     description: store?.description ?? '',
@@ -152,6 +162,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
       employeeLimit: org.employeeLimit != null ? String(org.employeeLimit) : '',
     });
     setStoreDraft({ name: store?.name ?? '', description: store?.description ?? '' });
+    setSubscriptionEndDraft(org.subscriptionEndsAt ? org.subscriptionEndsAt.slice(0, 10) : '');
     setManagerNameDraft(managerLink.kind === 'account' ? managerLink.account.name : '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org.id]);
@@ -232,6 +243,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
     },
     { label: t(language, 'دعوات معلقة', 'Pending invitations'), value: summary.pendingInvitations },
     { label: t(language, 'الباقة', 'Plan'), value: SUBSCRIPTION_PLANS.find((pl) => pl.id === orgPlanId(org))?.[language === 'ar' ? 'nameAr' : 'nameEn'] ?? orgPlanId(org) },
+    { label: t(language, 'الاشتراك', 'Subscription'), value: subscriptionLabelAr(subscriptionState(org)) },
   ];
 
   return (
@@ -367,6 +379,82 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
             </button>
           </div>
         </form>
+      </Section>
+
+      <Section title={t(language, 'الاشتراك والتجربة المجانية', 'Subscription & free trial')} icon={CreditCardIcon}>
+        {(() => {
+          const sub = subscriptionState(org);
+          const fmt = (iso: string | null) =>
+            iso ? formatDateTime(iso, language) : '—';
+          return (
+            <div className="space-y-3">
+              <p className="text-sm text-stone-600 dark:text-stone-300">
+                <span className="font-black">{subscriptionLabelAr(sub)}</span>
+                {' · '}{t(language, 'البداية', 'Starts')} {fmt(sub.startsAt)}
+                {' · '}{t(language, 'النهاية', 'Ends')} {fmt(sub.endsAt)}
+                {sub.daysRemaining !== null &&
+                  ` · ${t(language, 'المتبقي', 'Remaining')} ${sub.daysRemaining} ${t(language, 'يوم', 'days')}`}
+              </p>
+              <p className="text-xs text-stone-500">
+                {t(language, 'عند انتهاء التجربة أو الاشتراك تُغلق المؤسسة وتظل تحت التعليق 30 يوماً وبياناتها محفوظة، والمتجر واللوحة مغلقان عن الاستخدام والطلبات. تفعيلك بعد الدفع يعيد فتحها، وبعد 30 يوماً لا حذف تلقائياً؛ تظهر «انتهى التعليق» لتقرر. حفظ تاريخ الاشتراك يحتاج نشر قواعد مِتجار المحدّثة بموافقتك.', 'On expiry the organization closes and stays suspended 30 days with data preserved. Your activation after payment reopens it; after 30 days no automatic deletion. Saving dates needs the updated rules published.')}
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <button
+                  type="button"
+                  disabled={saving === 'subscription'}
+                  className={goldButton}
+                  onClick={() => {
+                    const w = renewalWindow(org);
+                    void runSave('subscription', () => updateOrganizationSettings(org.id, {
+                      subscriptionKind: w.kind,
+                      subscriptionStartsAt: w.startsAt,
+                      subscriptionEndsAt: w.endsAt,
+                    }), `جُدّد اشتراك «${org.name}» شهراً حتى ${w.endsAt.slice(0, 10)} وفُتحت لوحتها.`, 'Subscription renewed for one month.');
+                  }}
+                >
+                  {t(language, 'تجديد شهر وتفعيل', 'Renew one month & activate')}
+                </button>
+                {sub.status === 'unrecorded' && (
+                  <button
+                    type="button"
+                    disabled={saving === 'subscription'}
+                    className={outlineButton}
+                    onClick={() => {
+                      const w = trialWindow();
+                      void runSave('subscription', () => updateOrganizationSettings(org.id, {
+                        subscriptionKind: w.kind,
+                        subscriptionStartsAt: w.startsAt,
+                        subscriptionEndsAt: w.endsAt,
+                      }), `بدأت تجربة «${org.name}» المجانية 15 يوماً حتى ${w.endsAt.slice(0, 10)}.`, '15-day free trial started.');
+                    }}
+                  >
+                    {t(language, 'بدء تجربة مجانية 15 يوماً', 'Start 15-day free trial')}
+                  </button>
+                )}
+                <div>
+                  <label className={labelClass}>{t(language, 'تاريخ الانتهاء يدوياً', 'End date (manual)')}</label>
+                  <input type="date" className={inputClass} value={subscriptionEndDraft}
+                    onChange={(e) => setSubscriptionEndDraft(e.target.value)} />
+                </div>
+                <button
+                  type="button"
+                  disabled={saving === 'subscription' || !subscriptionEndDraft}
+                  className={outlineButton}
+                  onClick={() => {
+                    const endsAt = new Date(`${subscriptionEndDraft}T23:59:59`).toISOString();
+                    void runSave('subscription', () => updateOrganizationSettings(org.id, {
+                      subscriptionKind: 'paid',
+                      subscriptionStartsAt: org.subscriptionStartsAt ?? new Date().toISOString(),
+                      subscriptionEndsAt: endsAt,
+                    }), `ضُبط انتهاء اشتراك «${org.name}» إلى ${subscriptionEndDraft}.`, 'Subscription end date saved.');
+                  }}
+                >
+                  {t(language, 'حفظ تاريخ الانتهاء', 'Save end date')}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Section>
 
       <Section title={t(language, 'المتجر', 'Store')} icon={Store}>

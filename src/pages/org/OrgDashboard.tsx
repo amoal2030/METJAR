@@ -26,6 +26,11 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { t } from '../../utils/i18n';
 import { storefrontPath } from '../../utils/storefrontRouting';
 import {
+  subscriptionRenewalRequestUrl,
+  subscriptionState,
+} from '../../services/subscription';
+import { orgPlanId } from '../../services/planLimits';
+import {
   BranchSyncSection,
   BranchesSection,
   OrgHomeSection,
@@ -166,6 +171,59 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
     );
   }
 
+  const sub = subscriptionState(org);
+  const subEndsLabel = sub.endsAt
+    ? new Date(sub.endsAt).toLocaleDateString(language === 'ar' ? 'ar-SA' : 'en-GB', {
+        year: 'numeric', month: 'long', day: 'numeric',
+      })
+    : '';
+  const renewUrl = subscriptionRenewalRequestUrl({
+    orgName: org.name,
+    planId: orgPlanId(org),
+    state: sub,
+  });
+
+  // Expired trial/subscription (محمد correction 2026-12-26): the
+  // organization CLOSES and stays suspended for 30 days, data
+  // preserved, store and dashboard shut to use and orders. Owner
+  // activation after payment reopens it; after 30 days no automatic
+  // deletion, the owner decides.
+  if (sub.locked) {
+    return (
+      <BrandState
+        tone="alert"
+        icon={CreditCard}
+        title={t(language, sub.suspensionEnded ? 'انتهى التعليق' : 'مؤسستك مغلقة تحت التعليق', sub.suspensionEnded ? 'Suspension ended' : 'Your organization is closed and suspended')}
+        description={t(
+          language,
+          sub.suspensionEnded
+            ? `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel} وانتهت مدة التعليق 30 يوماً. بياناتك محفوظة ولم تُحذف؛ جدّد وادفع ليعيد صاحب مِتجار فتح مؤسستك.`
+            : `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel}. مؤسستك مغلقة وتحت التعليق، باقي ${sub.suspensionDaysRemaining} يوم من 30، وبياناتك محفوظة ولم يُحذف شيء. جدّد وادفع ليعيد صاحب مِتجار فتحها.`,
+          sub.suspensionEnded
+            ? `Your period ended on ${subEndsLabel} and the 30-day suspension has ended. Your data is preserved; renew and pay for the platform owner to reopen your organization.`
+            : `Your period ended on ${subEndsLabel}. Your organization is closed and suspended, ${sub.suspensionDaysRemaining} of 30 days left, data preserved. Renew and pay to reopen.`
+        )}
+        detail={org.name}
+      >
+        <a
+          href={renewUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-lg bg-[#C9A227] px-5 py-2.5 text-sm font-black text-[#171512] hover:bg-[#A67F1A]"
+        >
+          {t(language, 'جدّد اشتراكك واتساب', 'Renew via WhatsApp')}
+        </a>
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="rounded-lg px-5 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950"
+        >
+          {t(language, 'تسجيل الخروج', 'Sign out')}
+        </button>
+      </BrandState>
+    );
+  }
+
   return (
     <DashboardLayout
       title={org.name}
@@ -176,6 +234,41 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       storeSlug={store.slug}
       onOpenStorefront={onOpenStorefront}
     >
+      {sub.status === 'active' && (
+        <div
+          className={`mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
+            sub.warning
+              ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+              : 'border-[#E8E0CF] bg-[#FAF7F0] text-[#171512] dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
+          }`}
+          role="status"
+        >
+          <span className="font-black">
+            {sub.kind === 'trial'
+              ? t(language, 'تجربة مجانية', 'Free trial')
+              : t(language, 'اشتراك مفعّل', 'Active subscription')}
+          </span>
+          <span>
+            {t(
+              language,
+              `باقي ${sub.daysRemaining} يوم — تنتهي مدتك في ${subEndsLabel}.`,
+              `${sub.daysRemaining} days left — ends ${subEndsLabel}.`
+            )}
+            {sub.warning &&
+              t(language, ' جدّد قبل الانتهاء حتى لا تُغلق مؤسستك وتدخل التعليق.', ' Renew before it ends to avoid pausing edits and orders.')}
+          </span>
+          {sub.warning && (
+            <a
+              href={renewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="ms-auto rounded-lg bg-[#C9A227] px-4 py-2 text-sm font-black text-[#171512] hover:bg-[#A67F1A]"
+            >
+              {t(language, 'جدّد واتساب', 'Renew via WhatsApp')}
+            </a>
+          )}
+        </div>
+      )}
       {currentSection === 'home' && (
         <OrgHomeSection
           org={org}

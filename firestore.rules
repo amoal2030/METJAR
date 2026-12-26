@@ -118,6 +118,18 @@ service cloud.firestore {
         get(/databases/$(database)/documents/organizations/$(orgId)).data.status == 'active';
     }
 
+    // Subscription lifecycle (محمد 2026-12-26): 15-day free trial on
+    // approval, then paid months. On expiry the organization closes
+    // under 30-day suspension (data preserved, no automatic
+    // deletion); new orders stop until owner renewal/activation.
+    // Legacy orgs without a recorded end date are never locked.
+    function isOrgSubscriptionOpen(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        (!('subscriptionEndsAt' in get(/databases/$(database)/documents/organizations/$(orgId)).data) ||
+          get(/databases/$(database)/documents/organizations/$(orgId)).data.subscriptionEndsAt == null ||
+          get(/databases/$(database)/documents/organizations/$(orgId)).data.subscriptionEndsAt > request.time);
+    }
+
     // --- Validation Blueprints (Pure shape/type/bound checks; no existing()/diff()) ---
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
@@ -180,7 +192,7 @@ service cloud.firestore {
 
     function isValidOrganizationShape(data, orgId) {
       return data.keys().hasAll(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'subscriptionKind', 'subscriptionStartsAt', 'subscriptionEndsAt', 'createdAt', 'updatedAt']) &&
         data.id == orgId &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
         data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
@@ -193,7 +205,10 @@ service cloud.firestore {
         (!('planId' in data) || data.planId in ['starter', 'business', 'professional', 'enterprise']) &&
         (!('productLimit' in data) || data.productLimit == null || (data.productLimit is number && data.productLimit >= 0)) &&
         (!('branchLimit' in data) || data.branchLimit == null || (data.branchLimit is number && data.branchLimit >= 0)) &&
-        (!('employeeLimit' in data) || data.employeeLimit == null || (data.employeeLimit is number && data.employeeLimit >= 0));
+        (!('employeeLimit' in data) || data.employeeLimit == null || (data.employeeLimit is number && data.employeeLimit >= 0)) &&
+        (!('subscriptionKind' in data) || data.subscriptionKind in ['trial', 'paid']) &&
+        (!('subscriptionStartsAt' in data) || data.subscriptionStartsAt == null || data.subscriptionStartsAt is timestamp) &&
+        (!('subscriptionEndsAt' in data) || data.subscriptionEndsAt == null || data.subscriptionEndsAt is timestamp);
     }
 
     function isValidStoreProfile(data, orgId, storeId) {
@@ -800,11 +815,12 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           (
             isPlatformAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'subscriptionKind', 'subscriptionStartsAt', 'subscriptionEndsAt', 'updatedAt'])
           ) ||
           (
             isOrgManager(orgId) &&
             existing().status == 'active' &&
+            isOrgSubscriptionOpen(orgId) &&
             incoming().status == existing().status &&
             incoming().managerId == existing().managerId &&
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'businessType', 'currency', 'defaultDeliveryFee', 'taxPercent', 'updatedAt'])
@@ -1038,6 +1054,7 @@ service cloud.firestore {
             isGoogleSignIn() ||
             (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId)
           ) &&
+          isOrgSubscriptionOpen(orgId) &&
           isValidOrderCreate(incoming(), orgId);
 
         // Neither customer nor staff/employee can alter paymentStatus or financial totals or completed/cancelled terminal state

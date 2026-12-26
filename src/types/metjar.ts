@@ -71,6 +71,13 @@ export interface Organization {
   productLimit?: number | null;
   branchLimit?: number | null;
   employeeLimit?: number | null;
+  /** Subscription lifecycle, set by platform owner only. Absent on
+   * legacy orgs (never locked) and derived as a 15-day trial from
+   * createdAt for orgs created after the feature until the prepared
+   * rules persisting these fields are published. */
+  subscriptionKind?: 'trial' | 'paid';
+  subscriptionStartsAt?: string | null;
+  subscriptionEndsAt?: string | null;
 }
 
 export interface StoreTemplateConfig {

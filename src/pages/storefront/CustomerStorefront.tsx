@@ -43,6 +43,7 @@ import {
   optionGroupBounds,
 } from '../../services/pricingEngine';
 import { primaryBranchId } from '../../services/branchAvailability';
+import { subscriptionState } from '../../services/subscription';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
 import { storePaletteVars } from '../../utils/storePalette';
@@ -1112,6 +1113,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     : design.productCard === 'wide' ? 'grid grid-cols-1 gap-6 lg:grid-cols-2'
     : layout === 'pearl' ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
     : 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3';
+
+  // Expired subscription (محمد correction 2026-12-26): the store is
+  // CLOSED under 30-day suspension, not open for browsing. Data is
+  // preserved; owner activation after payment reopens it.
+  const subState = org ? subscriptionState(org) : null;
+  if (org && subState?.locked) {
+    return (
+      <BrandState
+        tone="alert"
+        icon={Clock}
+        title={t(language, 'هذا المتجر مغلق تحت التعليق', 'This store is closed and suspended')}
+        description={t(
+          language,
+          subState.suspensionEnded
+            ? 'انتهى اشتراك هذا المتجر وانتهت مدة تعليقه. بياناته محفوظة، ويُعاد فتحه بعد تجديد صاحبه الاشتراك وتفعيل صاحب مِتجار.'
+            : `انتهى اشتراك هذا المتجر، وهو مغلق تحت التعليق وباقي ${subState.suspensionDaysRemaining} يوم من 30. بياناته محفوظة، ويُعاد فتحه بعد تجديد صاحبه الاشتراك وتفعيل صاحب مِتجار.`,
+          'This store subscription ended and it is closed under suspension. Its data is preserved and it reopens after renewal and platform-owner activation.'
+        )}
+        detail={store.name}
+      />
+    );
+  }
 
   return (
     <div

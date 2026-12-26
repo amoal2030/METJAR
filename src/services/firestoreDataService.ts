@@ -141,6 +141,16 @@ export function organizationFromFirestore(id: string, data: DocumentData): Organ
     productLimit: typeof d.productLimit === 'number' ? d.productLimit : undefined,
     branchLimit: typeof d.branchLimit === 'number' ? d.branchLimit : undefined,
     employeeLimit: typeof d.employeeLimit === 'number' ? d.employeeLimit : undefined,
+    subscriptionKind:
+      d.subscriptionKind === 'trial' || d.subscriptionKind === 'paid'
+        ? d.subscriptionKind
+        : undefined,
+    subscriptionStartsAt: d.subscriptionStartsAt
+      ? timestampToIso(d.subscriptionStartsAt)
+      : undefined,
+    subscriptionEndsAt: d.subscriptionEndsAt
+      ? timestampToIso(d.subscriptionEndsAt)
+      : undefined,
   };
 }
 
@@ -378,6 +388,23 @@ export function organizationToFirestore(
     ...(org.productLimit !== undefined ? { productLimit: org.productLimit } : {}),
     ...(org.branchLimit !== undefined ? { branchLimit: org.branchLimit } : {}),
     ...(org.employeeLimit !== undefined ? { employeeLimit: org.employeeLimit } : {}),
+    ...(org.subscriptionKind !== undefined
+      ? { subscriptionKind: org.subscriptionKind }
+      : {}),
+    ...(org.subscriptionStartsAt !== undefined
+      ? {
+          subscriptionStartsAt: org.subscriptionStartsAt
+            ? Timestamp.fromDate(new Date(org.subscriptionStartsAt))
+            : null,
+        }
+      : {}),
+    ...(org.subscriptionEndsAt !== undefined
+      ? {
+          subscriptionEndsAt: org.subscriptionEndsAt
+            ? Timestamp.fromDate(new Date(org.subscriptionEndsAt))
+            : null,
+        }
+      : {}),
   };
   if (mode === 'create') {
     // Rules: incoming().createdAt == request.time
