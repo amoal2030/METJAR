@@ -111,7 +111,7 @@ test('staff update payload is exactly the manager-allowed key set', () => {
   const rules = read('firestore.rules');
   assert.match(
     rules,
-    /hasOnly\(\['branchIds', 'permissions', 'isActive', 'updatedAt'\]\)/
+    /hasOnly\(\['name', 'branchIds', 'permissions', 'isActive', 'updatedAt'\]\)/
   );
 });
 
@@ -234,7 +234,7 @@ test('org manager subscribes to own users/invitations and banners', () => {
   // Staff/banner writes hit Firestore before local success.
   const staffIdx = ctx.indexOf('await updateStaffAccountDoc(accountId, firestoreUpdates)');
   assert.ok(staffIdx > -1, 'updateStaffAccount must write Firestore');
-  assert.match(ctx, /تعذر حفظ تغييرات الموظف في Firestore/);
+  assert.match(ctx, /تعذر حفظ تغييرات الموظف/);
   assert.match(ctx, /await saveBannerDoc\(saved\)/);
   assert.match(ctx, /await deleteBannerDoc\(orgId, bannerId\)/);
   assert.match(ctx, /تعذر حفظ البنر في Firestore/);

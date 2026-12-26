@@ -9,6 +9,7 @@ import {
   Shield,
   ShoppingBag,
   Trash2,
+  Pencil,
   UserPlus,
   Users,
   Volume2,
@@ -70,7 +71,7 @@ const ORDER_FLOW: OrderStatus[] = [
 
 export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, inviteEmployee, revokeInvitation, updateStaffAccount } = usePlatform();
+  const { db, inviteEmployee, revokeInvitation, updateStaffAccount, deleteEmployee } = usePlatform();
   const { showToast } = useToast();
 
   const employeeList = db.accounts.filter((a) => a.orgId === org.id && a.role === 'employee');
@@ -80,6 +81,8 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
   const branches = db.branches.filter((b) => b.orgId === org.id);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<null | { id: string; name: string; branchIds: string[]; permissions: StaffPermissionKey[]; isActive: boolean }>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -265,6 +268,19 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
               <div className="text-xs text-stone-500">
                 {st.permissions.length} {t(language, 'صلاحية مفعلة', 'enabled permissions')}
               </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" onClick={() => setEditing({ id: st.id, name: st.name, branchIds: [...st.branchIds], permissions: [...st.permissions], isActive: st.isActive })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold">
+                  <Pencil className="w-3.5 h-3.5" />{t(language, 'تعديل الموظف ومهامه', 'Edit employee & tasks')}
+                </button>
+                <button type="button" onClick={() => setPendingDelete({
+                  title: st.name,
+                  description: t(language, 'سيُحذف الموظف نهائياً من مؤسستك ويفقد دخول لوحتها فوراً وصلاحياته وفروعه. حسابه الشخصي يبقى عميلاً عادياً. لا رجعة في هذا الإجراء إلا بدعوة جديدة.', 'The employee will be permanently removed from your organization and lose dashboard access, permissions and branches immediately. Their personal account stays as a customer.'),
+                  run: () => deleteEmployee(org.id, st.id),
+                  onDone: () => showToast(t(language, 'تم حذف الموظف من المؤسسة نهائياً.', 'Employee permanently removed.'), 'success'),
+                })} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-600 text-xs font-semibold">
+                  <Trash2 className="w-3.5 h-3.5" />{t(language, 'حذف الموظف', 'Delete employee')}
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -349,6 +365,48 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
         </form>
       </Modal>
+
+      <Modal isOpen={editing !== null} onClose={() => setEditing(null)} title={t(language, 'تعديل الموظف ومهامه', 'Edit employee & tasks')}>
+        {editing && (
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSubmitting(true); void updateStaffAccount(org.id, editing.id, { name: editing.name, branchIds: editing.branchIds, permissions: editing.permissions, isActive: editing.isActive }).then(() => { showToast(t(language, 'تم حفظ تعديلات الموظف.', 'Employee changes saved.'), 'success'); setEditing(null); }).catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error')).finally(() => setSubmitting(false)); }}>
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'اسم الموظف *', 'Name *')}</label>
+              <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">{t(language, 'الفروع', 'Branches')}</label>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((b) => (
+                  <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
+                    <input type="checkbox" checked={editing.branchIds.includes(b.id)} onChange={(e) => setEditing({ ...editing, branchIds: e.target.checked ? [...editing.branchIds, b.id] : editing.branchIds.filter((id) => id !== b.id) })} />
+                    <span>{b.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">{t(language, 'المهام والصلاحيات', 'Tasks & permissions')}</label>
+              <div className="space-y-2">
+                {ALL_PERMISSIONS.map((perm) => (
+                  <label key={perm} className="flex items-start gap-2.5 text-xs cursor-pointer">
+                    <input type="checkbox" checked={editing.permissions.includes(perm)} onChange={(e) => setEditing({ ...editing, permissions: e.target.checked ? [...editing.permissions, perm] : editing.permissions.filter((x) => x !== perm) })} className="mt-0.5" />
+                    <span><strong className="block">{PERMISSION_LABELS[perm][language]}</strong><span className="text-stone-500">{language === 'ar' ? PERMISSION_LABELS[perm].descAr : PERMISSION_LABELS[perm].descEn}</span></span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" checked={editing.isActive} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} />
+              {t(language, 'الحساب نشط (ألغِ التحديد لإيقافه)', 'Account active (uncheck to disable)')}
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm">{t(language, 'إلغاء', 'Cancel')}</button>
+              <button type="submit" disabled={submitting} className="px-5 py-2 rounded-lg bg-[#C9A227] disabled:opacity-50 text-[#171512] text-sm font-semibold">{t(language, 'حفظ التعديلات', 'Save changes')}</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      <ConfirmDeleteModal pending={pendingDelete} onClose={() => setPendingDelete(null)} onError={(m) => showToast(m, 'error')} />
     </div>
   );
 };

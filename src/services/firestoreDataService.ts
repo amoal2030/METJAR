@@ -2303,6 +2303,7 @@ export function subscribeOrgInvitations(
 }
 
 export interface StaffAccountUpdates {
+  name?: string;
   branchIds?: string[];
   permissions?: StaffPermissionKey[];
   isActive?: boolean;
@@ -2318,17 +2319,21 @@ const STAFF_PERMISSION_KEYS: StaffPermissionKey[] = [
 ];
 
 /**
- * Exact partial-update shape the users update rule allows an org manager
- * on their own employee: affected keys subset of
- * branchIds/permissions/isActive/updatedAt, updatedAt == request.time.
- * A manager can never rename an employee here (the rule reserves name to
- * the account owner / platform admin), so name is not accepted at all.
+ * Partial-update shape for an org manager editing their own employee:
+ * name/branchIds/permissions/isActive/updatedAt. Renaming needs the
+ * prepared rules in this change to be published (older published rules
+ * reserve name to the account owner / platform admin).
  */
 export function staffAccountUpdateToFirestore(
   updates: StaffAccountUpdates,
   updatedAt: unknown = serverTimestamp()
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {};
+  if (updates.name !== undefined) {
+    const name = updates.name.trim();
+    if (!name || name.length > 120) throw new Error('اسم الموظف يجب أن يكون بين حرف واحد و120 حرفاً.');
+    data.name = name;
+  }
   if (updates.branchIds !== undefined) {
     const branchIds = [...new Set(updates.branchIds.filter((id) => typeof id === 'string' && id))];
     if (branchIds.length > 50) {
@@ -2363,6 +2368,144 @@ export async function updateStaffAccountDoc(
 ): Promise<void> {
   const db = requireDb();
   await updateDoc(doc(db, 'users', accountId), staffAccountUpdateToFirestore(updates));
+}
+
+/** Detaching an employee from the org: back to a plain customer account. */
+export function employeeRemovalToFirestore(
+  updatedAt: unknown = serverTimestamp()
+): Record<string, unknown> {
+  return {
+    role: 'customer',
+    organizationId: null,
+    branchIds: [],
+    permissions: [],
+    isActive: true,
+    updatedAt,
+  };
+}
+
+/**
+ * Removes an employee from their organization permanently: the account
+ * loses dashboard access immediately and becomes a customer account.
+ * Needs the prepared rules (manager detach action) published.
+ */
+export async function removeEmployeeDoc(accountId: string): Promise<void> {
+  const db = requireDb();
+  try {
+    await updateDoc(doc(db, 'users', accountId), employeeRemovalToFirestore());
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error,
+      'تعذر حذف الموظف من المؤسسة. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فالحذف يعمل بعد اكتمال نشرها على قاعدة مِتجار فقط.'));
+  }
+}
+
+export const ORGANIZATION_SUBCOLLECTIONS = [
+  'stores', 'branches', 'categories', 'products', 'optionGroups',
+  'addonGroups', 'branchOverrides', 'offers', 'offerHistory', 'banners',
+  'orders', 'customers', 'domains', 'appointments', 'auditLogs',
+] as const;
+
+export interface OrganizationDeleteResult {
+  deletedDocuments: number;
+  detachedAccounts: number;
+  failures: string[];
+}
+
+/**
+ * Platform-owner permanent organization deletion. Deletes every known
+ * subcollection plus invitations/service requests/slug indexes, detaches
+ * manager/employee accounts to plain customers, writes a surviving
+ * platform audit entry first, and deletes the organization doc last.
+ * If any known part fails, the org doc is kept so the owner can retry
+ * after publishing the prepared rules. Server-only payment documents
+ * (paymentSecrets/paymentAttempts/paymentRefunds) cannot be touched by
+ * any browser session and are reported in failures when relevant.
+ */
+export async function deleteOrganizationCascade(
+  orgId: string,
+  orgName: string,
+  actor: { uid: string; name: string }
+): Promise<OrganizationDeleteResult> {
+  const db = requireDb();
+  const failures: string[] = [];
+  let deletedDocuments = 0;
+  let detachedAccounts = 0;
+
+  try {
+    await setDoc(doc(collection(db, 'platformAuditLogs')), {
+      action: 'platform.organization_deleted',
+      organizationId: orgId,
+      organizationName: orgName,
+      actorId: actor.uid,
+      actorName: actor.name,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    failures.push('سجل تدقيق المنصة (يحتاج نشر القواعد المجهزة)');
+  }
+
+  const deleteRefs = async (refs: Array<{ ref: unknown }>, label: string) => {
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const item of refs.slice(i, i + 400)) {
+        batch.delete(item.ref as never);
+      }
+      try {
+        await batch.commit();
+        deletedDocuments += Math.min(400, refs.length - i);
+      } catch {
+        failures.push(label);
+        return;
+      }
+    }
+  };
+
+  for (const sub of ORGANIZATION_SUBCOLLECTIONS) {
+    try {
+      const snap = await getDocs(collection(db, 'organizations', orgId, sub));
+      await deleteRefs(snap.docs, sub);
+    } catch {
+      failures.push(sub);
+    }
+  }
+
+  const topLevel: Array<[string, string]> = [
+    ['invitations', 'organizationId'],
+    ['serviceRequests', 'orgId'],
+    ['storeSlugs', 'organizationId'],
+    ['organizationSlugs', 'organizationId'],
+  ];
+  for (const [name, field] of topLevel) {
+    try {
+      const snap = await getDocs(query(collection(db, name), where(field, '==', orgId)));
+      await deleteRefs(snap.docs, name);
+    } catch {
+      failures.push(name);
+    }
+  }
+
+  try {
+    const usersSnap = await getDocs(
+      query(collection(db, 'users'), where('organizationId', '==', orgId))
+    );
+    for (let i = 0; i < usersSnap.docs.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const userDoc of usersSnap.docs.slice(i, i + 400)) {
+        batch.update(userDoc.ref, employeeRemovalToFirestore());
+      }
+      await batch.commit();
+      detachedAccounts += Math.min(400, usersSnap.docs.length - i);
+    }
+  } catch {
+    failures.push('حسابات المدير والموظفين');
+  }
+
+  if (failures.length > 0) {
+    return { deletedDocuments, detachedAccounts, failures };
+  }
+  await deleteDoc(doc(db, 'organizations', orgId));
+  deletedDocuments += 1;
+  return { deletedDocuments, detachedAccounts, failures };
 }
 
 /**

@@ -102,6 +102,9 @@ import {
   subscribeStores,
   updateOrganizationDoc,
   updateStaffAccountDoc,
+  removeEmployeeDoc,
+  deleteOrganizationCascade,
+  type OrganizationDeleteResult,
   orderDocumentId,
   orderNumberForDocumentId,
   saveCustomerOrder,
@@ -217,6 +220,7 @@ interface PlatformContextValue {
   // Platform Admin Actions
   createStoreWithOrganization: (input: CreateStoreInput) => Promise<{ org: Organization; store: StoreProfile; invitation: RoleInvitation }>;
   toggleOrganizationStatus: (orgId: string) => Promise<void>;
+  deleteOrganization: (orgId: string, confirmationName: string) => Promise<OrganizationDeleteResult>;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => Promise<void>;
   toggleAccountActive: (accountId: string) => Promise<void>;
   renameAccount: (accountId: string, name: string) => Promise<void>;
@@ -291,6 +295,7 @@ interface PlatformContextValue {
     accountId: string,
     updates: Partial<Pick<OrgAccount, 'name' | 'branchIds' | 'permissions' | 'isActive'>>
   ) => Promise<void>;
+  deleteEmployee: (orgId: string, accountId: string) => Promise<void>;
 
   // Custom Domains
   addCustomDomain: (orgId: string, domain: string) => Promise<CustomDomainRecord>;
@@ -2194,18 +2199,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       (a) => a.id === accountId && a.orgId === orgId && a.role === 'employee'
     );
     if (!target) throw new Error('الموظف غير موجود في مؤسستك.');
-    if (updates.name !== undefined && updates.name.trim() !== target.name) {
-      // firestore.rules: a manager may only change an employee's
-      // branchIds/permissions/isActive; the name is the employee's own
-      // (or the platform admin's) to change. Say so instead of
-      // silently pretending the rename saved.
-      throw new Error('لا يمكن لمدير المؤسسة تغيير اسم الموظف؛ يغيّر الموظف اسمه من حسابه.');
-    }
     const firestoreUpdates: {
+      name?: string;
       branchIds?: string[];
       permissions?: StaffPermissionKey[];
       isActive?: boolean;
     } = {};
+    if (updates.name !== undefined) firestoreUpdates.name = updates.name.trim();
     if (updates.branchIds !== undefined) firestoreUpdates.branchIds = updates.branchIds;
     if (updates.permissions !== undefined) firestoreUpdates.permissions = updates.permissions;
     if (updates.isActive !== undefined) firestoreUpdates.isActive = updates.isActive;
@@ -2216,7 +2216,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       await updateStaffAccountDoc(accountId, firestoreUpdates);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`تعذر حفظ تغييرات الموظف في Firestore: ${reason}`);
+      throw new Error(`تعذر حفظ تغييرات الموظف: ${reason} إن غيّرت الاسم ولم تكن قواعد مِتجار المحدّثة منشورة بعد، فتعديل الاسم يعمل بعد نشرها على قاعدة مِتجار فقط.`);
     }
     recordAudit(orgId, 'org.employee_updated', target.email);
     setDb((prev) => ({
@@ -2227,6 +2227,66 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
           : a
       ),
     }));
+  };
+
+  const deleteEmployee = async (orgId: string, accountId: string): Promise<void> => {
+    requireRole(['organization_manager'], orgId);
+    const target = db.accounts.find(
+      (a) => a.id === accountId && a.orgId === orgId && a.role === 'employee'
+    );
+    if (!target) {
+      throw new Error('الموظف غير موجود في مؤسستك، أو أنه مدير المؤسسة نفسه فلا يُحذف من هنا.');
+    }
+    if (session?.userId === accountId) throw new Error('لا يمكنك حذف حسابك بنفسك.');
+    await removeEmployeeDoc(accountId);
+    recordAudit(orgId, 'org.employee_deleted', target.email);
+    setDb((prev) => ({
+      ...prev,
+      accounts: prev.accounts.filter((a) => a.id !== accountId),
+    }));
+  };
+
+  const deleteOrganization = async (
+    orgId: string,
+    confirmationName: string
+  ): Promise<OrganizationDeleteResult> => {
+    requireRole(['platform_admin']);
+    const target = db.organizations.find((o) => o.id === orgId);
+    if (!target) throw new Error('المؤسسة غير موجودة.');
+    if (confirmationName.trim() !== target.name.trim()) {
+      throw new Error('اكتب اسم المؤسسة حرفياً كما هو لتأكيد الحذف النهائي.');
+    }
+    const result = await deleteOrganizationCascade(orgId, target.name, {
+      uid: session?.userId ?? 'platform_admin',
+      name: session?.name ?? 'Platform Admin',
+    });
+    if (result.failures.length > 0) {
+      throw new Error(
+        `لم يكتمل حذف المؤسسة. حُذف ${result.deletedDocuments} مستنداً وفُصل ${result.detachedAccounts} حساباً، وبقي: ${result.failures.join('، ')}. غالباً تحتاج نشر قواعد مِتجار المجهزة على قاعدة مِتجار فقط ثم إعادة المحاولة؛ لم تُحذف المؤسسة نفسها بعد.`
+      );
+    }
+    recordAudit(null, 'platform.organization_deleted', `${target.name} (${orgId})`);
+    setDb((prev) => ({
+      ...prev,
+      organizations: prev.organizations.filter((o) => o.id !== orgId),
+      stores: prev.stores.filter((x) => x.orgId !== orgId),
+      branches: prev.branches.filter((x) => x.orgId !== orgId),
+      categories: prev.categories.filter((x) => x.orgId !== orgId),
+      optionGroups: prev.optionGroups.filter((x) => x.orgId !== orgId),
+      addonGroups: prev.addonGroups.filter((x) => x.orgId !== orgId),
+      products: prev.products.filter((x) => x.orgId !== orgId),
+      branchOverrides: prev.branchOverrides.filter((x) => x.orgId !== orgId),
+      offers: prev.offers.filter((x) => x.orgId !== orgId),
+      offerHistory: prev.offerHistory.filter((x) => x.orgId !== orgId),
+      banners: prev.banners.filter((x) => x.orgId !== orgId),
+      accounts: prev.accounts.filter((x) => x.orgId !== orgId),
+      invitations: prev.invitations.filter((x) => x.organizationId !== orgId),
+      orders: prev.orders.filter((x) => x.orgId !== orgId),
+      customers: prev.customers.filter((x) => x.orgId !== orgId),
+      domains: prev.domains.filter((x) => x.orgId !== orgId),
+      auditLogs: prev.auditLogs.filter((x) => x.orgId !== orgId),
+    }));
+    return result;
   };
 
   /**
@@ -2506,6 +2566,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         hasPermission,
         createStoreWithOrganization,
         toggleOrganizationStatus,
+        deleteOrganization,
         updatePlatformSettings,
         toggleAccountActive,
         renameAccount,
@@ -2540,6 +2601,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         inviteEmployee,
         revokeInvitation,
         updateStaffAccount,
+        deleteEmployee,
         addCustomDomain,
         deleteCustomDomain,
         placeCustomerOrder,

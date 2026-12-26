@@ -574,14 +574,14 @@ service cloud.firestore {
             incoming().isActive == existing().isActive &&
             incoming().updatedAt == request.time
           ) ||
-          // Action 2: Organization Manager updates employee branch/permissions/status within their OWN org
-          // (never a platform-admin account, whatever its users doc says)
+          // Action 2: Organization Manager edits own employee name/branch/
+          // permissions/status (never a platform-admin account)
           (
             !hasActivePlatformAdminRecord(uid) &&
             existing().role == 'employee' &&
             existing().organizationId is string &&
             isOrgManager(existing().organizationId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['branchIds', 'permissions', 'isActive', 'updatedAt']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'branchIds', 'permissions', 'isActive', 'updatedAt']) &&
             incoming().role == existing().role &&
             incoming().organizationId == existing().organizationId &&
             incoming().updatedAt == request.time
@@ -627,10 +627,41 @@ service cloud.firestore {
             incoming().permissions == get(/databases/$(database)/documents/invitations/$(incoming().claimedInviteId)).data.permissions &&
             incoming().isActive == true &&
             incoming().updatedAt == request.time
+          ) ||
+          // Action 5: Org manager removes own employee, or platform admin
+          // detaches manager/employee while deleting the organization.
+          // Account becomes a plain customer; never a platform admin.
+          (
+            !hasActivePlatformAdminRecord(uid) &&
+            existing().role in ['employee', 'organization_manager'] &&
+            existing().organizationId is string &&
+            (isPlatformAdmin() ||
+              (existing().role == 'employee' && isOrgManager(existing().organizationId))) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'organizationId', 'branchIds', 'permissions', 'isActive', 'updatedAt']) &&
+            incoming().role == 'customer' &&
+            incoming().organizationId == null &&
+            incoming().branchIds.size() == 0 &&
+            incoming().permissions.size() == 0 &&
+            incoming().isActive == true &&
+            incoming().updatedAt == request.time
           )
         );
 
       allow delete: if false;
+    }
+
+    // Surviving platform audit (e.g. organization deletion): admin only.
+    match /platformAuditLogs/{logId} {
+      allow get, list: if isPlatformAdmin();
+      allow create: if isPlatformAdmin() &&
+        incoming().keys().hasOnly(['action', 'organizationId', 'organizationName', 'actorId', 'actorName', 'createdAt']) &&
+        incoming().action is string && incoming().action.size() <= 80 &&
+        isValidId(incoming().organizationId) &&
+        incoming().organizationName is string && incoming().organizationName.size() <= 160 &&
+        incoming().actorId == request.auth.uid &&
+        incoming().actorName is string && incoming().actorName.size() <= 120 &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // --- 4. Verified & Expiring Role Invitations ---
@@ -679,7 +710,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if false;
+      allow delete: if isPlatformAdmin();
     }
 
     // --- 4b. Slug Indexes (public link resolution + slug uniqueness) ---
@@ -800,7 +831,7 @@ service cloud.firestore {
             existing().status == 'activated' &&
             incoming().status == 'used')
         );
-      allow delete: if false;
+      allow delete: if isPlatformAdmin();
     }
 
     // Encrypted per-organization Moyasar secrets and webhook event
@@ -847,7 +878,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if isPlatformAdmin();
 
       match /stores/{storeId} {
         allow get: if isValidId(storeId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
@@ -868,7 +899,7 @@ service cloud.firestore {
             (isOrgManager(orgId) && isOrgActive(orgId) &&
               incoming().get('templateConfig', null) == existing().get('templateConfig', null))
           );
-        allow delete: if false;
+        allow delete: if isPlatformAdmin();
       }
 
       match /branches/{branchId} {
@@ -894,8 +925,7 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
         allow delete: if isValidId(branchId) &&
-          isOrgManager(orgId) &&
-          isOrgActive(orgId);
+          (isPlatformAdmin() || (isOrgManager(orgId) && isOrgActive(orgId)));
       }
 
       match /categories/{catId} {
@@ -913,8 +943,8 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
         allow delete: if isValidId(catId) &&
-          isOrgActive(orgId) &&
-          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+          (isPlatformAdmin() || (isOrgActive(orgId) &&
+            (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'))));
       }
 
       match /optionGroups/{groupId} {
@@ -931,8 +961,8 @@ service cloud.firestore {
           incoming().id == existing().id &&
           incoming().orgId == existing().orgId;
         allow delete: if isValidId(groupId) &&
-          isOrgActive(orgId) &&
-          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+          (isPlatformAdmin() || (isOrgActive(orgId) &&
+            (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'))));
       }
 
       match /addonGroups/{groupId} {
@@ -949,8 +979,8 @@ service cloud.firestore {
           incoming().id == existing().id &&
           incoming().orgId == existing().orgId;
         allow delete: if isValidId(groupId) &&
-          isOrgActive(orgId) &&
-          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+          (isPlatformAdmin() || (isOrgActive(orgId) &&
+            (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'))));
       }
 
       match /products/{productId} {
@@ -968,8 +998,8 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
         allow delete: if isValidId(productId) &&
-          isOrgActive(orgId) &&
-          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'));
+          (isPlatformAdmin() || (isOrgActive(orgId) &&
+            (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'))));
       }
 
       match /branchOverrides/{overrideId} {
@@ -997,10 +1027,10 @@ service cloud.firestore {
           );
 
         allow delete: if isValidId(overrideId) &&
-          isOrgActive(orgId) && (
+          (isPlatformAdmin() || (isOrgActive(orgId) && (
             isOrgManager(orgId) ||
             (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, existing().branchId))
-          );
+          )));
       }
 
       match /offers/{offerId} {
@@ -1018,8 +1048,7 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
         allow delete: if isValidId(offerId) &&
-          isOrgActive(orgId) &&
-          isOrgManager(orgId);
+          (isPlatformAdmin() || (isOrgActive(orgId) && isOrgManager(orgId)));
       }
 
       match /offerHistory/{entryId} {
@@ -1029,7 +1058,8 @@ service cloud.firestore {
           isOrgActive(orgId) &&
           isOrgManager(orgId) &&
           isValidOfferHistory(incoming(), orgId, entryId);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isPlatformAdmin();
       }
 
       match /banners/{bannerId} {
@@ -1047,8 +1077,7 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
         allow delete: if isValidId(bannerId) &&
-          isOrgActive(orgId) &&
-          isOrgManager(orgId);
+          (isPlatformAdmin() || (isOrgActive(orgId) && isOrgManager(orgId)));
       }
 
       match /orders/{orderId} {
@@ -1101,7 +1130,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time;
 
-        allow delete: if false;
+        allow delete: if isPlatformAdmin();
       }
 
       match /customers/{customerId} {
@@ -1147,7 +1176,7 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if false;
+        allow delete: if isPlatformAdmin();
       }
 
       match /domains/{domainId} {
@@ -1168,8 +1197,7 @@ service cloud.firestore {
           incoming().sslStatus in ['pending', 'issued'] &&
           incoming().diff(existing()).affectedKeys().hasOnly(['dnsStatus', 'sslStatus']);
         allow delete: if isValidId(domainId) &&
-          isOrgActive(orgId) &&
-          isOrgManager(orgId);
+          (isPlatformAdmin() || (isOrgActive(orgId) && isOrgManager(orgId)));
       }
 
       // Payment attempts (including encrypted intent client secrets)
@@ -1215,7 +1243,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
           incoming().status in ['pending', 'confirmed', 'cancelled', 'completed'] &&
           incoming().updatedAt == request.time;
-        allow delete: if false;
+        allow delete: if isPlatformAdmin();
       }
 
       match /auditLogs/{logId} {
@@ -1224,7 +1252,8 @@ service cloud.firestore {
         allow create: if isValidId(logId) &&
           isOrgStaffOrAdmin(orgId) &&
           isValidAuditLogCreate(incoming(), orgId, logId);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isPlatformAdmin();
       }
     }
   }

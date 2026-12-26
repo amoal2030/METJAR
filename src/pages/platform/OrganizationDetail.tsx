@@ -11,6 +11,7 @@ import {
   Power,
   Save,
   Store,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -93,9 +94,12 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
     renameAccount,
     toggleAccountActive,
     revokeInvitation,
+    deleteOrganization,
   } = usePlatform();
   const { showToast } = useToast();
   const [saving, setSaving] = useState<string | null>(null);
+  const [deleteStep, setDeleteStep] = useState(0);
+  const [deleteName, setDeleteName] = useState('');
 
   const store = db.stores.find((st) => st.orgId === org.id);
   const branches = db.branches.filter((b) => b.orgId === org.id);
@@ -799,7 +803,37 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
             ? t(language, 'تعليق المؤسسة', 'Suspend Organization')
             : t(language, 'تفعيل المؤسسة', 'Activate Organization')}
         </button>
+        <button type="button" onClick={() => { setDeleteStep(1); setDeleteName(''); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 text-rose-700 text-xs font-bold">
+          <Trash2 className="w-3.5 h-3.5" />
+          {t(language, 'حذف المؤسسة نهائياً', 'Delete organization permanently')}
+        </button>
       </div>
+
+      {deleteStep > 0 && (
+        <div className="rounded-xl border-2 border-rose-300 bg-rose-50 dark:bg-rose-950/30 p-4 space-y-3">
+          <h4 className="font-bold text-rose-700">{t(language, 'تحذير: حذف نهائي لا رجعة فيه', 'Warning: permanent deletion, no undo')}</h4>
+          <p className="text-xs leading-relaxed text-rose-900 dark:text-rose-200">
+            {t(language, 'سيُحذف متجر المؤسسة وفروعها ومنتجاتها وتصنيفاتها وطلباتها ومواعيدها وموظفوها وطلبات خدماتها ودعواتها، ويُفصل مديرها وموظفوها عنها فوراً. لن تُلمس أي مؤسسة أخرى.', 'The store, branches, products, categories, orders, appointments, staff, service requests and invitations will be deleted, and its manager/staff detached immediately. No other organization is touched.')}
+          </p>
+          {deleteStep === 1 ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setDeleteStep(0)} className={outlineButton}>{t(language, 'إلغاء', 'Cancel')}</button>
+              <button type="button" onClick={() => setDeleteStep(2)} className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">{t(language, 'فهمت، أكمل الحذف', 'I understand, continue')}</button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold">{t(language, `للتأكيد الأخير اكتب اسم المؤسسة حرفياً: ${org.name}`, `Type the organization name exactly: ${org.name}`)}</label>
+              <input value={deleteName} onChange={(e) => setDeleteName(e.target.value)} className={inputClass} />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setDeleteStep(0)} className={outlineButton}>{t(language, 'إلغاء', 'Cancel')}</button>
+                <button type="button" disabled={deleteName.trim() !== org.name.trim() || saving === 'delete-org'} onClick={() => void runSave('delete-org', async () => { await deleteOrganization(org.id, deleteName); onClose(); }, 'تم حذف المؤسسة نهائياً بكل بياناتها.', 'Organization permanently deleted.')} className="px-4 py-2 rounded-lg bg-rose-700 disabled:opacity-40 text-white text-xs font-bold">
+                  {saving === 'delete-org' ? t(language, 'جاري حذف المؤسسة وبياناتها...', 'Deleting...') : t(language, 'نعم، احذف المؤسسة نهائياً', 'Yes, delete permanently')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
