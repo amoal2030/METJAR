@@ -15,7 +15,7 @@ import {
   mobileAppRequestDetails,
   mobileAppRequestUrl,
   mobileAppStatusLabelAr,
-  mobileAppStoreFeesAr,
+  MOBILE_APP_SERVICE_FEE_LABEL_AR,
   type MobileAppPlatform,
 } from '../../../services/serviceRequests';
 
@@ -44,7 +44,6 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
   const [appName, setAppName] = useState(store.name);
   const [iconUrl, setIconUrl] = useState('');
   const [description, setDescription] = useState(store.description ?? '');
-  const [storeAccount, setStoreAccount] = useState('');
   const [notes, setNotes] = useState('');
   const [sending, setSending] = useState(false);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
@@ -69,7 +68,6 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
     appName: appName.trim(),
     iconUrl,
     description,
-    storeAccount,
     notes,
   };
 
@@ -128,8 +126,8 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
         <p className="mt-2 text-sm leading-7 text-stone-600 dark:text-stone-300">
           {t(
             language,
-            'نغلّف موقع متجرك باستخدام فلاتر وننشره تطبيقاً باسمك على متاجر الجوال، فيطلب عميلك من التطبيق بنفس منتجاتك وطلباتك هنا. املأ الطلب وسيصلك صاحب مِتجار واتساب لإتمام الاتفاق والدفع.',
-            'We wrap your store website with Flutter and publish it as an app under your name on the mobile stores, with the same products and orders. Fill in the request and the platform owner will contact you on WhatsApp.'
+            'نغلّف موقع متجرك باستخدام فلاتر وننشره تطبيقاً باسم متجرك في حساب مطوّر مِتجار على Google Play وApp Store، فلا تحتاج حساب مطوّر خاصاً ولا تدفع رسوم متاجر مباشرة. فيطلب عميلك من التطبيق بنفس منتجاتك وطلباتك هنا.',
+            'We wrap your store website with Flutter and publish it under your store name in the METJAR developer account on Google Play and the App Store — no developer account or direct store fees needed from you.'
           )}
         </p>
 
@@ -156,15 +154,13 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
         </div>
 
         <div className="mt-4 rounded-xl bg-[#FAF7F0] p-4 text-sm leading-7 dark:bg-stone-950">
-          <div className="font-black">{t(language, 'رسوم المتاجر', 'Store fees')}</div>
-          {mobileAppStoreFeesAr(platform).map((fee) => (
-            <div key={fee}>{fee}</div>
-          ))}
+          <div className="font-black">{t(language, 'رسوم الخدمة', 'Service fee')}</div>
+          <div>{MOBILE_APP_SERVICE_FEE_LABEL_AR}</div>
           <p className="text-stone-600 dark:text-stone-400">
             {t(
               language,
-              'رسوم المتاجر تُدفع لحسابات المتاجر باسم مؤسستك، ورسم خدمة التغليف والنشر يُتفق عليه واتساب مع صاحب مِتجار قبل البدء.',
-              'Store fees are paid to the store accounts under your organization; the wrapping and publishing service fee is agreed on WhatsApp before starting.'
+              'تشمل تغليف موقعك بفلاتر والنشر في حساب مطوّر مِتجار والتحديثات الأساسية. كلفة حسابات المتاجر على صاحب مِتجار، وأنت تدفع رسوم الخدمة السنوية لمِتجار فقط.',
+              'Covers Flutter wrapping, publishing in the METJAR developer account, and basic updates. Store account costs are on METJAR; you only pay the annual service fee.'
             )}
           </p>
         </div>
@@ -196,18 +192,7 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
               className={inputClass}
             />
           </label>
-          <label className="block">
-            <span className={labelClass}>
-              {t(language, 'حساب المتجر إن وجد', 'Store account if you have one')}
-            </span>
-            <input
-              value={storeAccount}
-              onChange={(e) => setStoreAccount(e.target.value)}
-              placeholder={t(language, 'بريد حساب Google Play أو Apple، أو اتركه فارغاً', 'Google Play or Apple account email, or leave empty')}
-              className={inputClass}
-            />
-          </label>
-          <label className="block">
+          <label className="block sm:col-span-2">
             <span className={labelClass}>{t(language, 'ملاحظات', 'Notes')}</span>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} className={inputClass} />
           </label>

@@ -19,7 +19,7 @@ const input = {
   notes: '',
 };
 
-test('mobile app: store fees shown exactly as stated, per platform', () => {
+test('mobile app: developer-account costs kept internal, per platform', () => {
   assert.deepEqual(mobileAppStoreFeesAr('android'), ['Google Play: 25 ريالاً لمدة سنة']);
   assert.deepEqual(mobileAppStoreFeesAr('ios'), ['Apple App Store: 99 دولاراً لمدة سنة']);
   assert.equal(mobileAppStoreFeesAr('both').length, 2);
@@ -29,13 +29,15 @@ test('mobile app: request details and WhatsApp carry app data, no invented servi
   const details = mobileAppRequestDetails(input);
   assert.match(details, /طلب تطبيق جوال: برستد مشوار/);
   assert.match(details, /أندرويد وآيفون معاً/);
-  assert.match(details, /25 ريالاً لمدة سنة/);
-  assert.match(details, /99 دولاراً لمدة سنة/);
+  assert.match(details, /النشر: في حساب مطوّر مِتجار/);
+  assert.match(details, /رسوم خدمة سنوية تُحدد عند الطلب واتساب/);
+  assert.doesNotMatch(details, /25 ريالاً|99 دولاراً/);
   assert.ok(details.length <= 1000);
   const url = decodeURIComponent(mobileAppRequestUrl(input));
   assert.match(url, /تغليف موقع متجري بفلاتر/);
-  assert.match(url, /الاتفاق على رسم خدمة التغليف والنشر/);
-  assert.doesNotMatch(url, /رسم خدمة التغليف والنشر: \d/);
+  assert.match(url, /حساب مطوّر مِتجار، ولا أحتاج حساب مطوّر خاصاً/);
+  assert.match(url, /رسوم خدمة سنوية تُحدد عند الطلب واتساب/);
+  assert.doesNotMatch(url, /25 ريالاً|99 دولاراً/);
 });
 
 test('mobile app: statuses and prepared rules kind', () => {
@@ -49,6 +51,9 @@ test('mobile app: statuses and prepared rules kind', () => {
     'utf8'
   );
   assert.match(section, /طلب تطبيق جوال لمتجرك/);
-  assert.match(section, /رسوم المتاجر تُدفع لحسابات المتاجر/);
+  assert.match(section, /حساب مطوّر مِتجار/);
+  assert.match(section, /لا تحتاج حساب مطوّر خاصاً ولا تدفع رسوم متاجر مباشرة/);
+  assert.match(section, /التحديثات الأساسية/);
+  assert.doesNotMatch(section, /حساب المتجر إن وجد/);
   assert.match(section, /kind: 'mobile_app'/);
 });

@@ -113,6 +113,7 @@ export function autoImagesRequestDetails(productCount: number): string {
 export type MobileAppPlatform = 'android' | 'ios' | 'both';
 export const GOOGLE_PLAY_FEE_LABEL_AR = '25 ريالاً لمدة سنة';
 export const APPLE_STORE_FEE_LABEL_AR = '99 دولاراً لمدة سنة';
+export const MOBILE_APP_SERVICE_FEE_LABEL_AR = 'رسوم خدمة سنوية تُحدد عند الطلب واتساب';
 
 export function mobileAppPlatformLabelAr(platform: MobileAppPlatform): string {
   return platform === 'android' ? 'أندرويد (Google Play)' : platform === 'ios' ? 'آيفون (App Store)' : 'أندرويد وآيفون معاً';
@@ -137,10 +138,10 @@ export function mobileAppRequestDetails(input: MobileAppRequestInput): string {
   return [
     `طلب تطبيق جوال: ${input.appName}`,
     `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
-    ...mobileAppStoreFeesAr(input.platform).map((f) => `رسم المتجر: ${f}`),
+    'النشر: في حساب مطوّر مِتجار',
+    `الرسوم: ${MOBILE_APP_SERVICE_FEE_LABEL_AR}`,
     input.iconUrl?.trim() ? `الأيقونة: ${input.iconUrl.trim()}` : '',
     input.description?.trim() ? `الوصف: ${input.description.trim()}` : '',
-    input.storeAccount?.trim() ? `حساب المتجر: ${input.storeAccount.trim()}` : 'حساب المتجر: لا يوجد بعد',
     input.notes?.trim() ? `ملاحظات: ${input.notes.trim()}` : '',
   ].filter(Boolean).join(' · ').slice(0, 1000);
 }
@@ -151,12 +152,12 @@ export function mobileAppRequestUrl(input: MobileAppRequestInput): string {
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     `اسم التطبيق: ${input.appName}`,
     `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
-    ...mobileAppStoreFeesAr(input.platform).map((f) => `رسم المتجر: ${f}`),
+    'النشر في حساب مطوّر مِتجار، ولا أحتاج حساب مطوّر خاصاً',
+    MOBILE_APP_SERVICE_FEE_LABEL_AR,
     ...(input.iconUrl?.trim() ? [`رابط الأيقونة: ${input.iconUrl.trim()}`] : []),
     ...(input.description?.trim() ? [`وصف التطبيق: ${input.description.trim()}`] : []),
-    input.storeAccount?.trim() ? `حساب المتجر: ${input.storeAccount.trim()}` : 'لا يوجد حساب متجر بعد',
     ...(input.notes?.trim() ? [`ملاحظات: ${input.notes.trim()}`] : []),
-    'أرجو تغليف موقع متجري بفلاتر ونشر التطبيق باسمي، والاتفاق على رسم خدمة التغليف والنشر.',
+    'أرجو تغليف موقع متجري بفلاتر ونشره في حساب مطوّر مِتجار، وإخباري برسوم الخدمة السنوية.',
   ]);
 }
 export function mobileAppStatusLabelAr(status: string): string {
