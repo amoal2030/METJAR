@@ -107,7 +107,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       showToast(
         t(
           language,
-          `تم إنشاء دعوة الموظف ${invitation.invitedEmail}. لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من بوابة الموظفين بنفس هذا البريد لتفعيل حسابه.`,
+          `تم إنشاء دعوة الموظف ${invitation.invitedEmail}. لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من مكان الدخول الواحد في مِتجار بنفس هذا البريد، وستفتح لوحته تلقائياً.`,
           `Employee invitation created for ${invitation.invitedEmail}. No email is sent automatically; tell the employee to sign in from the employee portal with this exact email.`
         ),
         'success'
@@ -337,7 +337,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           <p className="text-[11px] text-stone-500">
             {t(
               language,
-              'لن يُرسل بريد إلى الموظف. أخبره أن يفعّل حسابه عبر بوابة الموظفين باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المدعو أعلاه.',
+              'لن يُرسل بريد إلى الموظف. أخبره أن يفعّل حسابه من مكان الدخول الواحد في مِتجار (عندي دعوة؟) باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المدعو أعلاه.',
               'No email will be sent to the employee. Tell them to activate via the Employee Portal with their own password or Google, using the exact invited email above.'
             )}
           </p>

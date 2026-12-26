@@ -35,6 +35,7 @@ import {
   AuthAttemptResult,
   acceptRoleInvitation,
   completePendingCredentialLink,
+  completePendingCredentialLinkUnified,
   createFirestoreInvitation,
   fetchPendingInvitationsForCurrentUser,
   linkEmailPasswordToSignedInAccount,
@@ -44,6 +45,8 @@ import {
   resendVerificationEmail,
   signInCustomerWithGoogle,
   signInWithEmailForPortal,
+  signInUnifiedWithEmail,
+  signInUnifiedWithGoogle,
   signInWithGoogleForPortal,
   signOutFirebase,
   subscribeFirebaseAuthSession,
@@ -175,6 +178,14 @@ interface PlatformContextValue {
   signInCustomerGoogle: () => Promise<AuthAttemptResult>;
   resendVerificationEmail: () => Promise<void>;
   signInPortalEmail: (email: string, password: string, portalRole: AuthPortalRole) => Promise<AuthAttemptResult>;
+  /** Unified sign-in: one place for everyone; role resolved from Firestore. */
+  signInUnifiedGoogle: () => Promise<AuthAttemptResult>;
+  signInUnifiedEmail: (email: string, password: string) => Promise<AuthAttemptResult>;
+  linkPendingGoogleUnified: (
+    email: string,
+    password: string,
+    pendingCredential: AuthCredential
+  ) => Promise<AuthAttemptResult>;
   signInPortalGoogle: (portalRole: AuthPortalRole) => Promise<AuthAttemptResult>;
   linkPendingGoogleWithPassword: (
     email: string,
@@ -736,6 +747,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
   const signInPortalGoogle = async (portalRole: AuthPortalRole) => {
     const res = await signInWithGoogleForPortal(portalRole);
+    if (res.session) setSession(res.session);
+    return res;
+  };
+
+  const signInUnifiedGoogle = async () => {
+    const res = await signInUnifiedWithGoogle();
+    if (res.session) setSession(res.session);
+    return res;
+  };
+
+  const signInUnifiedEmail = async (email: string, password: string) => {
+    const res = await signInUnifiedWithEmail(email, password);
+    if (res.session) setSession(res.session);
+    return res;
+  };
+
+  const linkPendingGoogleUnified = async (
+    email: string,
+    password: string,
+    pendingCredential: AuthCredential
+  ) => {
+    const res = await completePendingCredentialLinkUnified(email, password, pendingCredential);
     if (res.session) setSession(res.session);
     return res;
   };
@@ -2371,6 +2404,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         resendVerificationEmail,
         signInPortalEmail,
         signInPortalGoogle,
+        signInUnifiedGoogle,
+        signInUnifiedEmail,
+        linkPendingGoogleUnified,
         linkPendingGoogleWithPassword,
         registerInvitedAccount,
         requestPasswordReset: requestPasswordResetForPortal,

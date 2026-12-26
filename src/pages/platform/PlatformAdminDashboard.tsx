@@ -378,7 +378,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       showToast(
         t(
           language,
-          `تم إصدار دعوة مدير مؤسسة "${inviteOrg.name}" للبريد ${invitation.invitedEmail}. يفعّلها المدير من بوابة مديري المؤسسات بالبريد نفسه.`,
+          `تم إصدار دعوة مدير مؤسسة "${inviteOrg.name}" للبريد ${invitation.invitedEmail}. يفعّلها المدير من مكان الدخول الواحد في مِتجار بالبريد نفسه، وستفتح لوحة مؤسسته تلقائياً.`,
           `Manager invitation for "${inviteOrg.name}" issued to ${invitation.invitedEmail}.`
         ),
         'success'
@@ -1356,7 +1356,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           inviteOrg
             ? t(
                 language,
-                `دعوة لإدارة مؤسسة "${inviteOrg.name}" فقط. يفعّلها المدير من بوابة مديري المؤسسات بالبريد نفسه (Google أو بريد مؤكد)، وتنتهي بعد 7 أيام.`,
+                `دعوة لإدارة مؤسسة "${inviteOrg.name}" فقط. يفعّلها المدير من مكان الدخول الواحد في مِتجار بالبريد نفسه (Google أو بريد مؤكد)، وتنتهي بعد 7 أيام.`,
                 `Invitation to manage "${inviteOrg.name}" only. The manager activates it from the organization-manager portal with the same email; it expires in 7 days.`
               )
             : undefined

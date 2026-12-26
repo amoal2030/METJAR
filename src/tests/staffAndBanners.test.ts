@@ -254,7 +254,7 @@ test('invitation copy is honest: created, no email sent', () => {
   const ops = read('src/pages/org/sections/OperationsAndSettingsSections.tsx');
   assert.ok(!ops.includes('تم إرسال دعوة الموظف'), 'must not claim an email was sent');
   assert.match(ops, /تم إنشاء دعوة الموظف/);
-  assert.match(ops, /لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من بوابة الموظفين بنفس هذا البريد/);
+  assert.match(ops, /لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من مكان الدخول الواحد في مِتجار بنفس هذا البريد/);
   assert.match(ops, /computeCustomerStats\(/);
 });
 

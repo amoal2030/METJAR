@@ -96,23 +96,22 @@ test('PlatformContext subscribes org manager (own org) to orders/customers', () 
   );
 });
 
-test('LandingAndAuthPage clears login fields and separates portal autofill', () => {
+test('LandingAndAuthPage has one unified sign-in card, no portal tabs', () => {
   const source = readFileSync(
     new URL('../pages/LandingAndAuthPage.tsx', import.meta.url),
     'utf8'
   );
-  const switchBody = source.slice(
-    source.indexOf('const handlePortalSwitch'),
-    source.indexOf('const handleCustomerGoogleSignIn')
-  );
-  assert.match(switchBody, /setLoginEmail\(''\)/);
-  assert.match(switchBody, /setLoginPassword\(''\)/);
-  // Distinct id/name/autoComplete section per portal.
-  assert.match(source, /id=\{`\$\{portalRole\}-login-email`\}/);
-  assert.match(source, /autoComplete=\{`section-\$\{portalRole\} username`\}/);
-  assert.match(source, /autoComplete=\{`section-\$\{portalRole\} current-password`\}/);
-  assert.match(source, /id="platform-admin-login-email"/);
-  assert.match(source, /name="platform-admin-email"/);
-  assert.match(source, /autoComplete="section-platform-admin username"/);
-  assert.match(source, /autoComplete="section-platform-admin current-password"/);
+  // One place for everyone: Google big, or account email/password.
+  assert.match(source, /الدخول بجوجل/);
+  assert.match(source, /أو بالحساب/);
+  assert.match(source, /نسيت كلمة المرور؟/);
+  assert.match(source, /افتح حساب مؤسستك/);
+  // No role portal tabs/gates in the sign-in UI.
+  assert.doesNotMatch(source, /portalTabs|بوابة العملاء|بوابة الموظفين|بوابة مديري المؤسسات|بوابة مدير المنصة/);
+  // Single unified autofill section.
+  assert.match(source, /id="unified-login-email"/);
+  assert.match(source, /autoComplete="section-unified username"/);
+  assert.match(source, /autoComplete="section-unified current-password"/);
+  // Centered single card as approved in the preview.
+  assert.match(source, /max-w-\[460px\] mx-auto/);
 });

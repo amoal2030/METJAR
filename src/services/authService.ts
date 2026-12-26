@@ -120,7 +120,7 @@ export function canAcceptRoleInvitation(params: {
 }
 
 export const PLATFORM_ADMIN_INVITATION_REJECTED_MESSAGE =
-  'حسابك مدير منصة، ولا يمكن قبول دعوة مؤسسة أو موظف به أو تغيير دوره. ادخل من بوابة مدير المنصة.';
+  'حسابك مدير منصة، ولا يمكن قبول دعوة مؤسسة أو موظف به أو تغيير دوره. سجّل الدخول بحسابك وستفتح لوحة المنصة تلقائياً.';
 
 export function assertCanAcceptRoleInvitation(params: {
   hasActivePlatformAdminRecord: boolean;
@@ -313,6 +313,116 @@ export async function signInCustomerWithGoogle(): Promise<AuthAttemptResult> {
     return { status: 'authenticated', session };
   } catch (error) {
     throw new Error(mapAuthErrorToArabic(error, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.'));
+  }
+}
+
+/**
+ * Unified sign-in (approved by محمد 2026-12-26): one place for
+ * everyone — Google or email/password, no portal tabs. The role is
+ * resolved strictly from Firestore (platform_admins record wins, then
+ * users/{uid}.role, default customer) and the app routes by that
+ * resolved role. Choosing a sign-in method never grants a role:
+ * there is no self-promotion, and invitations still activate only
+ * through the verified pending-invitation flow.
+ */
+export type UnifiedDestination = 'platform' | 'organization' | 'customer';
+
+export function resolveUnifiedDestination(role: UserRole): UnifiedDestination {
+  if (role === 'platform_admin') return 'platform';
+  if (role === 'organization_manager' || role === 'employee') return 'organization';
+  return 'customer';
+}
+
+export function isUnifiedLoginMethodAllowed(method: LoginMethod): boolean {
+  return method === 'google' || method === 'password';
+}
+
+export async function signInUnifiedWithGoogle(): Promise<AuthAttemptResult> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  try {
+    const cred = await signInWithPopup(services.auth, buildGoogleProvider());
+    await cred.user.reload().catch(() => undefined);
+    await cred.user.getIdToken(true).catch(() => undefined);
+    const session = await resolveUserSessionFromFirestore(cred.user);
+    return { status: 'authenticated', session };
+  } catch (error: unknown) {
+    const firebaseErr = error as {
+      code?: string;
+      customData?: { email?: string };
+    };
+    if (firebaseErr.code === 'auth/account-exists-with-different-credential') {
+      const pendingCredential = OAuthProvider.credentialFromError(
+        error as Parameters<typeof OAuthProvider.credentialFromError>[0]
+      );
+      const email = firebaseErr.customData?.email ?? '';
+      if (pendingCredential) {
+        return {
+          status: 'needs_password_link',
+          email,
+          pendingCredential,
+          message:
+            'يوجد حساب مسجل مسبقاً بالبريد الإلكتروني وكلمة المرور. أدخل كلمة المرور للتحقق من هويتك وربط حساب Google بأمان.',
+        };
+      }
+    }
+    throw new Error(
+      mapAuthErrorToArabic(error, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.')
+    );
+  }
+}
+
+export async function signInUnifiedWithEmail(
+  email: string,
+  password: string
+): Promise<AuthAttemptResult> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  try {
+    const cred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
+    if (!cred.user.emailVerified) {
+      await sendEmailVerification(cred.user);
+      return {
+        status: 'needs_email_verification',
+        email: cred.user.email ?? email,
+        message: 'يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل قبل متابعة الدخول.',
+      };
+    }
+    const session = await resolveUserSessionFromFirestore(cred.user);
+    return { status: 'authenticated', session };
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر تسجيل الدخول بالبريد. تحقق من بياناتك وحاول مجدداً.');
+  }
+}
+
+/**
+ * Unified variant of the pending-credential link: after proving the
+ * password, the resolved Firestore role decides the destination; no
+ * portal choice is involved and no role is granted by linking.
+ */
+export async function completePendingCredentialLinkUnified(
+  email: string,
+  password: string,
+  pendingCredential: AuthCredential
+): Promise<AuthAttemptResult> {
+  const services = getFirebaseServices();
+  if (!services) {
+    throw new Error('إعدادات Firebase غير مكتملة في البيئة.');
+  }
+  try {
+    const userCred = await signInWithEmailAndPassword(services.auth, email.trim(), password);
+    if (!userCred.user.emailVerified) {
+      throw new Error('يجب أن يكون البريد الإلكتروني مؤكداً قبل ربط مزود دخول آخر.');
+    }
+    await linkWithCredential(userCred.user, pendingCredential);
+    const session = await resolveUserSessionFromFirestore(userCred.user);
+    return { status: 'authenticated', session };
+  } catch (error) {
+    throw toArabicFirebaseError(error, 'تعذر التحقق من كلمة المرور وربط حساب Google. حاول مجدداً.');
   }
 }
 

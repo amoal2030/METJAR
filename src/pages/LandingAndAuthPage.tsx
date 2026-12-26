@@ -26,7 +26,7 @@ import { usePlatform } from '../contexts/PlatformContext';
 import { useToast } from '../contexts/ToastContext';
 import { BrandMark } from '../components/common/BrandMark';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
-import { AuthPortalRole, RoleInvitation } from '../types/metjar';
+import { RoleInvitation } from '../types/metjar';
 import { t } from '../utils/i18n';
 import { storefrontPath } from '../utils/storefrontRouting';
 import { isEmailAlreadyInUseError } from '../services/firebaseErrors';
@@ -50,7 +50,6 @@ interface LandingAndAuthPageProps {
 interface PendingLinkState {
   email: string;
   pendingCredential: AuthCredential;
-  portalRole: AuthPortalRole;
   message: string;
 }
 
@@ -63,10 +62,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     authError,
     firebaseReady,
     pendingInvitations,
-    signInCustomerGoogle,
-    signInPortalEmail,
-    signInPortalGoogle,
-    linkPendingGoogleWithPassword,
+    signInUnifiedGoogle,
+    signInUnifiedEmail,
+    linkPendingGoogleUnified,
     registerInvitedAccount,
     requestPasswordReset,
     acceptInvitation,
@@ -75,10 +73,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   const { showToast } = useToast();
   const fbStatus = getFirebaseEnvStatus();
 
-  const [portalRole, setPortalRole] = useState<AuthPortalRole>('customer');
-  const [staffSubMode, setStaffSubMode] = useState<'login' | 'activate_invite'>('login');
-
-  // Login form (only for employee / organization_manager / platform_admin)
+  // Unified sign-in: one card for everyone (customer / employee /
+  // organization manager / platform admin). No portal tabs; the role
+  // is resolved from Firestore after sign-in and the app routes by it.
+  const [inviteMode, setInviteMode] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
@@ -161,50 +159,60 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   // Direct store links keep working either way.
   const showStoreDirectory = db.platformSettings.allowPublicStoreDirectory;
 
-  const handlePortalSwitch = (role: AuthPortalRole) => {
-    setPortalRole(role);
-    setStaffSubMode('login');
-    setPendingLink(null);
-    setVerificationNotice(null);
-    // Never carry credentials across portals: the platform admin's email
-    // must not appear pre-filled in the org-manager/employee portal
-    // (and vice versa). Each portal's inputs also have distinct
-    // name/id/autoComplete section tokens below so the browser's own
-    // autofill keeps the portals' saved logins apart.
-    setLoginEmail('');
-    setLoginPassword('');
-    setLinkConfirmPassword('');
+  const welcomeToast = (res: { session?: { name: string; role: string } }) => {
+    if (!res.session) return;
+    const roleAr =
+      res.session.role === 'platform_admin'
+        ? 'مدير منصة'
+        : res.session.role === 'organization_manager'
+          ? 'مدير مؤسسة'
+          : res.session.role === 'employee'
+            ? 'موظف'
+            : 'عميل';
+    showToast(
+      t(
+        language,
+        `مرحباً ${res.session.name}، تم تسجيل دخولك (${roleAr}) وفتحنا لك مكانك تلقائياً.`,
+        `Welcome ${res.session.name}, signed in and routed to your place automatically.`
+      ),
+      'success'
+    );
   };
 
-  const handleCustomerGoogleSignIn = async () => {
+  const handleUnifiedGoogleSignIn = async () => {
     setBusy(true);
+    setPendingLink(null);
     setVerificationNotice(null);
     try {
-      const res = await signInCustomerGoogle();
-      if (res.status === 'authenticated' && res.session) {
-        // A platform admin signing in through the customer gate stays a
-        // platform admin; never label that session as a customer.
-        showToast(
-          res.session.role === 'platform_admin'
-            ? t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كمدير منصة عبر Google.`, `Welcome ${res.session.name}, signed in as Platform Admin via Google.`)
-            : t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كعميل عبر Google.`, `Welcome ${res.session.name}, signed in via Google.`),
-          'success'
-        );
+      const res = await signInUnifiedGoogle();
+      if (res.status === 'needs_password_link' && res.pendingCredential) {
+        setPendingLink({
+          email: res.email || '',
+          pendingCredential: res.pendingCredential,
+          message:
+            res.message ||
+            t(
+              language,
+              'يوجد حساب مسجل بالبريد وكلمة المرور. أدخل كلمة المرور للتحقق وربط Google بأمان.',
+              'Account exists with password. Enter password to verify and safely link Google.'
+            ),
+        });
+        return;
       }
+      welcomeToast(res);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول عبر Google.', 'Google sign-in failed.'), 'error');
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.', 'Google sign-in failed.'), 'error');
     } finally {
       setBusy(false);
     }
   };
 
-  const handlePortalEmailLogin = async (e: React.FormEvent) => {
+  const handleUnifiedEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (portalRole === 'customer') return;
     setBusy(true);
     setVerificationNotice(null);
     try {
-      const res = await signInPortalEmail(loginEmail, loginPassword, portalRole);
+      const res = await signInUnifiedEmail(loginEmail, loginPassword);
       if (res.status === 'needs_email_verification') {
         setVerificationNotice(
           res.message ||
@@ -212,14 +220,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         );
         return;
       }
-      if (res.status === 'authenticated' && res.session) {
-        showToast(
-          t(language, `مرحباً ${res.session.name}، تم تسجيل الدخول بنجاح.`, `Welcome ${res.session.name}, signed in.`),
-          'success'
-        );
-      }
+      welcomeToast(res);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول.', 'Sign-in failed.'), 'error');
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول بالبريد. تحقق من بياناتك وحاول مجدداً.', 'Sign-in failed.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -253,56 +256,15 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     }
   };
 
-  const handlePortalGoogleLogin = async () => {
-    if (portalRole === 'customer') {
-      await handleCustomerGoogleSignIn();
-      return;
-    }
-    setBusy(true);
-    setPendingLink(null);
-    setVerificationNotice(null);
-    try {
-      const res = await signInPortalGoogle(portalRole);
-      if (res.status === 'needs_password_link' && res.pendingCredential) {
-        setPendingLink({
-          email: res.email || '',
-          pendingCredential: res.pendingCredential,
-          portalRole,
-          message:
-            res.message ||
-            t(
-              language,
-              'يوجد حساب مسجل بالبريد وكلمة المرور. أدخل كلمة المرور للتحقق وربط Google بأمان.',
-              'Account exists with password. Enter password to verify and safely link Google.'
-            ),
-        });
-        return;
-      }
-      if (res.status === 'authenticated' && res.session) {
-        showToast(
-          res.session.role === 'platform_admin'
-            ? t(language, `مرحباً ${res.session.name}، تم تسجيل دخولك كمدير منصة عبر Google.`, `Welcome ${res.session.name}, signed in as Platform Admin via Google.`)
-            : t(language, `مرحباً ${res.session.name}، تم تسجيل الدخول عبر Google بنجاح.`, `Welcome ${res.session.name}, signed in via Google.`),
-          'success'
-        );
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : t(language, 'تعذر تسجيل الدخول عبر Google.', 'Google sign-in failed.'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCompletePendingLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pendingLink) return;
     setBusy(true);
     try {
-      const res = await linkPendingGoogleWithPassword(
+      const res = await linkPendingGoogleUnified(
         pendingLink.email,
         linkConfirmPassword,
-        pendingLink.pendingCredential,
-        pendingLink.portalRole
+        pendingLink.pendingCredential
       );
       setPendingLink(null);
       setLinkConfirmPassword('');
@@ -321,7 +283,6 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
   const handleRegisterInvited = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (portalRole !== 'employee' && portalRole !== 'organization_manager') return;
     setBusy(true);
     setVerificationNotice(null);
     try {
@@ -337,7 +298,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           'Account credentials created and verification email sent. Verify your email, then sign in to accept your invitation.'
         )
       );
-      setStaffSubMode('login');
+      setInviteMode(false);
       setLoginEmail(inviteEmail);
       setInvitePassword('');
     } catch (err) {
@@ -345,7 +306,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       // The message shown is Arabic; detection uses the preserved
       // Firebase code on the error.
       if (isEmailAlreadyInUseError(err)) {
-        setStaffSubMode('login');
+        setInviteMode(false);
         setLoginEmail(inviteEmail);
         setInvitePassword('');
         showToast(
@@ -384,13 +345,6 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   };
 
   const DirArrow = isRtl ? ArrowLeft : ArrowRight;
-
-  const portalTabs: Array<{ role: AuthPortalRole; labelAr: string; labelEn: string }> = [
-    { role: 'customer', labelAr: 'العملاء', labelEn: 'Customer' },
-    { role: 'employee', labelAr: 'الموظفون', labelEn: 'Employee' },
-    { role: 'organization_manager', labelAr: 'مدير المؤسسة', labelEn: 'Org Manager' },
-    { role: 'platform_admin', labelAr: 'مدير المنصة', labelEn: 'Platform Admin' },
-  ];
 
   return (
     <div className="min-h-screen bg-[#FAF7F0] dark:bg-stone-950 text-[#171512] dark:text-stone-100">
@@ -436,8 +390,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         </div>
       </header>
 
-      {/* Hero + Auth Split */}
-      <section id="top" className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-8 pb-12 lg:pt-14 lg:pb-16">
+      {/* Unified sign-in: one card centered on the page (approved preview).
+          No portal tabs — Google or account, and the platform routes by
+          the Firestore-resolved role automatically. */}
+      <section id="top" className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-8 pb-12 lg:pt-12 lg:pb-16">
         <div className="flex items-center justify-end gap-2 mb-6">
           <button
             type="button"
@@ -457,574 +413,363 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          {/* Editorial Hero Column */}
-          <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl bg-[#171512] text-white p-7 sm:p-10 border border-[#171512]">
-            <div>
-              <p className="text-xs font-semibold text-[#C9A227] tracking-wide">
-                {t(language, 'بنية تجارية متعددة المؤسسات والفروع · Firebase RBAC', 'Multi-Tenant Commerce Architecture · Firebase RBAC')}
-              </p>
-              <h1 className="mt-3 text-3xl sm:text-4xl lg:text-[40px] font-bold leading-tight text-balance">
-                {t(
-                  language,
-                  'منصة مِتجار لإدارة متاجر المؤسسات وفروعها بعزل كامل وأدوار محمية.',
-                  'METJAR platform for multi-organization storefronts, branches, and server-verified roles.'
-                )}
-              </h1>
-              <p className="mt-4 text-sm sm:text-base text-stone-300 max-w-2xl leading-relaxed">
-                {t(
-                  language,
-                  'مصادقة Firebase Auth منفصلة لكل فئة: دخول سريع للعملاء عبر Google عند إتمام الطلب، ودخول موثق بالبريد أو Google للموظفين ومديري المؤسسات ومدير المنصة مع عزل كامل لكل مؤسسة.',
-                  'Role-separated Firebase Authentication: Google-only checkout for customers, and dual Email/Google portals for employees, organization managers, and platform admins.'
-                )}
-              </p>
+        <div
+          id="auth-panel"
+          className="max-w-[460px] mx-auto rounded-3xl border border-[#E8E0CF] dark:border-stone-800 bg-white dark:bg-stone-900 p-7 sm:p-8 shadow-[0_18px_45px_rgba(23,21,18,0.08)] space-y-5"
+        >
+          {authError && (
+            <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{authError}</span>
             </div>
+          )}
 
-            <div className="mt-8 pt-6 border-t border-white/12 grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div>
-                <p className="text-xs text-stone-400">{t(language, 'المؤسسات', 'Organizations')}</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums">{db.organizations.length}</p>
-              </div>
-              <div>
-                <p className="text-xs text-stone-400">{t(language, 'المتاجر', 'Storefronts')}</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums">{db.stores.length}</p>
-              </div>
-              <div>
-                <p className="text-xs text-stone-400">{t(language, 'الفروع', 'Branches')}</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums">{db.branches.length}</p>
-              </div>
-              <div>
-                <p className="text-xs text-stone-400">{t(language, 'الطلبات', 'Orders')}</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums">{db.orders.length}</p>
-              </div>
+          {verificationNotice && (
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
+              <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{verificationNotice}</span>
             </div>
-          </div>
+          )}
 
-          {/* Auth Panel Column */}
-          <div
-            id="auth-panel"
-            className="lg:col-span-6 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 sm:p-8 flex flex-col justify-between space-y-5"
-          >
-            {authError && (
-              <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            {verificationNotice && (
-              <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
-                <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{verificationNotice}</span>
-              </div>
-            )}
-
-            {session ? (
-              <div className="space-y-5">
-                <div className="flex items-start justify-between gap-3 pb-4 border-b border-stone-200 dark:border-stone-800">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-[#C9A227]/15 text-[#C9A227] flex items-center justify-center shrink-0">
-                      <UserCheck className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">
-                        {t(language, 'جلسة عميل موثقة عبر Google', 'Authenticated Customer Session')}
-                      </div>
-                      <h2 className="text-base font-bold truncate">{session.name}</h2>
-                      <p className="text-xs text-stone-500 font-mono-num truncate">{session.email}</p>
-                    </div>
+          {session ? (
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-stone-200 dark:border-stone-800">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-[#C9A227]/15 text-[#C9A227] flex items-center justify-center shrink-0">
+                    <UserCheck className="w-5 h-5" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void logout()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:border-rose-400 hover:text-rose-600 transition-colors"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>{t(language, 'خروج', 'Sign Out')}</span>
-                  </button>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227]">
+                      {session.role === 'platform_admin'
+                        ? t(language, 'أنت داخل كمدير منصة', 'Signed in as Platform Admin')
+                        : session.role === 'organization_manager'
+                          ? t(language, 'أنت داخل كمدير مؤسسة', 'Signed in as Organization Manager')
+                          : session.role === 'employee'
+                            ? t(language, 'أنت داخل كموظف', 'Signed in as Employee')
+                            : t(language, 'أنت داخل كعميل', 'Signed in as Customer')}
+                    </div>
+                    <h2 className="text-base font-bold truncate">{session.name}</h2>
+                    <p className="text-xs text-stone-500 font-mono-num truncate">{session.email}</p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-semibold hover:border-rose-400 hover:text-rose-600 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t(language, 'خروج', 'Sign Out')}</span>
+                </button>
+              </div>
 
+              {session.role === 'customer' && (
                 <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
                   {t(
                     language,
-                    'يمكنك الآن تصفح المتاجر أدناه وإتمام الطلبات ومتابعتها وعرض سجل طلباتك. حسابات العملاء تبقى بصلاحية عميل فقط ولا تتحول تلقائياً إلى موظف أو مدير.',
-                    'You can browse storefronts below, place orders, and view your order history. Customer accounts remain strictly customer-scoped.'
+                    'يمكنك تصفح المتاجر أدناه وإتمام الطلبات ومتابعتها وعرض سجل طلباتك.',
+                    'You can browse storefronts below, place orders, and view your order history.'
                   )}
                 </p>
+              )}
 
-                {pendingInvitations.length > 0 && (
-                  <div className="rounded-xl border border-[#C9A227]/30 bg-[#C9A227]/5 p-4 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
-                      <Users className="w-4 h-4" />
-                      <span>
-                        {t(
-                          language,
-                          `لديك ${pendingInvitations.length} دعوة معتمدة بانتظار التفعيل`,
-                          `${pendingInvitations.length} Verified Role Invitation(s) Available`
-                        )}
-                      </span>
-                    </div>
-                    {pendingInvitations.map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-3 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="text-xs">
-                          <div className="font-bold text-[#171512] dark:text-white">
-                            {inv.organizationName}
-                          </div>
-                          <div className="text-stone-500 mt-0.5">
-                            {inv.targetRole === 'organization_manager'
-                              ? t(language, 'الدور: مدير مؤسسة', 'Role: Organization Manager')
-                              : t(language, 'الدور: موظف فرع', 'Role: Employee')}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleAcceptInvite(inv)}
-                          className="px-3.5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold transition-colors"
-                        >
-                          {t(language, 'قبول الدعوة وتفعيل الدور', 'Accept & Activate Role')}
-                        </button>
-                      </div>
-                    ))}
+              {pendingInvitations.length > 0 && (
+                <div className="rounded-xl border border-[#C9A227]/30 bg-[#C9A227]/5 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
+                    <Users className="w-4 h-4" />
+                    <span>
+                      {t(
+                        language,
+                        `لديك ${pendingInvitations.length} دعوة معتمدة بانتظار التفعيل`,
+                        `${pendingInvitations.length} Verified Role Invitation(s) Available`
+                      )}
+                    </span>
                   </div>
-                )}
-
-                {showStoreDirectory && activeStores.length > 0 && (
-                  <a
-                    href="#stores"
-                    className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Store className="w-4 h-4" />
-                    <span>{t(language, 'الانتقال إلى المتاجر النشطة', 'Browse Active Storefronts')}</span>
-                  </a>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {/* 4 Role Portal Tabs */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#FAF7F0] dark:bg-stone-800">
-                  {portalTabs.map((tab) => (
-                    <button
-                      key={tab.role}
-                      type="button"
-                      onClick={() => handlePortalSwitch(tab.role)}
-                      className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                        portalRole === tab.role
-                          ? 'bg-white dark:bg-stone-900 text-[#171512] dark:text-white shadow-sm'
-                          : 'text-stone-600 dark:text-stone-300 hover:text-[#171512]'
-                      }`}
+                  {pendingInvitations.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-3 flex flex-wrap items-center justify-between gap-3"
                     >
-                      {language === 'ar' ? tab.labelAr : tab.labelEn}
-                    </button>
+                      <div className="text-xs">
+                        <div className="font-bold text-[#171512] dark:text-white">
+                          {inv.organizationName}
+                        </div>
+                        <div className="text-stone-500 mt-0.5">
+                          {inv.targetRole === 'organization_manager'
+                            ? t(language, 'الدور: مدير مؤسسة', 'Role: Organization Manager')
+                            : t(language, 'الدور: موظف فرع', 'Role: Employee')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAcceptInvite(inv)}
+                        className="px-3.5 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs font-semibold transition-colors"
+                      >
+                        {t(language, 'قبول الدعوة وتفعيل الدور', 'Accept & Activate Role')}
+                      </button>
+                    </div>
                   ))}
                 </div>
+              )}
 
-                {/* Pending Google <-> Email/Password Link Verification */}
-                {pendingLink && (
-                  <form
-                    onSubmit={(e) => void handleCompletePendingLink(e)}
-                    className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-3"
-                  >
-                    <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
-                      <KeyRound className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="font-bold">{t(language, 'تأكيد ربط حساب Google', 'Verify & Link Google Account')}</div>
-                        <p className="mt-0.5">{pendingLink.message}</p>
-                        {pendingLink.email && (
-                          <p className="mt-1 font-mono-num font-semibold">{pendingLink.email}</p>
-                        )}
-                      </div>
-                    </div>
-                    <input
-                      id={`${pendingLink.portalRole}-link-password`}
-                      name={`${pendingLink.portalRole}-link-password`}
-                      autoComplete={`section-${pendingLink.portalRole} current-password`}
-                      type="password"
-                      required
-                      value={linkConfirmPassword}
-                      onChange={(e) => setLinkConfirmPassword(e.target.value)}
-                      placeholder={t(language, 'أدخل كلمة المرور الحالية للحساب', 'Enter existing account password')}
-                      className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPendingLink(null)}
-                        className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs"
-                      >
-                        {t(language, 'إلغاء', 'Cancel')}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="px-4 py-1.5 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold"
-                      >
-                        {t(language, 'تحقق واربط Google', 'Verify & Link')}
-                      </button>
-                    </div>
-                  </form>
-                )}
+              {showStoreDirectory && activeStores.length > 0 && (
+                <a
+                  href="#stores"
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Store className="w-4 h-4" />
+                  <span>{t(language, 'الانتقال إلى المتاجر النشطة', 'Browse Active Storefronts')}</span>
+                </a>
+              )}
+            </div>
+          ) : inviteMode ? (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-2xl font-extrabold text-[#171512] dark:text-white">
+                  {t(language, 'تفعيل دعوة', 'Activate Invitation')}
+                </h2>
+                <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                  {t(
+                    language,
+                    'سجّل بنفس البريد الإلكتروني المرسل في الدعوة، ثم أكّد بريدك عبر الرابط المرسل، وبعدها ادخل من نفس مكان الدخول وستفتح لوحتك تلقائياً.',
+                    'Register using the exact invited email, verify it, then sign in from the same place and your dashboard opens automatically.'
+                  )}
+                </p>
+              </div>
+              <form onSubmit={(e) => void handleRegisterInvited(e)} className="space-y-3">
+                <div>
+                  <label htmlFor="unified-invite-name" className="block text-xs font-bold mb-1">
+                    {t(language, 'الاسم الكامل', 'Full Name')}
+                  </label>
+                  <input
+                    id="unified-invite-name"
+                    name="unified-invite-name"
+                    autoComplete="section-unified-invite name"
+                    type="text"
+                    required
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="unified-invite-email" className="block text-xs font-bold mb-1">
+                    {t(language, 'البريد الإلكتروني المدعو', 'Invited Email')}
+                  </label>
+                  <input
+                    id="unified-invite-email"
+                    name="unified-invite-email"
+                    autoComplete="section-unified-invite username"
+                    type="email"
+                    required
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="unified-invite-password" className="block text-xs font-bold mb-1">
+                    {t(language, 'تعيين كلمة مرور (8 أحرف فأكثر)', 'Create Password (min 8 chars)')}
+                  </label>
+                  <input
+                    id="unified-invite-password"
+                    name="unified-invite-password"
+                    autoComplete="section-unified-invite new-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={invitePassword}
+                    onChange={(e) => setInvitePassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy || !firebaseReady}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[#171512] hover:bg-[#24211C] disabled:opacity-50 text-white text-base font-extrabold transition-colors"
+                >
+                  {t(language, 'إنشاء بيانات الدخول وإرسال رابط التحقق', 'Create Account & Send Verification')}
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => setInviteMode(false)}
+                className="w-full text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+              >
+                {t(language, 'عندي حساب بالفعل، رجوع للدخول', 'I already have an account, back to sign in')}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-[30px] leading-tight font-extrabold text-[#171512] dark:text-white">
+                  {t(language, 'تسجيل الدخول', 'Sign In')}
+                </h2>
+                <p className="mt-2 text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                  {t(
+                    language,
+                    'مكان واحد للكل. ادخل، والمنصة تعرف نوع حسابك وتفتح لوحتك بنفسها.',
+                    'One place for everyone. Sign in, and the platform knows your account type and opens your dashboard.'
+                  )}
+                </p>
+              </div>
 
-                {/* PORTAL 1: CUSTOMER (Google ONLY) */}
-                {portalRole === 'customer' && (
-                  <div className="space-y-4">
+              {/* Pending Google <-> Email/Password link verification */}
+              {pendingLink && (
+                <form
+                  onSubmit={(e) => void handleCompletePendingLink(e)}
+                  className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-3"
+                >
+                  <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+                    <KeyRound className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <h2 className="text-lg font-bold text-[#171512] dark:text-white">
-                        {t(language, 'بوابة العملاء (Google فقط)', 'Customer Sign In (Google Only)')}
-                      </h2>
-                      <p className="mt-1 text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
-                        {t(
-                          language,
-                          'يمكن للعملاء تصفح جميع المتاجر والمنيو دون تسجيل دخول، وعند محاولة إتمام الطلب يُطلب تسجيل الدخول بحساب Google فقط لحفظ الطلبات ومتابعتها.',
-                          'Guests can browse any storefront without signing in. Google Sign-In is required at checkout to place and track orders.'
-                        )}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={busy || !firebaseReady}
-                      onClick={() => void handleCustomerGoogleSignIn()}
-                      className="w-full py-3 px-4 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold transition-colors flex items-center justify-center gap-2"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>{t(language, 'المتابعة باستخدام حساب Google', 'Continue with Google')}</span>
-                    </button>
-
-                    <div className="rounded-lg bg-[#FAF7F0] dark:bg-stone-950 border border-stone-200 dark:border-stone-800 p-3 text-xs text-stone-600 dark:text-stone-400">
-                      {t(
-                        language,
-                        'ملاحظة أمان: تسجيل دخول العملاء مقتصر على Google فقط ولا يمنح أي صلاحيات إدارية أو مؤسسية.',
-                        'Security policy: Customer sign-in supports Google only and never grants staff or manager privileges.'
+                      <div className="font-bold">{t(language, 'تأكيد ربط حساب Google', 'Verify & Link Google Account')}</div>
+                      <p className="mt-0.5">{pendingLink.message}</p>
+                      {pendingLink.email && (
+                        <p className="mt-1 font-mono-num font-semibold">{pendingLink.email}</p>
                       )}
                     </div>
                   </div>
-                )}
-
-                {/* PORTAL 2 & 3: EMPLOYEE & ORGANIZATION MANAGER (Email/Password OR Google + Invite Activation) */}
-                {(portalRole === 'employee' || portalRole === 'organization_manager') && (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-lg font-bold text-[#171512] dark:text-white">
-                          {portalRole === 'employee'
-                            ? t(language, 'بوابة الموظفين', 'Employee Portal')
-                            : t(language, 'بوابة مديري المؤسسات', 'Organization Manager Portal')}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                          {portalRole === 'employee'
-                            ? t(
-                                language,
-                                'يتطلب دعوة معتمدة من مدير المؤسسة المرتبطة ببريدك الإلكتروني.',
-                                'Requires an approved invitation from your organization manager.'
-                              )
-                            : t(
-                                language,
-                                'يتطلب دعوة معتمدة من مدير المنصة لربطك بمؤسستك ومتجرك.',
-                                'Requires an approved organization invitation created by Platform Admin.'
-                              )}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setStaffSubMode(staffSubMode === 'login' ? 'activate_invite' : 'login')
-                        }
-                        className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
-                      >
-                        {staffSubMode === 'login'
-                          ? t(language, 'تفعيل دعوة جديدة بالبريد', 'Activate Invitation')
-                          : t(language, 'لدي حساب بالفعل (دخول)', 'Back to Sign In')}
-                      </button>
-                    </div>
-
-                    {staffSubMode === 'login' ? (
-                      <>
-                        {/* key remounts the form per portal so no input node
-                            (or browser autofill) is shared between the
-                            employee and org-manager portals. */}
-                        <form
-                          key={portalRole}
-                          onSubmit={(e) => void handlePortalEmailLogin(e)}
-                          className="space-y-3"
-                        >
-                          <div>
-                            <label
-                              htmlFor={`${portalRole}-login-email`}
-                              className="block text-xs font-medium mb-1"
-                            >
-                              {t(language, 'البريد الإلكتروني', 'Email Address')}
-                            </label>
-                            <input
-                              id={`${portalRole}-login-email`}
-                              name={`${portalRole}-email`}
-                              autoComplete={`section-${portalRole} username`}
-                              type="email"
-                              required
-                              value={loginEmail}
-                              onChange={(e) => setLoginEmail(e.target.value)}
-                              placeholder="name@company.com"
-                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
-                            />
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`${portalRole}-login-password`}
-                              className="block text-xs font-medium mb-1"
-                            >
-                              {t(language, 'كلمة المرور', 'Password')}
-                            </label>
-                            <input
-                              id={`${portalRole}-login-password`}
-                              name={`${portalRole}-password`}
-                              autoComplete={`section-${portalRole} current-password`}
-                              type="password"
-                              required
-                              value={loginPassword}
-                              onChange={(e) => setLoginPassword(e.target.value)}
-                              placeholder="••••••••"
-                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            disabled={busy || !firebaseReady}
-                            className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                          >
-                            <Lock className="w-4 h-4" />
-                            <span>{t(language, 'تسجيل الدخول بالبريد', 'Sign In with Email')}</span>
-                          </button>
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              disabled={busy || resetBusy || !firebaseReady}
-                              onClick={() => void handleForgotPassword()}
-                              className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline disabled:opacity-50"
-                            >
-                              {resetBusy
-                                ? t(language, 'جارٍ إرسال رابط الاستعادة...', 'Sending reset link...')
-                                : t(language, 'نسيت كلمة المرور؟', 'Forgot password?')}
-                            </button>
-                          </div>
-                        </form>
-
-                        <div className="relative py-1">
-                          <div className="border-t border-stone-200 dark:border-stone-800" />
-                          <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-stone-900 px-2 text-[11px] text-stone-400">
-                            {t(language, 'أو', 'OR')}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={busy || !firebaseReady}
-                          onClick={() => void handlePortalGoogleLogin()}
-                          className="w-full py-2.5 px-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 hover:border-[#C9A227] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                        >
-                          <ShieldCheck className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
-                          <span>{t(language, 'الدخول عبر Google', 'Sign In with Google')}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <form
-                        key={`${portalRole}-invite`}
-                        onSubmit={(e) => void handleRegisterInvited(e)}
-                        className="space-y-3"
-                      >
-                        <p className="text-xs text-stone-500 dark:text-stone-400">
-                          {t(
-                            language,
-                            'سجّل بنفس البريد الإلكتروني المرسل في الدعوة، ثم أكّد بريدك الإلكتروني عبر الرابط المرسل لتفعيل الصلاحية.',
-                            'Register using the exact invited email address, then verify your email to claim the invitation.'
-                          )}
-                        </p>
-                        <div>
-                          <label
-                            htmlFor={`${portalRole}-invite-name`}
-                            className="block text-xs font-medium mb-1"
-                          >
-                            {t(language, 'الاسم الكامل', 'Full Name')}
-                          </label>
-                          <input
-                            id={`${portalRole}-invite-name`}
-                            name={`${portalRole}-invite-name`}
-                            autoComplete={`section-${portalRole}-invite name`}
-                            type="text"
-                            required
-                            value={inviteName}
-                            onChange={(e) => setInviteName(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={`${portalRole}-invite-email`}
-                            className="block text-xs font-medium mb-1"
-                          >
-                            {t(language, 'البريد الإلكتروني المدعو', 'Invited Email')}
-                          </label>
-                          <input
-                            id={`${portalRole}-invite-email`}
-                            name={`${portalRole}-invite-email`}
-                            autoComplete={`section-${portalRole}-invite username`}
-                            type="email"
-                            required
-                            value={inviteEmail}
-                            onChange={(e) => setInviteEmail(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            htmlFor={`${portalRole}-invite-password`}
-                            className="block text-xs font-medium mb-1"
-                          >
-                            {t(language, 'تعيين كلمة مرور (8 أحرف فأكثر)', 'Create Password (min 8 chars)')}
-                          </label>
-                          <input
-                            id={`${portalRole}-invite-password`}
-                            name={`${portalRole}-invite-password`}
-                            autoComplete={`section-${portalRole}-invite new-password`}
-                            type="password"
-                            required
-                            minLength={8}
-                            value={invitePassword}
-                            onChange={(e) => setInvitePassword(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
-                          />
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={busy || !firebaseReady}
-                          className="w-full py-2.5 px-4 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-sm font-bold transition-colors"
-                        >
-                          {t(language, 'إنشاء بيانات الدخول وإرسال رابط التحقق', 'Create Account & Send Verification')}
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                )}
-
-                {/* PORTAL 4: PLATFORM ADMIN (Email/Password OR Google, ZERO self-signup) */}
-                {portalRole === 'platform_admin' && (
-                  <div className="space-y-4">
-                    <div>
-                      <h2 className="text-lg font-bold text-[#171512] dark:text-white">
-                        {t(language, 'بوابة مدير المنصة', 'Platform Admin Portal')}
-                      </h2>
-                      <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-                        {t(
-                          language,
-                          'صلاحية مدير المنصة محمية بسجل platform_admins/{uid} في Firestore ولا يمكن إنشاؤها من الواجهة العامة.',
-                          'Platform Admin access is strictly gated by platform_admins/{uid} in Firestore and cannot be self-registered.'
-                        )}
-                      </p>
-                    </div>
-
-                    <form
-                      key="platform_admin"
-                      onSubmit={(e) => void handlePortalEmailLogin(e)}
-                      className="space-y-3"
-                    >
-                      <div>
-                        <label
-                          htmlFor="platform-admin-login-email"
-                          className="block text-xs font-medium mb-1"
-                        >
-                          {t(language, 'البريد الإلكتروني', 'Admin Email')}
-                        </label>
-                        <input
-                          id="platform-admin-login-email"
-                          name="platform-admin-email"
-                          autoComplete="section-platform-admin username"
-                          type="email"
-                          required
-                          value={loginEmail}
-                          onChange={(e) => setLoginEmail(e.target.value)}
-                          placeholder="admin@company.com"
-                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="platform-admin-login-password"
-                          className="block text-xs font-medium mb-1"
-                        >
-                          {t(language, 'كلمة المرور', 'Password')}
-                        </label>
-                        <input
-                          id="platform-admin-login-password"
-                          name="platform-admin-password"
-                          autoComplete="section-platform-admin current-password"
-                          type="password"
-                          required
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder="••••••••"
-                          className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2.5 text-sm"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={busy || !firebaseReady}
-                        className="w-full py-2.5 px-4 rounded-lg bg-[#171512] hover:bg-[#8A6508] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <Lock className="w-4 h-4" />
-                        <span>{t(language, 'دخول مدير المنصة بالبريد', 'Platform Admin Email Sign In')}</span>
-                      </button>
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          disabled={busy || resetBusy || !firebaseReady}
-                          onClick={() => void handleForgotPassword()}
-                          className="text-xs font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline disabled:opacity-50"
-                        >
-                          {resetBusy
-                            ? t(language, 'جارٍ إرسال رابط الاستعادة...', 'Sending reset link...')
-                            : t(language, 'نسيت كلمة المرور؟', 'Forgot password?')}
-                        </button>
-                      </div>
-                    </form>
-
+                  <input
+                    id="unified-link-password"
+                    name="unified-link-password"
+                    autoComplete="section-unified current-password"
+                    type="password"
+                    required
+                    value={linkConfirmPassword}
+                    onChange={(e) => setLinkConfirmPassword(e.target.value)}
+                    placeholder={t(language, 'أدخل كلمة المرور الحالية للحساب', 'Enter existing account password')}
+                    className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                  />
+                  <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
-                      disabled={busy || !firebaseReady}
-                      onClick={() => void handlePortalGoogleLogin()}
-                      className="w-full py-2.5 px-4 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 hover:border-[#C9A227] disabled:opacity-50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                      onClick={() => setPendingLink(null)}
+                      className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs"
                     >
-                      <ShieldCheck className="w-4 h-4 text-[#8A6508] dark:text-[#C9A227]" />
-                      <span>{t(language, 'دخول مدير المنصة عبر Google', 'Platform Admin Google Sign In')}</span>
+                      {t(language, 'إلغاء', 'Cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="px-4 py-1.5 rounded-lg bg-[#C9A227] text-[#171512] text-xs font-semibold"
+                    >
+                      {t(language, 'تحقق واربط Google', 'Verify & Link')}
                     </button>
                   </div>
-                )}
+                </form>
+              )}
 
-                {!firebaseReady && (
-                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                      <span>{t(language, 'إعدادات Firebase البيئية غير مضافة بعد', 'Firebase Env Config Not Configured Yet')}</span>
-                    </div>
-                    <p className="leading-relaxed">
-                      {t(
-                        language,
-                        `لتفعيل الدخول الحقيقي، أضف متغيرات VITE_FIREBASE_* في إعدادات البيئة الآمنة وفعّل مزودي Google وEmail/Password من لوحة Firebase.`,
-                        `To enable live sign-in, add VITE_FIREBASE_* variables in secure environment settings and enable Google + Email/Password providers.`
-                      )}
-                    </p>
-                  </div>
+              <button
+                type="button"
+                disabled={busy || !firebaseReady}
+                onClick={() => void handleUnifiedGoogleSignIn()}
+                className="w-full py-4 px-4 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-lg font-extrabold transition-colors flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-5 h-5" />
+                <span>{t(language, 'الدخول بجوجل', 'Sign in with Google')}</span>
+              </button>
+
+              <div className="flex items-center gap-3 text-sm text-stone-500 dark:text-stone-400">
+                <span className="flex-1 border-t border-stone-200 dark:border-stone-800" />
+                <span>{t(language, 'أو بالحساب', 'or with your account')}</span>
+                <span className="flex-1 border-t border-stone-200 dark:border-stone-800" />
+              </div>
+
+              <form onSubmit={(e) => void handleUnifiedEmailLogin(e)} className="space-y-3">
+                <div>
+                  <label htmlFor="unified-login-email" className="block text-sm font-bold mb-1.5">
+                    {t(language, 'البريد الإلكتروني', 'Email Address')}
+                  </label>
+                  <input
+                    id="unified-login-email"
+                    name="unified-email"
+                    autoComplete="section-unified username"
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3.5 text-base"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="unified-login-password" className="block text-sm font-bold mb-1.5">
+                    {t(language, 'كلمة المرور', 'Password')}
+                  </label>
+                  <input
+                    id="unified-login-password"
+                    name="unified-password"
+                    autoComplete="section-unified current-password"
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3.5 text-base"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy || !firebaseReady}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[#171512] hover:bg-[#24211C] disabled:opacity-50 text-white text-base font-extrabold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>{t(language, 'دخول', 'Sign In')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || resetBusy || !firebaseReady}
+                  onClick={() => void handleForgotPassword()}
+                  className="w-full text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline disabled:opacity-50"
+                >
+                  {resetBusy
+                    ? t(language, 'جارٍ إرسال رابط الاستعادة...', 'Sending reset link...')
+                    : t(language, 'نسيت كلمة المرور؟', 'Forgot password?')}
+                </button>
+              </form>
+
+              <div className="rounded-xl bg-[#FAF7F0] dark:bg-stone-950 border border-dashed border-[#C9A227] p-3.5 text-sm leading-relaxed text-stone-700 dark:text-stone-300">
+                {t(
+                  language,
+                  'بعد الدخول نفتح لك مكانك تلقائياً: عميل، أو موظف، أو مدير مؤسسة، أو مدير منصة. لا تحتاج تختار شيئاً.',
+                  'After sign-in we open your place automatically: customer, employee, organization manager, or platform admin. You do not choose anything.'
                 )}
               </div>
-            )}
 
-            <div className="pt-4 border-t border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400 flex items-center justify-between gap-2">
-              <span>{t(language, 'مشروع Firebase المعتمد:', 'Target Firebase Project:')}</span>
-              <span className="font-mono-num font-semibold text-[#171512] dark:text-stone-200">
-                {fbStatus.isConfigured ? 'Firebase Ready' : 'Env Pending'}
-              </span>
+              <button
+                type="button"
+                onClick={() => setInviteMode(true)}
+                className="w-full text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+              >
+                {t(language, 'عندي دعوة؟ فعّلها من هنا', 'Have an invitation? Activate it here')}
+              </button>
+
+              {!firebaseReady && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>{t(language, 'إعدادات Firebase البيئية غير مضافة بعد', 'Firebase Env Config Not Configured Yet')}</span>
+                  </div>
+                  <p className="leading-relaxed">
+                    {t(
+                      language,
+                      'لتفعيل الدخول الحقيقي، أضف متغيرات VITE_FIREBASE_* في إعدادات البيئة الآمنة وفعّل مزودي Google وEmail/Password من لوحة Firebase.',
+                      'To enable live sign-in, add VITE_FIREBASE_* variables in secure environment settings and enable Google + Email/Password providers.'
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
+          )}
+
+          <div className="pt-4 border-t border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400 flex items-center justify-between gap-2">
+            <span>{t(language, 'مشروع Firebase المعتمد:', 'Target Firebase Project:')}</span>
+            <span className="font-mono-num font-semibold text-[#171512] dark:text-stone-200">
+              {fbStatus.isConfigured ? 'Firebase Ready' : 'Env Pending'}
+            </span>
           </div>
         </div>
       </section>
