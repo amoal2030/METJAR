@@ -66,6 +66,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     signInUnifiedEmail,
     linkPendingGoogleUnified,
     registerInvitedAccount,
+    registerCustomerAccount,
     requestPasswordReset,
     acceptInvitation,
     logout,
@@ -77,6 +78,11 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   // organization manager / platform admin). No portal tabs; the role
   // is resolved from Firestore after sign-in and the app routes by it.
   const [inviteMode, setInviteMode] = useState(false);
+  // New customer account, inside the same sign-in card.
+  const [signupMode, setSignupMode] = useState(false);
+  const [signupName, setSignupName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
@@ -325,6 +331,50 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     }
   };
 
+  const handleRegisterCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setVerificationNotice(null);
+    try {
+      await registerCustomerAccount({
+        email: signupEmail,
+        password: signupPassword,
+        name: signupName,
+      });
+      setVerificationNotice(
+        t(
+          language,
+          'تم إنشاء حسابك وإرسال رابط تأكيد البريد إليك. أكّد بريدك من الرابط، ثم سجّل الدخول من نفس المكان وستفتح المنصة مكانك كعميل تلقائياً.',
+          'Your account was created and a verification link was sent. Verify your email, then sign in from the same place and the platform opens your customer place automatically.'
+        )
+      );
+      setSignupMode(false);
+      setLoginEmail(signupEmail);
+      setSignupPassword('');
+    } catch (err) {
+      if (isEmailAlreadyInUseError(err)) {
+        setSignupMode(false);
+        setLoginEmail(signupEmail);
+        setSignupPassword('');
+        showToast(
+          t(
+            language,
+            'هذا البريد لديه حساب بالفعل، فلا حاجة لإنشاء حساب جديد. سجّل الدخول بكلمة مرورك الحالية أو عبر Google بنفس البريد.',
+            'This email already has an account. Sign in with your current password or with Google using the same email.'
+          ),
+          'error'
+        );
+      } else {
+        showToast(
+          err instanceof Error ? err.message : t(language, 'تعذر إنشاء الحساب. حاول مجدداً.', 'Could not create the account. Try again.'),
+          'error'
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAcceptInvite = async (invite: RoleInvitation) => {
     setBusy(true);
     try {
@@ -521,6 +571,87 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   <span>{t(language, 'الانتقال إلى المتاجر النشطة', 'Browse Active Storefronts')}</span>
                 </a>
               )}
+            </div>
+          ) : signupMode ? (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-2xl font-extrabold text-[#171512] dark:text-white">
+                  {t(language, 'إنشاء حساب جديد', 'Create a new account')}
+                </h2>
+                <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+                  {t(
+                    language,
+                    'حساب عميل للطلب من المتاجر ومتابعة طلباتك. نرسل رابط تأكيد إلى بريدك، وبعد تأكيده ادخل من نفس المكان.',
+                    'A customer account to order from stores and track your orders. We send a verification link to your email; after verifying, sign in from the same place.'
+                  )}
+                </p>
+              </div>
+              <form onSubmit={(e) => void handleRegisterCustomer(e)} className="space-y-3">
+                <div>
+                  <label htmlFor="unified-signup-name" className="block text-sm font-bold mb-1.5">
+                    {t(language, 'الاسم', 'Name')}
+                  </label>
+                  <input
+                    id="unified-signup-name"
+                    name="unified-signup-name"
+                    autoComplete="section-unified-signup name"
+                    type="text"
+                    required
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3.5 text-base"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="unified-signup-email" className="block text-sm font-bold mb-1.5">
+                    {t(language, 'البريد الإلكتروني', 'Email Address')}
+                  </label>
+                  <input
+                    id="unified-signup-email"
+                    name="unified-signup-email"
+                    autoComplete="section-unified-signup username"
+                    type="email"
+                    required
+                    value={signupEmail}
+                    onChange={(e) => setSignupEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3.5 text-base"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="unified-signup-password" className="block text-sm font-bold mb-1.5">
+                    {t(language, 'كلمة المرور (8 أحرف فأكثر)', 'Password (min 8 chars)')}
+                  </label>
+                  <input
+                    id="unified-signup-password"
+                    name="unified-signup-password"
+                    autoComplete="section-unified-signup new-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={signupPassword}
+                    onChange={(e) => setSignupPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3.5 text-base"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy || !firebaseReady}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-50 text-[#171512] text-base font-extrabold transition-colors"
+                >
+                  {busy
+                    ? t(language, 'جارٍ إنشاء حسابك...', 'Creating your account...')
+                    : t(language, 'أنشئ حسابي', 'Create my account')}
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => setSignupMode(false)}
+                className="w-full text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+              >
+                {t(language, 'عندي حساب بالفعل، رجوع للدخول', 'I already have an account, back to sign in')}
+              </button>
             </div>
           ) : inviteMode ? (
             <div className="space-y-4">
@@ -737,6 +868,36 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                   'بعد الدخول نفتح لك مكانك تلقائياً: عميل، أو موظف، أو مدير مؤسسة، أو مدير منصة. لا تحتاج تختار شيئاً.',
                   'After sign-in we open your place automatically: customer, employee, organization manager, or platform admin. You do not choose anything.'
                 )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignupEmail(loginEmail);
+                    setSignupMode(true);
+                  }}
+                  className="rounded-xl border-2 border-[#171512] dark:border-[#C9A227] px-4 py-3.5 text-center hover:bg-[#FAF7F0] dark:hover:bg-stone-950 transition-colors"
+                >
+                  <span className="block text-xs text-stone-500 dark:text-stone-400">
+                    {t(language, 'ليس لديك حساب؟', 'No account yet?')}
+                  </span>
+                  <span className="block text-base font-extrabold text-[#171512] dark:text-white">
+                    {t(language, 'أنشئ حساباً', 'Create an account')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openApplication('starter')}
+                  className="rounded-xl bg-[#171512] hover:bg-[#24211C] px-4 py-3.5 text-center transition-colors"
+                >
+                  <span className="block text-xs text-stone-300">
+                    {t(language, 'عندك نشاط تجاري؟', 'Have a business?')}
+                  </span>
+                  <span className="block text-base font-extrabold text-[#C9A227]">
+                    {t(language, 'افتح مؤسستك', 'Open your organization')}
+                  </span>
+                </button>
               </div>
 
               <button

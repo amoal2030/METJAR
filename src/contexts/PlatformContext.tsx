@@ -194,6 +194,7 @@ interface PlatformContextValue {
     portalRole: AuthPortalRole
   ) => Promise<AuthAttemptResult>;
   registerInvitedAccount: (params: { email: string; password: string; name: string }) => Promise<{ needsVerification: boolean }>;
+  registerCustomerAccount: (params: { email: string; password: string; name: string }) => Promise<{ needsVerification: boolean }>;
   requestPasswordReset: (email: string) => Promise<{ message: string }>;
   acceptInvitation: (invite: RoleInvitation) => Promise<UserSession>;
   refreshInvitations: () => Promise<void>;
@@ -785,6 +786,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
   };
 
   const registerInvitedAccount = async (params: { email: string; password: string; name: string }) => {
+    return registerInvitedUserWithEmail(params);
+  };
+
+  // New customer self sign-up from the unified sign-in card. Creates
+  // only an email/password credential and sends verification; the
+  // role is resolved as customer from Firestore after sign-in, so
+  // this can never self-promote anyone to staff/manager/admin.
+  const registerCustomerAccount = async (params: { email: string; password: string; name: string }) => {
     return registerInvitedUserWithEmail(params);
   };
 
@@ -2409,6 +2418,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         linkPendingGoogleUnified,
         linkPendingGoogleWithPassword,
         registerInvitedAccount,
+        registerCustomerAccount,
         requestPasswordReset: requestPasswordResetForPortal,
         acceptInvitation,
         refreshInvitations,

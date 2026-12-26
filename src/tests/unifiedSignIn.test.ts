@@ -90,3 +90,34 @@ test('landing sign-in is one centered card matching the approved preview', () =>
   assert.match(page, /عندي دعوة؟ فعّلها من هنا/);
   assert.doesNotMatch(page, /portalTabs|handlePortalSwitch|بوابة العملاء|بوابة الموظفين|بوابة مدير/);
 });
+
+test('sign-in card itself offers create account and open organization', () => {
+  const page = readFileSync(
+    new URL('../pages/LandingAndAuthPage.tsx', import.meta.url),
+    'utf8'
+  );
+  // Both options are visible inside the same card, below sign-in.
+  assert.match(page, /ليس لديك حساب؟[\s\S]*أنشئ حساباً/);
+  assert.match(page, /عندك نشاط تجاري؟[\s\S]*افتح مؤسستك/);
+  // Create-account form lives in the card: name/email/password,
+  // verification notice, and a way back to sign-in.
+  assert.match(page, /إنشاء حساب جديد/);
+  assert.match(page, /registerCustomerAccount/);
+  assert.match(page, /تم إنشاء حسابك وإرسال رابط تأكيد البريد إليك/);
+  assert.match(page, /عندي حساب بالفعل، رجوع للدخول/);
+  // Open-organization goes to the existing application + plan choice.
+  assert.match(page, /openApplication\('starter'\)/);
+  assert.match(page, /طلب فتح مؤسسة جديدة/);
+  // Customer sign-up can never self-promote: it only creates the
+  // credential; the role is resolved from Firestore as customer.
+  const ctx = readFileSync(
+    new URL('../contexts/PlatformContext.tsx', import.meta.url),
+    'utf8'
+  );
+  const signupBody = ctx.slice(
+    ctx.indexOf('const registerCustomerAccount'),
+    ctx.indexOf('const requestPasswordResetForPortal')
+  );
+  assert.match(signupBody, /registerInvitedUserWithEmail/);
+  assert.doesNotMatch(signupBody, /platform_admin|organization_manager|employee/);
+});
