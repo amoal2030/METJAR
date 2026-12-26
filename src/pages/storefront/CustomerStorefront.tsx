@@ -42,6 +42,7 @@ import {
   isOfferCurrentlyValid,
   optionGroupBounds,
 } from '../../services/pricingEngine';
+import { primaryBranchId } from '../../services/branchAvailability';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
 import { storePaletteVars } from '../../utils/storePalette';
@@ -409,6 +410,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         ? computeProductBranchPricing({
             product,
             branchId: activeBranch.id,
+            branchIsPrimary: primaryBranchId(branches) === activeBranch.id,
             overrides: branchOverrides,
             offers,
           })
@@ -795,6 +797,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const pricing = computeProductBranchPricing({
       product: prod,
       branchId: activeBranch.id,
+      branchIsPrimary: primaryBranchId(branches) === activeBranch.id,
       overrides: branchOverrides,
       offers,
       extrasTotal,
@@ -824,6 +827,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       ? computeProductBranchPricing({
           product: activeProductModal,
           branchId: activeBranch.id,
+          branchIsPrimary: primaryBranchId(branches) === activeBranch.id,
           overrides: branchOverrides,
           offers,
           extrasTotal: computeSelectedExtras({

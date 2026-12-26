@@ -8,7 +8,13 @@ import {
   searchProductImages,
   type ProductImageResult,
 } from '../../services/productImageSearch';
-import { AUTO_IMAGES_FEE_SAR, autoImagesRequestUrl } from '../../services/serviceRequests';
+import { AUTO_IMAGES_FEE_SAR, autoImagesRequestDetails, autoImagesRequestUrl } from '../../services/serviceRequests';
+import {
+  createServiceRequest,
+  subscribeOrgServiceRequests,
+  updateServiceRequestStatus,
+  type ServiceRequest,
+} from '../../services/firestoreDataService';
 
 /**
  * «إضافة صور للمنتجات تلقائياً» (2026-12-21): one press searches an
@@ -42,6 +48,8 @@ interface Props {
   /** Names for the paid-request WhatsApp message (optional). */
   orgName?: string;
   storeName?: string;
+  orgId?: string;
+  userId?: string;
 }
 
 /**
@@ -76,11 +84,35 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   onSaveImage,
   orgName = '',
   storeName = '',
+  orgId = '',
+  userId = '',
 }) => {
   // Paid gate (محمد 2026-12-26): each run costs AUTO_IMAGES_FEE_SAR
-  // because it consumes the daily database read quota. Activation is
-  // manual today — request on WhatsApp, pay, then confirm here.
-  const [activated, setActivated] = useState(false);
+  // because it consumes the daily database read quota. The org only
+  // requests; a run is possible ONLY with an owner-activated request
+  // (status 'activated'), consumed to 'used' after the run. There is
+  // no self-activation button.
+  const [requests, setRequests] = useState<ServiceRequest[]>([]);
+  const [requestsError, setRequestsError] = useState('');
+  const [sendingRequest, setSendingRequest] = useState(false);
+  const activatedRequest = requests.find(
+    (r) => r.kind === 'auto_images' && r.status === 'activated'
+  );
+  const latestRequest = requests.find((r) => r.kind === 'auto_images');
+  const activated = Boolean(activatedRequest);
+  useEffect(() => {
+    if (!isOpen || !orgId) return;
+    try {
+      return subscribeOrgServiceRequests(
+        orgId,
+        (items) => { setRequests(items); setRequestsError(''); },
+        (err) => setRequestsError(err.message)
+      );
+    } catch {
+      setRequestsError('تعذر تحميل حالة طلب الصور؛ يعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.');
+      return undefined;
+    }
+  }, [isOpen, orgId]);
   const [scope, setScope] = useState<Scope>('missing');
   const [phase, setPhase] = useState<Phase>('idle');
   const [done, setDone] = useState(0);
@@ -93,7 +125,6 @@ export const AutoProductImagesModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setActivated(false);
       setPhase('idle');
       setReport(null);
       setDone(0);
@@ -173,6 +204,11 @@ export const AutoProductImagesModal: React.FC<Props> = ({
     }
 
     setCurrentName('');
+    if (activatedRequest) {
+      // One paid activation = one run; mark it used so it cannot be
+      // re-run for free. Failure is reported, not hidden.
+      try { await updateServiceRequestStatus(activatedRequest.id, 'used'); } catch { /* owner can close it */ }
+    }
     setReport({
       total: targets.length,
       added,
@@ -211,8 +247,8 @@ export const AutoProductImagesModal: React.FC<Props> = ({
               <p className="text-stone-600 dark:text-stone-400">
                 {t(
                   language,
-                  'لأن التشغيل يبحث ويحفظ صورة لكل منتج، فيستهلك من حصة قراءات قاعدة البيانات اليومية للمنصة. أرسل الطلب واتساب لصاحب مِتجار، وبعد الدفع يفعّل طلبك يدوياً — التفعيل يدوي حالياً وليس فورياً داخل النظام.',
-                  'Each run searches and saves a photo per product, consuming the platform daily database read quota. Send the WhatsApp request to the METJAR owner; after payment he activates it manually — activation is manual for now, not instant in-system.'
+                  'لأن التشغيل يبحث ويحفظ صورة لكل منتج، فيستهلك من حصة قراءات قاعدة البيانات اليومية للمنصة. سجّل الطلب هنا وأكمل الدفع واتساب، وصاحب مِتجار وحده يفعّله من لوحته لتشغيل واحد؛ لا يوجد تفعيل من حساب المؤسسة.',
+                  'Each run consumes the daily database read quota. Record the request here, complete payment on WhatsApp, and only the METJAR owner activates it from his dashboard for one run.'
                 )}
               </p>
               <p className="text-xs text-stone-500">
@@ -231,6 +267,34 @@ export const AutoProductImagesModal: React.FC<Props> = ({
               >
                 {t(language, 'إلغاء', 'Cancel')}
               </button>
+              {latestRequest && (
+                <p className="text-xs font-bold">
+                  {t(language, 'حالة آخر طلب: ', 'Latest request: ')}
+                  {latestRequest.status === 'pending'
+                    ? t(language, 'بانتظار الدفع', 'Awaiting payment')
+                    : latestRequest.status === 'approved'
+                      ? t(language, 'بانتظار تفعيل صاحب مِتجار', 'Awaiting owner activation')
+                      : latestRequest.status === 'used'
+                        ? t(language, 'استُخدم — اطلب تشغيلاً جديداً', 'Used — request a new run')
+                        : t(language, 'مرفوض — يمكنك الطلب مجدداً', 'Rejected — request again')}
+                </p>
+              )}
+              {requestsError && <p className="text-xs text-rose-600">{requestsError}</p>}
+              <button
+                type="button"
+                disabled={sendingRequest || !orgId || !userId}
+                onClick={() => {
+                  setSendingRequest(true);
+                  void createServiceRequest({
+                    orgId, kind: 'auto_images', amountSar: AUTO_IMAGES_FEE_SAR,
+                    details: autoImagesRequestDetails(products.length), createdByUid: userId,
+                  }).catch((err) => setRequestsError(err instanceof Error ? err.message : 'تعذر تسجيل الطلب'))
+                    .finally(() => setSendingRequest(false));
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
+              >
+                {sendingRequest ? t(language, 'جارٍ التسجيل...', 'Recording...') : t(language, `تسجيل طلب التشغيل (${AUTO_IMAGES_FEE_SAR} ر.س)`, `Record run request (${AUTO_IMAGES_FEE_SAR} SAR)`)}
+              </button>
               <a
                 href={autoImagesRequestUrl({
                   orgName: orgName || storeName || '—',
@@ -244,13 +308,6 @@ export const AutoProductImagesModal: React.FC<Props> = ({
                 <MessageCircle className="w-4 h-4" />
                 {t(language, 'اطلب التفعيل واتساب', 'Request on WhatsApp')}
               </a>
-              <button
-                type="button"
-                onClick={() => setActivated(true)}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
-              >
-                {t(language, 'تم تفعيل طلبي من صاحب مِتجار', 'The owner activated my request')}
-              </button>
             </div>
           </>
         )}

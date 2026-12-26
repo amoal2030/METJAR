@@ -62,8 +62,10 @@ import {
 import {
   branchRequestUrl,
   extraBranchFeeLabelAr,
+  extraBranchRequestDetails,
   premiumTemplateRequestUrl,
 } from '../../../services/serviceRequests';
+import { isProductAvailableInBranch, primaryBranchId } from '../../../services/branchAvailability';
 
 interface SectionCommonProps {
   org: Organization;
@@ -573,6 +575,187 @@ export const StoreProfileSection: React.FC<{
           </p>
         </div>
 
+        <div className="rounded-2xl border-2 border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-950 p-4 space-y-1">
+          <h3 className="text-base font-black">{t(language, 'اختر قالب متجرك أولاً', 'Choose your store template first')}</h3>
+          <p className="text-sm text-stone-600 dark:text-stone-400">{t(language, 'العادي مجاني ويعمل مباشرة أسفل هذا القسم. الممتاز والتخصيص الذاتي هنا في الأعلى: تختار وتصمم بنفسك، ولا يظهر للعميل إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Standard is free and immediate below. Premium and self-customization are here at the top: you choose and design, and customers see it only after payment and owner activation.')}</p>
+        </div>
+        {/* Paid template gallery (محمد 2026-12-26): the org picks a
+            template, but it reaches customers only after payment and
+            platform-owner activation. Standard above is free/immediate. */}
+        <div className="space-y-3">
+          <div>
+            <h3 className="text-sm font-bold">{t(language, 'معرض القوالب الممتازة', 'Premium template gallery')}</h3>
+            <p className={fieldHelp}>
+              {t(language, 'اختر القالب المناسب لمؤسستك. القالب العادي أعلاه مجاني ويعمل مباشرة. القالب المدفوع لا يتفعّل ولا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار له من لوحته. السعر حسب القالب/التصميم يُتفق عليه معه قبل التنفيذ.', 'Pick the template that suits your organization. The standard template above is free and immediate. A paid template is not activated and customers do not see it until payment and activation by the METJAR owner. Price by template/design, agreed with him first.')}
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-bold mb-1" htmlFor="template-notes">
+              {t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}
+            </label>
+            <textarea
+              id="template-notes"
+              rows={2}
+              value={templateNotes}
+              onChange={(e) => setTemplateNotes(e.target.value)}
+              placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
+              className={inputCls}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {PAID_STORE_TEMPLATES.map((template) => {
+              const state = templateStateFor(templateRequests, template.id);
+              const stateLabel = TEMPLATE_STATE_LABELS[state];
+              const canRequest = state === 'available' || state === 'rejected';
+              return (
+                <div key={template.id} className={`p-4 rounded-2xl border-2 space-y-2 ${state === 'active' ? 'border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950'}`}>
+                  {template.palette && (
+                    <span className="flex items-center gap-1.5" aria-hidden="true">
+                      {[template.palette.primary, template.palette.secondary, template.palette.accent, template.palette.surface].map((c) => (
+                        <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
+                      ))}
+                      <Sparkles className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
+                    </span>
+                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
+                    <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
+                      {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-500 leading-relaxed">{t(language, template.descAr, template.descEn)}</p>
+                  <p className="text-xs font-black">
+                    {t(language, 'الحالة: ', 'Status: ')}
+                    <span className={state === 'active' ? 'text-emerald-700 dark:text-emerald-400' : state === 'rejected' ? 'text-rose-600' : 'text-amber-700 dark:text-amber-400'}>
+                      {t(language, stateLabel.ar, stateLabel.en)}
+                    </span>
+                  </p>
+                  {canRequest ? (
+                    <button
+                      type="button"
+                      disabled={requestingTemplateId === template.id}
+                      onClick={() => void requestPaidTemplate(template)}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      {requestingTemplateId === template.id
+                        ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...')
+                        : t(language, 'اختر هذا القالب واطلبه', 'Choose & request this template')}
+                    </button>
+                  ) : (
+                    <a
+                      href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: template.kind === 'custom_template' ? 'custom' : 'premium', notes: `${template.nameAr}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#C9A227] text-sm font-bold hover:bg-[#C9A227]/10"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Advanced self-customization editor (محمد 2026-12-26): the org
+            designs it itself, draft saved as a paid request, customers
+            see it only after payment + owner activation. */}
+        <div className="space-y-3 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
+          <div>
+            <h3 className="text-sm font-bold">{t(language, 'خصّص قالبك بنفسك (متقدم، بطلب مدفوع)', 'Customize your template yourself (advanced, paid request)')}</h3>
+            <p className={fieldHelp}>
+              {t(language, 'صمّم ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك وشاهد المعاينة الحية. احفظ المسودة وستكون بانتظار الدفع ثم تفعيل صاحب مِتجار؛ لا يراها عميلك قبل التفعيل. التخصيص الأساسي للقالب العادي أعلاه يبقى مجانياً.', 'Design your colors, font, section order and card style with a live preview. Save the draft; it awaits payment then owner activation, and customers do not see it before activation. Basic standard customization above stays free.')}
+              {' '}{t(language, 'الحالة:', 'Status:')}{' '}
+              <span className="font-black">{t(language, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].ar, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].en)}</span>
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {(
+              [
+                ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
+                ['secondary', t(language, 'لون ثانٍ', 'Second color')],
+                ['accent', t(language, 'لون الأزرار', 'Button color')],
+                ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2.5">
+                <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
+                <input
+                  type="color"
+                  aria-label={label}
+                  value={customConfig.palette[key]}
+                  onChange={(e) => setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } })}
+                  className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
+              <select id="custom-font" value={customConfig.font} onChange={(e) => setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont })} className={inputCls}>
+                {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
+                  <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
+              <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder })} className={inputCls}>
+                {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
+                  <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-bold mb-1" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
+              <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle })} className={inputCls}>
+                {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
+                  <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {/* Live preview of the draft only — not the customer storefront */}
+          <div
+            className="overflow-hidden border border-stone-300 dark:border-stone-700"
+            style={{ backgroundColor: customConfig.palette.surface, fontFamily: TEMPLATE_FONT_LABELS[customConfig.font].family, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 16 }}
+            aria-label={t(language, 'معاينة حية لمسودة التخصيص', 'Live draft preview')}
+          >
+            <div className="p-4 text-center" style={{ backgroundColor: customConfig.palette.primary, color: '#fff' }}>
+              <div className="text-lg font-black">{name || store.name}</div>
+              <div className="text-xs opacity-80">{description || t(language, 'وصف متجرك هنا', 'Your store description')}</div>
+              <span className="inline-block mt-2 px-4 py-1.5 text-xs font-black" style={{ backgroundColor: customConfig.palette.accent, color: customConfig.palette.primary, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 999 }}>
+                {t(language, 'اطلب الآن', 'Order now')}
+              </span>
+            </div>
+            <div className="p-3 grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
+              {(customConfig.sectionOrder === 'menu-first'
+                ? [t(language, 'القائمة', 'Menu'), t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers')]
+                : customConfig.sectionOrder === 'featured-first'
+                  ? [t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers'), t(language, 'القائمة', 'Menu')]
+                  : [t(language, 'العروض', 'Offers'), t(language, 'المميزة', 'Featured'), t(language, 'القائمة', 'Menu')]
+              ).map((label) => (
+                <span key={label} className="py-2 bg-white" style={{ border: `2px solid ${customConfig.palette.accent}`, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 12, boxShadow: customConfig.cardStyle === 'elevated' ? '0 10px 24px rgba(0,0,0,0.25)' : undefined, color: customConfig.palette.primary }}>
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={savingDraft}
+            onClick={() => void saveCustomDraft()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
+          >
+            <Palette className="w-4 h-4" />
+            {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ مسودة التخصيص واطلب التفعيل', 'Save customization draft & request activation')}
+          </button>
+        </div>
+
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-bold mb-1" htmlFor="store-name">{t(language, 'اسم المتجر', 'Store name')}</label>
@@ -753,182 +936,6 @@ export const StoreProfileSection: React.FC<{
           </details>
         </fieldset>
 
-        {/* Paid template gallery (محمد 2026-12-26): the org picks a
-            template, but it reaches customers only after payment and
-            platform-owner activation. Standard above is free/immediate. */}
-        <div className="space-y-3">
-          <div>
-            <h3 className="text-sm font-bold">{t(language, 'معرض القوالب الممتازة', 'Premium template gallery')}</h3>
-            <p className={fieldHelp}>
-              {t(language, 'اختر القالب المناسب لمؤسستك. القالب العادي أعلاه مجاني ويعمل مباشرة. القالب المدفوع لا يتفعّل ولا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار له من لوحته. السعر حسب القالب/التصميم يُتفق عليه معه قبل التنفيذ.', 'Pick the template that suits your organization. The standard template above is free and immediate. A paid template is not activated and customers do not see it until payment and activation by the METJAR owner. Price by template/design, agreed with him first.')}
-            </p>
-          </div>
-          <div>
-            <label className="block text-sm font-bold mb-1" htmlFor="template-notes">
-              {t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}
-            </label>
-            <textarea
-              id="template-notes"
-              rows={2}
-              value={templateNotes}
-              onChange={(e) => setTemplateNotes(e.target.value)}
-              placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
-              className={inputCls}
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {PAID_STORE_TEMPLATES.map((template) => {
-              const state = templateStateFor(templateRequests, template.id);
-              const stateLabel = TEMPLATE_STATE_LABELS[state];
-              const canRequest = state === 'available' || state === 'rejected';
-              return (
-                <div key={template.id} className={`p-4 rounded-2xl border-2 space-y-2 ${state === 'active' ? 'border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950'}`}>
-                  {template.palette && (
-                    <span className="flex items-center gap-1.5" aria-hidden="true">
-                      {[template.palette.primary, template.palette.secondary, template.palette.accent, template.palette.surface].map((c) => (
-                        <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
-                      ))}
-                      <Sparkles className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
-                    </span>
-                  )}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
-                    <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
-                      {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500 leading-relaxed">{t(language, template.descAr, template.descEn)}</p>
-                  <p className="text-xs font-black">
-                    {t(language, 'الحالة: ', 'Status: ')}
-                    <span className={state === 'active' ? 'text-emerald-700 dark:text-emerald-400' : state === 'rejected' ? 'text-rose-600' : 'text-amber-700 dark:text-amber-400'}>
-                      {t(language, stateLabel.ar, stateLabel.en)}
-                    </span>
-                  </p>
-                  {canRequest ? (
-                    <button
-                      type="button"
-                      disabled={requestingTemplateId === template.id}
-                      onClick={() => void requestPaidTemplate(template)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      {requestingTemplateId === template.id
-                        ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...')
-                        : t(language, 'اختر هذا القالب واطلبه', 'Choose & request this template')}
-                    </button>
-                  ) : (
-                    <a
-                      href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: template.kind === 'custom_template' ? 'custom' : 'premium', notes: `${template.nameAr}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#C9A227] text-sm font-bold hover:bg-[#C9A227]/10"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Advanced self-customization editor (محمد 2026-12-26): the org
-            designs it itself, draft saved as a paid request, customers
-            see it only after payment + owner activation. */}
-        <div className="space-y-3 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
-          <div>
-            <h3 className="text-sm font-bold">{t(language, 'خصّص قالبك بنفسك (متقدم، بطلب مدفوع)', 'Customize your template yourself (advanced, paid request)')}</h3>
-            <p className={fieldHelp}>
-              {t(language, 'صمّم ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك وشاهد المعاينة الحية. احفظ المسودة وستكون بانتظار الدفع ثم تفعيل صاحب مِتجار؛ لا يراها عميلك قبل التفعيل. التخصيص الأساسي للقالب العادي أعلاه يبقى مجانياً.', 'Design your colors, font, section order and card style with a live preview. Save the draft; it awaits payment then owner activation, and customers do not see it before activation. Basic standard customization above stays free.')}
-              {' '}{t(language, 'الحالة:', 'Status:')}{' '}
-              <span className="font-black">{t(language, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].ar, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].en)}</span>
-            </p>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {(
-              [
-                ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
-                ['secondary', t(language, 'لون ثانٍ', 'Second color')],
-                ['accent', t(language, 'لون الأزرار', 'Button color')],
-                ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
-              ] as const
-            ).map(([key, label]) => (
-              <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2.5">
-                <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
-                <input
-                  type="color"
-                  aria-label={label}
-                  value={customConfig.palette[key]}
-                  onChange={(e) => setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } })}
-                  className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
-                />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
-              <select id="custom-font" value={customConfig.font} onChange={(e) => setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont })} className={inputCls}>
-                {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
-                  <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
-              <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder })} className={inputCls}>
-                {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
-                  <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
-              <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle })} className={inputCls}>
-                {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
-                  <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {/* Live preview of the draft only — not the customer storefront */}
-          <div
-            className="overflow-hidden border border-stone-300 dark:border-stone-700"
-            style={{ backgroundColor: customConfig.palette.surface, fontFamily: TEMPLATE_FONT_LABELS[customConfig.font].family, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 16 }}
-            aria-label={t(language, 'معاينة حية لمسودة التخصيص', 'Live draft preview')}
-          >
-            <div className="p-4 text-center" style={{ backgroundColor: customConfig.palette.primary, color: '#fff' }}>
-              <div className="text-lg font-black">{name || store.name}</div>
-              <div className="text-xs opacity-80">{description || t(language, 'وصف متجرك هنا', 'Your store description')}</div>
-              <span className="inline-block mt-2 px-4 py-1.5 text-xs font-black" style={{ backgroundColor: customConfig.palette.accent, color: customConfig.palette.primary, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 999 }}>
-                {t(language, 'اطلب الآن', 'Order now')}
-              </span>
-            </div>
-            <div className="p-3 grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
-              {(customConfig.sectionOrder === 'menu-first'
-                ? [t(language, 'القائمة', 'Menu'), t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers')]
-                : customConfig.sectionOrder === 'featured-first'
-                  ? [t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers'), t(language, 'القائمة', 'Menu')]
-                  : [t(language, 'العروض', 'Offers'), t(language, 'المميزة', 'Featured'), t(language, 'القائمة', 'Menu')]
-              ).map((label) => (
-                <span key={label} className="py-2 bg-white" style={{ border: `2px solid ${customConfig.palette.accent}`, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 12, boxShadow: customConfig.cardStyle === 'elevated' ? '0 10px 24px rgba(0,0,0,0.25)' : undefined, color: customConfig.palette.primary }}>
-                  {label}
-                </span>
-              ))}
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={savingDraft}
-            onClick={() => void saveCustomDraft()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
-          >
-            <Palette className="w-4 h-4" />
-            {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ مسودة التخصيص واطلب التفعيل', 'Save customization draft & request activation')}
-          </button>
-        </div>
-
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
             type="submit"
@@ -1028,7 +1035,7 @@ export const StoreProfileSection: React.FC<{
 
 export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, saveBranch, deleteBranch, initializeNewBranchProducts } = usePlatform();
+  const { db, session, saveBranch, deleteBranch } = usePlatform();
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
@@ -1037,16 +1044,15 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const isFirstBranch = branches.length === 0;
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Branch | null>(null);
-  // Paid extra-branch request (محمد 2026-12-26): no free creation of
-  // an additional branch — request on WhatsApp, pay, owner approves,
-  // then the explicit approval option below opens direct creation.
+  // Paid extra-branch request (محمد 2026-12-26): the organization
+  // only REQUESTS. Creation is by the platform owner from his
+  // dashboard after payment — no self-approval checkbox here.
   const [requestOpen, setRequestOpen] = useState(false);
   const [reqBranchName, setReqBranchName] = useState('');
   const [reqCity, setReqCity] = useState('');
   const [reqPlanId, setReqPlanId] = useState<SubscriptionPlanId>('starter');
-  const [ownerApproved, setOwnerApproved] = useState(false);
-  // New branch starts empty; optionally copy from an existing branch.
-  const [syncSourceId, setSyncSourceId] = useState('');
+  const [reqSyncSourceId, setReqSyncSourceId] = useState('');
+  const [sendingRequest, setSendingRequest] = useState(false);
   const [savingBranch, setSavingBranch] = useState(false);
 
   const [name, setName] = useState('');
@@ -1060,7 +1066,6 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
 
   const openNew = (prefillName = '') => {
     setEditing(null);
-    setSyncSourceId('');
     setName(prefillName);
     setAddress('');
     setPhone('');
@@ -1089,9 +1094,9 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
     e.preventDefault();
     // Extra branches are paid: direct creation only for the first
     // branch, or after the owner approved the paid request.
-    if (!editing && !isFirstBranch && !ownerApproved) {
+    if (!editing && !isFirstBranch) {
       showToast(
-        t(language, 'الفرع الإضافي بطلب مدفوع: أرسل الطلب واتساب أولاً، وبعد موافقة صاحب مِتجار فعّل خيار الموافقة.', 'Extra branches are paid: send the WhatsApp request first, then confirm owner approval.'),
+        t(language, 'الفرع الإضافي لا يُنشأ من حساب المؤسسة: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب مِتجار من لوحته.', 'Extra branches are not created from the organization account: send a branch request; after payment the METJAR owner creates it from his dashboard.'),
         'error'
       );
       return;
@@ -1113,21 +1118,6 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
         // First branch keeps products as they are (no source branch
         // to sync from; emptying it would break store setup).
         showToast(t(language, 'تم إنشاء فرعك الأول، ومنتجاتك متاحة فيه كما هي.', 'First branch created; your products are available in it as set.'), 'success');
-      } else if (!editing) {
-        // Extra branch starts empty (all current products unavailable
-        // there) unless syncing availability/prices from a branch.
-        const count = await initializeNewBranchProducts(
-          org.id,
-          saved.id,
-          syncSourceId || undefined
-        );
-        showToast(
-          syncSourceId
-            ? t(language, `تم إنشاء الفرع ومزامنة توفر وأسعار ${count} منتج من الفرع المختار.`, `Branch created; availability/prices copied for ${count} products.`)
-            : t(language, `تم إنشاء الفرع فارغاً بلا منتجات (${count} منتج موقوف فيه). فعّل ما تريد من «مزامنة الفروع».`, `Branch created empty (${count} products unavailable there). Enable what you want in Branch Sync.`),
-          'success'
-        );
-        setOwnerApproved(false);
       } else {
         showToast(t(language, 'تم حفظ بيانات الفرع.', 'Branch saved.'), 'success');
       }
@@ -1171,7 +1161,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
 
       {!isFirstBranch && (
         <p className="text-xs text-stone-500 leading-relaxed">
-          {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم عند إنشائه بعد الموافقة.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), starting empty unless you sync it from an existing branch when creating it after approval.')}
+          {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ينشئه صاحب مِتجار بعد الدفع، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم في الطلب.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), created by the METJAR owner after payment, starting empty unless you choose sync in the request.')}
         </p>
       )}
 
@@ -1329,34 +1319,6 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
           </div>
 
-          {!editing && !isFirstBranch && (
-            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 p-3.5 space-y-2">
-              <label className="block text-xs font-bold" htmlFor="branch-sync-source">
-                {t(language, 'منتجات الفرع الجديد', 'New branch products')}
-              </label>
-              <select
-                id="branch-sync-source"
-                value={syncSourceId}
-                onChange={(e) => setSyncSourceId(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-              >
-                <option value="">
-                  {t(language, 'يبدأ فارغاً بلا منتجات (الافتراضي)', 'Start empty, no products (default)')}
-                </option>
-                {branches.map((br) => (
-                  <option key={br.id} value={br.id}>
-                    {t(language, `مزامنة من فرع: ${br.name}`, `Sync from branch: ${br.name}`)}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-stone-500 leading-relaxed">
-                {syncSourceId
-                  ? t(language, 'سيُنسخ توفر المنتجات وأسعارها الخاصة من الفرع المختار إلى الفرع الجديد.', 'Product availability and branch prices will be copied from the chosen branch.')
-                  : t(language, 'كل منتجاتك الحالية ستكون موقوفة في هذا الفرع، وتفعّلها متى شئت من «مزامنة الفروع».', 'All current products will be unavailable in this branch until you enable them in Branch Sync.')}
-              </p>
-            </div>
-          )}
-
           <div className="flex flex-wrap gap-4 pt-1">
             <label className="flex items-center gap-2 text-sm cursor-pointer">
               <input
@@ -1397,7 +1359,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
         isOpen={requestOpen}
         onClose={() => setRequestOpen(false)}
         title={t(language, 'طلب إضافة فرع', 'Request an extra branch')}
-        subtitle={t(language, 'الفرع الإضافي بطلب مدفوع حسب باقتك. أرسل الطلب واتساب لصاحب مِتجار، وبعد الدفع والموافقة تنشئ الفرع من هنا، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم.', 'Extra branches are paid by plan. Send the WhatsApp request to the METJAR owner; after payment and approval you create the branch here, starting empty unless you sync it from an existing branch.')}
+        subtitle={t(language, 'أنت تطلب فقط: سجّل الطلب هنا وأكمل الدفع واتساب مع صاحب مِتجار، وهو ينشئ الفرع من لوحته بعد الدفع. يبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم.', 'You only request: record the request here and complete payment on WhatsApp with the METJAR owner, who creates the branch from his dashboard after payment. It starts empty unless you choose sync from an existing branch.')}
       >
         <div className="space-y-4">
           <div>
@@ -1445,6 +1407,44 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
               `Extra-branch fee on your plan: ${extraBranchFeeLabelAr(reqPlanId)} (before VAT if applicable). Current branches: ${branches.length}. Activation is manual after payment; sending the request does not create the branch automatically.`
             )}
           </div>
+          <div>
+            <label className="block text-xs font-medium mb-1" htmlFor="req-sync">{t(language, 'منتجات الفرع الجديد', 'New branch products')}</label>
+            <select id="req-sync" value={reqSyncSourceId} onChange={(e) => setReqSyncSourceId(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm">
+              <option value="">{t(language, 'يبدأ فارغاً بلا منتجات (الافتراضي)', 'Start empty, no products (default)')}</option>
+              {branches.map((br) => (
+                <option key={br.id} value={br.id}>{t(language, `مزامنة من فرع: ${br.name}`, `Sync from branch: ${br.name}`)}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-stone-500 mt-1">{t(language, 'المزامنة اختيارك الصريح في الطلب، وينفذها صاحب مِتجار عند إنشاء الفرع بعد الدفع.', 'Sync is your explicit choice in the request, applied by the owner when creating the branch after payment.')}</p>
+          </div>
+          <button
+            type="button"
+            disabled={sendingRequest || !reqBranchName.trim()}
+            onClick={() => {
+              if (!session?.userId) { showToast(t(language, 'سجّل الدخول أولاً لإرسال طلب الفرع.', 'Sign in first.'), 'error'); return; }
+              setSendingRequest(true);
+              void createServiceRequest({
+                orgId: org.id,
+                kind: 'extra_branch',
+                amountSar: SUBSCRIPTION_PLANS.find((pl) => pl.id === reqPlanId)?.extraBranchFeeSar ?? null,
+                details: extraBranchRequestDetails({
+                  branchName: reqBranchName.trim(),
+                  city: reqCity.trim(),
+                  syncSourceBranchId: reqSyncSourceId,
+                  syncSourceBranchName: branches.find((b) => b.id === reqSyncSourceId)?.name ?? '',
+                }),
+                createdByUid: session.userId,
+              }).then(() => {
+                showToast(t(language, 'سُجّل طلب الفرع: بانتظار الدفع، وبعد الدفع ينشئه صاحب مِتجار من لوحته ويظهر هنا.', 'Branch request recorded: awaiting payment. After payment the owner creates it and it appears here.'), 'success');
+                setRequestOpen(false);
+              }).catch((err) => showToast(err instanceof Error ? err.message : 'تعذر تسجيل الطلب', 'error'))
+                .finally(() => setSendingRequest(false));
+            }}
+            className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
+          >
+            <Plus className="w-4 h-4" />
+            {sendingRequest ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...') : t(language, 'تسجيل طلب إضافة فرع', 'Record extra-branch request')}
+          </button>
           <a
             href={branchRequestUrl({
               orgName: org.name,
@@ -1456,46 +1456,12 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
             })}
             target="_blank"
             rel="noreferrer"
-            aria-disabled={!reqBranchName.trim()}
-            onClick={(e) => {
-              if (!reqBranchName.trim()) {
-                e.preventDefault();
-                showToast(t(language, 'اكتب اسم الفرع الجديد أولاً.', 'Type the new branch name first.'), 'error');
-              }
-            }}
             className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]"
           >
             <MessageCircle className="w-4 h-4" />
-            {t(language, 'إرسال الطلب واتساب لصاحب مِتجار', 'Send request on WhatsApp')}
+            {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
           </a>
-          <div className="border-t border-stone-200 dark:border-stone-800 pt-4 space-y-3">
-            <label className="flex items-start gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ownerApproved}
-                onChange={(e) => setOwnerApproved(e.target.checked)}
-                className="mt-1"
-              />
-              <span>
-                {t(language, 'وصلتني موافقة صاحب مِتجار بعد الدفع', 'I received the METJAR owner approval after payment')}
-                <span className="block text-xs text-stone-500 mt-0.5">
-                  {t(language, 'فعّل هذا فقط بعد موافقة فعلية، ثم أنشئ الفرع. لا تنشئ فرعاً إضافياً دون موافقة.', 'Enable only after real approval, then create the branch. Do not create an extra branch without approval.')}
-                </span>
-              </span>
-            </label>
-            <button
-              type="button"
-              disabled={!ownerApproved}
-              onClick={() => {
-                setRequestOpen(false);
-                openNew(reqBranchName.trim());
-              }}
-              className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
-            >
-              <Plus className="w-4 h-4" />
-              {t(language, 'إنشاء الفرع الآن بعد الموافقة', 'Create the branch now (approved)')}
-            </button>
-          </div>
+          <p className="text-xs text-stone-500 leading-relaxed">{t(language, 'لا يوجد إنشاء فرع من حساب المؤسسة؛ الإنشاء والتفعيل لصاحب مِتجار فقط بعد الدفع.', 'There is no branch creation from the organization account; creation and activation are the owner\'s only, after payment.')}</p>
         </div>
       </Modal>
 
@@ -1558,8 +1524,8 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
           <p className="text-xs text-stone-500">
             {t(
               language,
-              'يمكنك إيقاف منتج في فرع أو تعديل سعره دون التأثير على بقية الفروع، أو مزامنة الكل.',
-              'Disable or override prices per branch without affecting others, or sync everything.'
+              'الفرع الأول هو الأساسي، وكل فرع إضافي يبدأ فارغاً: لا يظهر فيه منتج إلا بمزامنة أو تفعيل صريح منك هنا.',
+              'The first branch is primary; every extra branch starts empty without your explicit sync or enable here.'
             )}
           </p>
         </div>
@@ -1639,7 +1605,11 @@ export const BranchSyncSection: React.FC<{ org: Organization }> = ({ org }) => {
               const override = db.branchOverrides.find(
                 (o) => o.orgId === org.id && o.branchId === currentBranchId && o.productId === prod.id
               );
-              const isAvail = override ? override.isAvailable : prod.isAvailable;
+              const isAvail = isProductAvailableInBranch({
+                product: prod, branchId: currentBranchId,
+                branches: db.branches.filter((b) => b.orgId === org.id),
+                overrides: db.branchOverrides,
+              });
               const savedPriceValue = override?.customPrice !== null && override?.customPrice !== undefined ? String(override.customPrice) : '';
               const draftKey = `${currentBranchId}:${prod.id}`;
               const customPriceValue = priceDrafts[draftKey] ?? savedPriceValue;

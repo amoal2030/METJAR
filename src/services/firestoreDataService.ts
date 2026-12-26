@@ -882,7 +882,12 @@ export async function fetchStorefrontBySlug(
 
 export async function updateOrganizationDoc(org: Organization): Promise<void> {
   const db = requireDb();
-  await setDoc(doc(db, 'organizations', org.id), organizationToFirestore(org, 'update'));
+  try {
+    await setDoc(doc(db, 'organizations', org.id), organizationToFirestore(org, 'update'));
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error,
+      'تعذر حفظ بيانات المؤسسة وباقتها وحدودها. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فالحفظ يعمل بعد اكتمال نشرها.'));
+  }
 }
 
 export async function saveStoreDoc(store: StoreProfile): Promise<void> {
@@ -895,10 +900,14 @@ export async function saveStoreDoc(store: StoreProfile): Promise<void> {
 
 export async function saveBranchDoc(branch: Branch): Promise<void> {
   const db = requireDb();
-  await setDoc(
-    doc(db, 'organizations', branch.orgId, 'branches', branch.id),
-    branchToFirestore(branch)
-  );
+  try {
+    await setDoc(
+      doc(db, 'organizations', branch.orgId, 'branches', branch.id),
+      branchToFirestore(branch)
+    );
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error, 'تعذر حفظ الفرع. حاول مجدداً.'));
+  }
 }
 
 /** Deletes for a branch: the branch plus every branchOverride pointing
@@ -1212,12 +1221,17 @@ export async function deleteBranchOverrideDoc(
 export async function saveBranchOverrideDocs(
   overrides: BranchProductOverride[]
 ): Promise<void> {
-  await commitChunked({
-    writes: overrides.map((o) => ({
-      path: ['organizations', o.orgId, 'branchOverrides', o.id],
-      data: branchOverrideToFirestore(o),
-    })),
-  });
+  try {
+    await commitChunked({
+      writes: overrides.map((o) => ({
+        path: ['organizations', o.orgId, 'branchOverrides', o.id],
+        data: branchOverrideToFirestore(o),
+      })),
+    });
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error,
+      'تعذر حفظ توفر منتجات الفرع ومزامنتها. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فهذا يعمل بعد اكتمال نشرها.'));
+  }
 }
 
 export async function saveOfferDoc(
@@ -2684,7 +2698,7 @@ export type ServiceRequestKind =
   | 'auto_images'
   | 'premium_template'
   | 'custom_template';
-export type ServiceRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated';
+export type ServiceRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated' | 'used';
 
 export interface ServiceRequest {
   id: string;
@@ -2710,7 +2724,7 @@ function serviceRequestFromFirestore(id: string, data: DocumentData): ServiceReq
       : 'premium_template') as ServiceRequestKind,
     amountSar: typeof d.amountSar === 'number' ? d.amountSar : null,
     details: asString(d.details),
-    status: (['pending', 'approved', 'rejected', 'activated'].includes(d.status as string)
+    status: (['pending', 'approved', 'rejected', 'activated', 'used'].includes(d.status as string)
       ? d.status
       : 'pending') as ServiceRequestStatus,
     createdByUid: asString(d.createdByUid),
@@ -2766,7 +2780,8 @@ export function subscribeOrgServiceRequests(
           .map((d) => serviceRequestFromFirestore(d.id, d.data()))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       ),
-    (err) => onError(err instanceof Error ? err : new Error(String(err)))
+    (err) => onError(new Error(mapFirebaseErrorToArabic(err,
+      'تعذر تحميل طلبات الخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.')))
   );
 }
 
@@ -2779,7 +2794,8 @@ export function subscribeAllServiceRequests(
   return onSnapshot(
     q,
     (snap) => onData(snap.docs.map((d) => serviceRequestFromFirestore(d.id, d.data()))),
-    (err) => onError(err instanceof Error ? err : new Error(String(err)))
+    (err) => onError(new Error(mapFirebaseErrorToArabic(err,
+      'تعذر تحميل طلبات القوالب والخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.')))
   );
 }
 

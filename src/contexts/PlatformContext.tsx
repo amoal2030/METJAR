@@ -112,6 +112,7 @@ import {
   updateOrderStatusInFirestore,
   upsertCustomerRecordForOrder,
 } from '../services/firestoreDataService';
+import { primaryBranchId } from '../services/branchAvailability';
 import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import {
   CartSelectionInput,
@@ -1169,10 +1170,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     orgId: string,
     branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }
   ): Promise<Branch> => {
-    requireRole(['organization_manager'], orgId);
+    requireRole(['organization_manager', 'platform_admin'], orgId);
     const existing = branch.id
       ? db.branches.find((b) => b.id === branch.id && b.orgId === orgId)
       : undefined;
+    // Extra branches are paid and created ONLY by the platform owner
+    // after payment (محمد 2026-12-26): an organization manager may
+    // create only their first (included) branch, never an extra one,
+    // and there is no self-approval path.
+    if (!existing && session?.role !== 'platform_admin' &&
+        db.branches.some((b) => b.orgId === orgId)) {
+      throw new Error('الفرع الإضافي بطلب مدفوع: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب مِتجار من لوحته. لا يمكن إنشاؤه من حساب المؤسسة.');
+    }
     const saved: Branch = {
       id: branch.id || generateId('br'),
       orgId,
@@ -1230,7 +1239,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     branchId: string,
     sourceBranchId?: string
   ): Promise<number> => {
-    requireRole(['organization_manager'], orgId);
+    requireRole(['organization_manager', 'platform_admin'], orgId);
     const orgProducts = db.products.filter((p) => p.orgId === orgId);
     if (orgProducts.length === 0) return 0;
     const now = new Date().toISOString();
@@ -1246,7 +1255,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         branchId,
         productId: product.id,
         isAvailable: sourceBranchId
-          ? (source ? source.isAvailable : product.isAvailable)
+          ? (source ? source.isAvailable
+              : primaryBranchId(db.branches.filter((b) => b.orgId === orgId)) === sourceBranchId
+                ? product.isAvailable : false)
           : false,
         customPrice: sourceBranchId ? (source?.customPrice ?? null) : null,
         updatedAt: now,
@@ -2189,6 +2200,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       addonGroups: db.addonGroups,
       overrides: db.branchOverrides,
       offers: db.offers,
+      branches: db.branches,
     });
 
     const now = new Date().toISOString();

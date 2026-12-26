@@ -9,6 +9,7 @@ import {
   ProductAddonGroup,
   ProductOptionGroup,
 } from '../types/metjar';
+import { primaryBranchId } from './branchAvailability';
 
 export interface PricedProductResult {
   effectiveBasePrice: number;
@@ -143,6 +144,9 @@ export function computeProductBranchPricing(params: {
    */
   extrasTotal?: number;
   now?: Date;
+  /** False for an extra branch: no override means unavailable (empty
+   * by default). Defaults true for legacy single-branch callers. */
+  branchIsPrimary?: boolean;
 }): PricedProductResult {
   const { product, branchId, overrides, offers, now = new Date() } = params;
   const extrasTotal =
@@ -156,7 +160,7 @@ export function computeProductBranchPricing(params: {
   const isAvailableInBranch =
     product.isVisibleInStore &&
     product.isAvailable &&
-    (override ? override.isAvailable : true);
+    (override ? override.isAvailable : params.branchIsPrimary !== false);
 
   const effectiveBasePrice =
     override && override.customPrice !== null && override.customPrice >= 0
@@ -245,6 +249,9 @@ export function verifyAndBuildOrderPricing(params: {
   addonGroups: ProductAddonGroup[];
   overrides: BranchProductOverride[];
   offers: Offer[];
+  /** All org branches: extra branches are empty unless explicitly
+   * synced, so order verification matches the storefront. */
+  branches?: Branch[];
 }): {
   items: OrderItem[];
   subtotal: number;
@@ -385,6 +392,8 @@ export function verifyAndBuildOrderPricing(params: {
     const priced = computeProductBranchPricing({
       product,
       branchId: branch.id,
+      branchIsPrimary: !params.branches ||
+        primaryBranchId(params.branches.filter((b) => b.orgId === orgId)) === branch.id,
       overrides,
       offers,
       extrasTotal,

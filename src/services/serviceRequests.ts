@@ -72,3 +72,35 @@ export function premiumTemplateRequestUrl(input: {
     'أرجو إرسال السعر حسب التصميم المطلوب.',
   ]);
 }
+
+/** Branch request payload rides in serviceRequests.details so the
+ * platform owner creates exactly what the organization asked for. */
+export interface ExtraBranchRequestDetails {
+  branchName: string;
+  city: string;
+  syncSourceBranchId: string; // '' = starts empty (default)
+  syncSourceBranchName: string;
+}
+export function extraBranchRequestDetails(d: ExtraBranchRequestDetails): string {
+  return [
+    `طلب فرع إضافي: ${d.branchName}`,
+    d.city ? `المدينة: ${d.city}` : '',
+    d.syncSourceBranchId
+      ? `المزامنة: من فرع ${d.syncSourceBranchName} (${d.syncSourceBranchId})`
+      : 'المزامنة: يبدأ فارغاً بلا منتجات',
+  ].filter(Boolean).join(' · ').slice(0, 1000);
+}
+export function parseExtraBranchRequestDetails(details: string): ExtraBranchRequestDetails {
+  const name = details.match(/طلب فرع إضافي:\s*([^·]+)/)?.[1]?.trim() ?? '';
+  const city = details.match(/المدينة:\s*([^·]+)/)?.[1]?.trim() ?? '';
+  const sync = details.match(/المزامنة:\s*من فرع\s*(.+?)\s*\(([^)]+)\)/);
+  return {
+    branchName: name,
+    city,
+    syncSourceBranchId: sync?.[2]?.trim() ?? '',
+    syncSourceBranchName: sync?.[1]?.trim() ?? '',
+  };
+}
+export function autoImagesRequestDetails(productCount: number): string {
+  return `طلب تشغيل إضافة صور للمنتجات تلقائياً (${AUTO_IMAGES_FEE_SAR} ر.س) · المنتجات: ${productCount}`;
+}

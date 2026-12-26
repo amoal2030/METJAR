@@ -45,6 +45,8 @@ import {
 } from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
 import { customConfigFromDetails, paidTemplateById, templateIdFromDetails } from '../../services/storeTemplates';
+import { parseExtraBranchRequestDetails } from '../../services/serviceRequests';
+import { resolveBusinessType } from '../../services/businessTypes';
 import { OrganizationDetail } from './OrganizationDetail';
 
 interface PlatformAdminDashboardProps {
@@ -65,6 +67,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     inviteOrganizationManager,
     revokeInvitation,
     resetCatalogCache,
+    saveBranch,
+    initializeNewBranchProducts,
   } = usePlatform();
   const { showToast } = useToast();
   const fbStatus = getFirebaseEnvStatus();
@@ -126,10 +130,10 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     try {
       return subscribeAllServiceRequests(
         (items) => { setServiceRequests(items); setServiceRequestsError(null); },
-        () => setServiceRequestsError('تعذر تحميل طلبات الخدمات المدفوعة؛ قد تحتاج قواعد Firestore للنشر.')
+        (err) => setServiceRequestsError(err.message)
       );
     } catch {
-      setServiceRequestsError('تعذر تحميل طلبات الخدمات المدفوعة.');
+      setServiceRequestsError('تعذر تحميل طلبات القوالب والخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.');
       return undefined;
     }
   }, [session?.role]);
@@ -164,6 +168,44 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       showToast(t(language, `فُعّل قالب «${template.nameAr}» وصار يراه عميل المؤسسة.`, `Template "${template.nameEn}" activated for customers.`), 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setActivatingRequestId(null);
+    }
+  };
+
+  // Extra branch creation is the owner's only, after payment
+  // (محمد 2026-12-26): create empty, or sync if the org asked for it
+  // in the request, then mark the request activated.
+  const handleCreateExtraBranch = async (req: ServiceRequest) => {
+    const details = parseExtraBranchRequestDetails(req.details);
+    if (!details.branchName) {
+      showToast(t(language, 'طلب الفرع بلا اسم فرع واضح؛ اطلب من المؤسسة إعادة الطلب باسم الفرع.', 'Branch request has no clear branch name.'), 'error');
+      return;
+    }
+    setActivatingRequestId(req.id);
+    try {
+      const org = db.organizations.find((o) => o.id === req.orgId);
+      const branch = await saveBranch(req.orgId, {
+        name: details.branchName,
+        address: details.city,
+        phone: '',
+        workingHours: '09:00 - 23:00',
+        status: 'open',
+        supportsPickup: true,
+        supportsDelivery: true,
+        deliveryFee: org?.defaultDeliveryFee ?? 0,
+      });
+      const count = await initializeNewBranchProducts(
+        req.orgId, branch.id, details.syncSourceBranchId || undefined
+      );
+      await updateServiceRequestStatus(req.id, 'activated');
+      showToast(t(language,
+        details.syncSourceBranchId
+          ? `أُنشئ فرع «${branch.name}» ومُزمنت توفر وأسعار ${count} منتج من الفرع المطلوب، وصار ظاهراً للمؤسسة.`
+          : `أُنشئ فرع «${branch.name}» فارغاً بلا منتجات (${count} منتج موقوف فيه)، وصار ظاهراً للمؤسسة.`,
+        `Branch "${branch.name}" created.`), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إنشاء الفرع', 'error');
     } finally {
       setActivatingRequestId(null);
     }
@@ -678,7 +720,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         <h3 className="text-base font-bold text-[#171512] dark:text-white">{org.name}</h3>
                         <p className="text-xs text-stone-500 mt-0.5">
                           {store ? `${store.name} · ` : ''}
-                          {org.businessType} ·{' '}
+                          {language === 'ar' ? resolveBusinessType(org.businessType).labelAr : resolveBusinessType(org.businessType).labelEn} ·{' '}
                           <span className="font-mono-num" dir="ltr">
                             {store ? storefrontPath(store.slug) : '—'}
                           </span>
@@ -880,12 +922,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 const org = db.organizations.find((o) => o.id === req.orgId);
                 const template = paidTemplateById(templateIdFromDetails(req.details));
                 const isTemplate = req.kind === 'premium_template' || req.kind === 'custom_template';
-                const statusAr = req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : 'مرفوض';
+                const statusAr = req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : req.status === 'used' ? 'استُخدم' : 'مرفوض';
+                const kindAr = req.kind === 'extra_branch' ? 'طلب إضافة فرع' : req.kind === 'auto_images' ? 'طلب صور تلقائية (5 ر.س)' : null;
                 return (
                   <div key={req.id} className="rounded-xl border border-stone-200 dark:border-stone-800 p-4 flex flex-wrap items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="font-bold text-sm">
-                        {template ? t(language, template.nameAr, template.nameEn) : req.kind}
+                        {template ? t(language, template.nameAr, template.nameEn) : kindAr ?? req.kind}
                         {' · '}{org?.name ?? req.orgId}
                       </div>
                       <div className="text-xs text-stone-500 mt-0.5 break-words">{req.details}</div>
@@ -906,9 +949,14 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         {activatingRequestId === req.id ? t(language, 'جارٍ التفعيل...', 'Activating...') : t(language, 'تفعيل القالب للعميل', 'Activate template for customers')}
                       </button>
                     )}
-                    {req.status === 'approved' && !isTemplate && (
+                    {req.status === 'approved' && req.kind === 'extra_branch' && (
+                      <button type="button" disabled={activatingRequestId === req.id} onClick={() => void handleCreateExtraBranch(req)} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A] disabled:opacity-50">
+                        {activatingRequestId === req.id ? t(language, 'جارٍ إنشاء الفرع...', 'Creating branch...') : t(language, 'إنشاء الفرع الآن بعد الدفع', 'Create branch now (paid)')}
+                      </button>
+                    )}
+                    {req.status === 'approved' && req.kind === 'auto_images' && (
                       <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
-                        {t(language, 'تفعيل الخدمة', 'Activate service')}
+                        {t(language, 'تفعيل تشغيل الصور مرة واحدة', 'Activate one photo run')}
                       </button>
                     )}
                   </div>

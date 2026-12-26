@@ -762,11 +762,19 @@ service cloud.firestore {
       allow create: if isValidId(reqId) &&
         isValidServiceRequestCreate(incoming(), reqId) &&
         isOrgManager(incoming().orgId);
-      allow update: if isPlatformAdmin() &&
-        isValidId(reqId) &&
+      // Activation is the platform owner's only. The one exception:
+      // an org manager may consume their OWN owner-activated
+      // auto-images run (activated -> used), never activate anything.
+      allow update: if isValidId(reqId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-        incoming().status in ['pending', 'approved', 'rejected', 'activated'] &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time && (
+          (isPlatformAdmin() &&
+            incoming().status in ['pending', 'approved', 'rejected', 'activated', 'used']) ||
+          (isOrgManager(existing().orgId) &&
+            existing().kind == 'auto_images' &&
+            existing().status == 'activated' &&
+            incoming().status == 'used')
+        );
       allow delete: if false;
     }
 
@@ -934,6 +942,7 @@ service cloud.firestore {
         allow create: if isValidId(overrideId) &&
           isOrgActive(orgId) &&
           isValidBranchOverride(incoming(), orgId, overrideId) && (
+            isPlatformAdmin() ||
             isOrgManager(orgId) ||
             (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, incoming().branchId))
           );
@@ -945,6 +954,7 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().branchId == existing().branchId &&
           incoming().productId == existing().productId && (
+            isPlatformAdmin() ||
             isOrgManager(orgId) ||
             (employeeHasPermission(orgId, 'inventory.manage') && employeeAssignedToBranch(orgId, existing().branchId))
           );

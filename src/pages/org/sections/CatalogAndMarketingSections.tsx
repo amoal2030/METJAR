@@ -1044,6 +1044,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         categories={categories}
         language={language}
         orgName={org.name}
+        orgId={org.id}
+        userId={session?.userId ?? ''}
         onSaveImage={async (product, imageUrl) => {
           await saveProductImage(org.id, product, imageUrl);
         }}

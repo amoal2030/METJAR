@@ -24,6 +24,7 @@ import {
 } from '../../services/firestoreDataService';
 import { SUBSCRIPTION_PLANS, type SubscriptionPlanId } from '../../services/firestoreDataService';
 import { PLAN_LIMITS, orgPlanId } from '../../services/planLimits';
+import { BUSINESS_TYPE_PROFILES, resolveBusinessType, type BusinessTypeId } from '../../services/businessTypes';
 import type { Language, Organization, RoleInvitation } from '../../types/metjar';
 
 interface OrganizationDetailProps {
@@ -120,7 +121,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
   // --- edit drafts, reset whenever another organization is opened ---
   const [orgDraft, setOrgDraft] = useState({
     name: org.name,
-    businessType: org.businessType,
+    businessType: resolveBusinessType(org.businessType).id,
     status: org.status,
     currency: org.currency,
     defaultDeliveryFee: String(org.defaultDeliveryFee),
@@ -140,7 +141,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
   useEffect(() => {
     setOrgDraft({
       name: org.name,
-      businessType: org.businessType,
+      businessType: resolveBusinessType(org.businessType).id,
       status: org.status,
       currency: org.currency,
       defaultDeliveryFee: String(org.defaultDeliveryFee),
@@ -161,7 +162,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
       await action();
       showToast(t(language, successAr, successEn), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Error', 'error');
+      showToast(err instanceof Error ? err.message : t(language, 'تعذر الحفظ. حاول مجدداً.', 'Could not save.'), 'error');
     } finally {
       setSaving(null);
     }
@@ -239,7 +240,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
         <div>
           <h3 className="text-lg font-bold text-[#171512] dark:text-white">{org.name}</h3>
           <p className="text-xs text-stone-500 mt-0.5">
-            {org.businessType} · {t(language, 'العملة', 'Currency')} {org.currency} ·{' '}
+            {language === 'ar' ? resolveBusinessType(org.businessType).labelAr : resolveBusinessType(org.businessType).labelEn} · {t(language, 'العملة', 'Currency')} {org.currency} ·{' '}
             {t(language, 'أُنشئت المؤسسة', 'Organization created')}{' '}
             {formatDateTime(org.createdAt, language)}
             {store && (
@@ -291,8 +292,14 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
           </div>
           <div>
             <label className={labelClass}>{t(language, 'نوع النشاط', 'Business type')}</label>
-            <input required className={inputClass} value={orgDraft.businessType}
-              onChange={(e) => setOrgDraft({ ...orgDraft, businessType: e.target.value })} />
+            <select required className={inputClass} value={orgDraft.businessType}
+              onChange={(e) => setOrgDraft({ ...orgDraft, businessType: e.target.value as BusinessTypeId })}>
+              {BUSINESS_TYPE_PROFILES.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {language === 'ar' ? profile.labelAr : profile.labelEn}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className={labelClass}>{t(language, 'حالة المؤسسة', 'Status')}</label>
@@ -349,7 +356,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
               onChange={(e) => setOrgDraft({ ...orgDraft, employeeLimit: e.target.value })} />
           </div>
           <div className="sm:col-span-2 lg:col-span-3 text-[11px] text-amber-700 dark:text-amber-300">
-            {t(language, 'حفظ الباقة والحدود يحتاج نشر قواعد مِتجار المجهزة بموافقتك؛ قبل نشرها قد يرفض الحفظ.', 'Saving plan/limits needs the prepared METJAR rules published with your approval; before that the save may be rejected.')}
+            {t(language, 'حفظ الباقة والحدود يعمل بعد اكتمال نشر قواعد مِتجار المحدّثة الجاري بموافقتك؛ قبل اكتماله قد يرفض الحفظ برسالة عربية تسمي السبب.', 'Saving plan/limits works once the updated METJAR rules finish publishing; before that it may be rejected with an Arabic reason.')}
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
             <button type="submit" disabled={saving === 'org'} className={goldButton}>

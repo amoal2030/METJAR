@@ -64,7 +64,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
 export const TEMPLATE_PRICE_LABEL_AR = 'السعر حسب القالب/التصميم';
 export const TEMPLATE_PRICE_LABEL_EN = 'Price by template/design';
 
-export type TemplateRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated';
+export type TemplateRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated' | 'used';
 
 export interface TemplateRequestLike {
   kind: string;
@@ -126,6 +126,7 @@ export function templateStateFor(
     case 'activated':
       return 'active';
     case 'rejected':
+    case 'used':
       return 'rejected';
   }
 }

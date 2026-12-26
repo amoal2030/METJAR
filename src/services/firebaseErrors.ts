@@ -42,7 +42,7 @@ const FIREBASE_ERROR_MESSAGES_AR: Record<string, string> = {
   'auth/quota-exceeded': 'تم تجاوز حد المحاولات المسموح مؤقتاً. انتظر قليلاً ثم حاول مجدداً.',
   'auth/internal-error': 'حدث خطأ داخلي أثناء المصادقة. حاول مرة أخرى بعد قليل.',
   // --- Firestore (bare codes) ---
-  'permission-denied': 'رفضت قواعد Firestore تنفيذ هذا الإجراء. تحقق من صلاحياتك أو من نشر القواعد المحدّثة ثم حاول مجدداً.',
+  'permission-denied': 'رفضت قواعد Firestore تنفيذ هذا الإجراء. السبب غالباً أن القواعد المحدّثة لم تُنشر بعد أو أن صلاحيتك لا تشمل هذا الإجراء؛ بعد اكتمال نشر قواعد مِتجار أعد المحاولة.',
   unauthenticated: 'انتهت صلاحية جلسة الدخول. سجّل الدخول مجدداً.',
   unavailable: 'خدمة قاعدة البيانات غير متاحة مؤقتاً أو الاتصال متقطع. تحقق من اتصالك وحاول مجدداً.',
   'deadline-exceeded': 'استغرق الاتصال وقتاً طويلاً. تحقق من اتصالك وحاول مجدداً.',
@@ -123,4 +123,20 @@ export function isEmailAlreadyInUseError(error: unknown): boolean {
   if (firebaseErrorCode(error) === 'auth/email-already-in-use') return true;
   const message = (error as { message?: unknown } | null)?.message;
   return typeof message === 'string' && message.includes('auth/email-already-in-use');
+}
+
+/** Last line of defence for toasts: never show raw English Firebase
+ * errors (محمد screenshot 2026-12-26: "Missing or insufficient
+ * permissions"). Arabic and ordinary English UI copy pass through. */
+export function sanitizeUserMessage(message: string): string {
+  if (message === 'Error' || message.includes('Missing or insufficient permissions')) {
+    return FIREBASE_ERROR_MESSAGES_AR['permission-denied'] && message !== 'Error'
+      ? FIREBASE_ERROR_MESSAGES_AR['permission-denied']
+      : 'تعذر تنفيذ الإجراء. حاول مجدداً، وإن تكرر أخبر صاحب المنصة.';
+  }
+  const code = firebaseErrorCode(new Error(message));
+  if (code && FIREBASE_ERROR_MESSAGES_AR[code] && !/[\u0600-\u06FF]/.test(message)) {
+    return FIREBASE_ERROR_MESSAGES_AR[code];
+  }
+  return message;
 }

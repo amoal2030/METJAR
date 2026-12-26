@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { sanitizeUserMessage } from '../services/firebaseErrors';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -25,7 +26,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const showToast = useCallback(
     (message: string, type: ToastType = 'info') => {
       const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+      setToasts((prev) => [...prev.slice(-3), { id, type, message: sanitizeUserMessage(message) }]);
       setTimeout(() => {
         dismiss(id);
       }, 4200);
