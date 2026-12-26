@@ -50,6 +50,7 @@ import {
   TEMPLATE_FONT_LABELS,
   isValidTemplateCustomConfig,
   sectionOrderValues,
+  templateLayoutOf,
 } from '../../services/storeTemplates';
 import {
   ResolvedStorefront,
@@ -946,15 +947,30 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const renderProductCard = (
     { product, pricing }: (typeof visibleBranchProducts)[number],
     featured = false
-  ) => (
+  ) => {
+    const cardLayout = templateLayoutOf(
+      isValidTemplateCustomConfig(store.templateConfig) ? store.templateConfig : null
+    );
+    return (
     <article
       key={`${featured ? 'featured' : 'menu'}-${product.id}`}
-      className={`group flex flex-col overflow-hidden ${cardStyleClass} border border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 hover:shadow-[0_18px_45px_rgb(23_21_18/0.13)] dark:border-stone-800 dark:bg-stone-900`}
+      data-card-layout={cardLayout}
+      className={`group flex overflow-hidden ${cardStyleClass} border transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 ${
+        cardLayout === 'royal'
+          ? 'flex-col sm:flex-row border-store-accent/40 bg-[#14121C] text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.35)]'
+          : cardLayout === 'modern'
+            ? 'flex-col border-white/10 bg-store-primary text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.45)]'
+            : cardLayout === 'oasis'
+              ? 'flex-col rounded-t-[3rem] border-emerald-900/15 bg-white shadow-[0_16px_40px_rgb(5_46_34/0.12)] dark:border-stone-800 dark:bg-stone-900'
+              : cardLayout === 'pearl'
+                ? 'flex-col border-stone-200/70 bg-white shadow-[0_4px_18px_rgb(51_65_85/0.07)] dark:border-stone-800 dark:bg-stone-900'
+                : 'flex-col border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] dark:border-stone-800 dark:bg-stone-900'
+      }`}
     >
       <button
         type="button"
         onClick={() => openProductDetail(product)}
-        className="relative block w-full text-start focus-visible:outline-none"
+        className={`relative block text-start focus-visible:outline-none ${cardLayout === 'royal' ? 'w-full sm:w-2/5 shrink-0' : 'w-full'}`}
         aria-label={`${t(language, 'عرض', 'View')} ${product.name}`}
       >
         {product.imageDataUrl ? (
@@ -962,10 +978,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             src={product.imageDataUrl}
             alt={product.name}
             referrerPolicy="no-referrer"
-            className="h-52 w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+            className={`${cardLayout === 'pearl' ? 'h-36' : cardLayout === 'royal' ? 'h-52 sm:h-full min-h-52' : 'h-52'} w-full object-cover transition duration-500 group-hover:scale-[1.03]`}
           />
         ) : (
-          <div className="relative flex h-52 w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,var(--store-secondary)_0,var(--store-secondary)_55%,var(--store-primary)_100%)]">
+          <div className={`relative flex ${cardLayout === 'pearl' ? 'h-36' : 'h-52'} w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,var(--store-secondary)_0,var(--store-secondary)_55%,var(--store-primary)_100%)]`}>
             <div className="absolute h-36 w-36 rounded-full border border-store-accent/35" />
             <div className="absolute h-28 w-28 rounded-full border border-store-accent/25" />
             <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-store-surface text-3xl font-black text-store-accent-ink shadow-xl">
@@ -986,7 +1002,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       </button>
       <div className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex-1">
-          <h3 className="text-base font-black leading-7 text-store-primary dark:text-white">{product.name}</h3>
+          <h3 className={`text-base font-black leading-7 ${cardLayout === 'royal' || cardLayout === 'modern' ? 'text-stone-50' : 'text-store-primary dark:text-white'}`}>{product.name}</h3>
           {stripBarcodeMarker(product.description) ? (
             <p className="mt-1 line-clamp-2 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
               {stripBarcodeMarker(product.description)}
@@ -1030,7 +1046,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </div>
     </article>
-  );
+    );
+  };
 
   const sectionHeading = (title: string, subtitle?: string) => (
     <div className="mx-auto mb-8 max-w-2xl text-center">
@@ -1061,9 +1078,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         ? 'rounded-[1.4rem] shadow-[0_24px_60px_rgb(23_21_18/0.22)]'
         : 'rounded-[1.4rem]';
 
+  // Ready-made template SHAPE (محمد 2026-12-26): layout changes the
+  // header, hero, product card and grid — not only the palette.
+  const layout = templateLayoutOf(templateConfig);
+  const productGridClass =
+    layout === 'royal' ? 'grid grid-cols-1 gap-6 lg:grid-cols-2'
+    : layout === 'pearl' ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
+    : 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3';
+
   return (
     <div
-      className="min-h-screen bg-store-surface text-store-primary dark:bg-[#0C0A09] dark:text-stone-100"
+      data-template-layout={layout}
+      className={`min-h-screen text-store-primary dark:bg-[#0C0A09] dark:text-stone-100 ${layout === 'modern' ? 'bg-[#0B1120] text-stone-100' : 'bg-store-surface'}`}
       style={{
         ...(storePaletteVars(store.palette) as React.CSSProperties),
         ...(templateConfig
@@ -1072,7 +1098,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       }}
     >
       {/* Classic storefront header */}
-      <header className="sticky top-0 z-40 border-b border-store-accent/20 bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] backdrop-blur dark:border-stone-800 dark:bg-store-primary/95">
+      <header className={`sticky top-0 z-40 border-b backdrop-blur ${
+        layout === 'royal' || layout === 'modern'
+          ? 'border-store-accent/40 bg-store-primary/97 text-stone-100 shadow-[0_10px_35px_rgb(0_0_0/0.35)]'
+          : layout === 'oasis'
+            ? 'border-emerald-900/20 bg-store-primary/97 text-stone-100'
+            : layout === 'pearl'
+              ? 'border-stone-200/70 bg-white/90 shadow-none dark:border-stone-800 dark:bg-store-primary/95'
+              : 'border-store-accent/20 bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] dark:border-stone-800 dark:bg-store-primary/95'
+      }`}>
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -1207,8 +1241,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       </header>
 
       {/* Luxury hero */}
-      <section id="store-home" className="scroll-mt-28 overflow-hidden bg-store-primary text-store-on-primary">
-        <div className="relative mx-auto grid max-w-[1280px] items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-20">
+      <section id="store-home" data-hero-layout={layout} className={`scroll-mt-28 overflow-hidden ${
+        layout === 'pearl'
+          ? 'bg-store-surface text-store-primary dark:bg-stone-950 dark:text-stone-100'
+          : 'bg-store-primary text-store-on-primary'
+      } ${layout === 'royal' ? 'border-b-4 border-double border-store-accent' : ''}`}>
+        <div className={`relative mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 ${
+          layout === 'royal' ? 'py-16 text-center lg:grid-cols-1 lg:py-24'
+          : layout === 'pearl' ? 'py-8 lg:grid-cols-[1.2fr_0.8fr] lg:py-12'
+          : layout === 'modern' ? 'py-14 lg:grid-cols-[0.95fr_1.05fr] lg:py-20'
+          : 'py-14 lg:grid-cols-[1.05fr_0.95fr] lg:py-20'
+        }`}>
           <div className="pointer-events-none absolute -start-24 top-0 h-72 w-72 rounded-full bg-store-accent/15 blur-3xl" />
           <div className="pointer-events-none absolute -end-20 bottom-0 h-80 w-80 rounded-full bg-store-accent/10 blur-3xl" />
           <div className="relative">
@@ -1280,9 +1323,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </div>
 
-          <div className="relative mx-auto w-full max-w-[520px]">
+          <div className={`relative mx-auto w-full ${layout === 'royal' ? 'max-w-[420px]' : layout === 'pearl' ? 'max-w-[360px]' : 'max-w-[520px]'}`}>
             <div className="absolute -inset-3 rounded-[2rem] border border-store-accent/35" aria-hidden="true" />
-            <div className="relative flex min-h-[320px] items-center justify-center overflow-hidden rounded-[1.7rem] bg-store-surface shadow-2xl sm:min-h-[400px]">
+            <div className={`relative flex items-center justify-center overflow-hidden bg-store-surface shadow-2xl ${
+              layout === 'oasis' ? 'min-h-[320px] rounded-t-[10rem] rounded-b-[1.7rem] sm:min-h-[400px]'
+              : layout === 'pearl' ? 'min-h-[220px] rounded-[2rem] shadow-lg sm:min-h-[280px]'
+              : layout === 'modern' ? 'min-h-[320px] rounded-none border border-white/15 sm:min-h-[400px]'
+              : 'min-h-[320px] rounded-[1.7rem] sm:min-h-[400px]'
+            }`}>
               {heroBanner?.imageDataUrl ? (
                 <img
                   src={heroBanner.imageDataUrl}
@@ -1793,7 +1841,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={productGridClass}>
                 {featuredProducts.map((item) => renderProductCard(item, true))}
               </div>
               <div className="mt-9 text-center">
@@ -1810,7 +1858,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </section>
 
         {/* Full menu */}
-        <section id="store-menu" className="scroll-mt-32" style={{ order: sectionOrder.menu }}>
+        <section id="store-menu" className={`scroll-mt-32 ${layout === 'modern' ? 'lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-8 [&>*:first-child]:lg:col-span-2' : ''}`} style={{ order: sectionOrder.menu }}>
           {sectionHeading(
             t(language, profile.catalogAr, profile.catalogEn),
             profile.barcode
@@ -1828,7 +1876,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
           <div className="sticky top-[104px] z-30 -mx-4 border-y border-store-accent/20 bg-store-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:top-[73px] dark:border-stone-800 dark:bg-[#0C0A09]/95">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="flex gap-2 overflow-x-auto pb-1 md:pb-0" role="tablist" aria-label={t(language, `تصنيفات ${profile.catalogAr}`, `${profile.catalogEn} categories`)}>
+              <div className={`flex gap-2 overflow-x-auto pb-1 md:pb-0 ${layout === 'modern' ? 'lg:flex-col lg:overflow-visible' : ''}`} role="tablist" aria-label={t(language, `تصنيفات ${profile.catalogAr}`, `${profile.catalogEn} categories`)}>
                 <button
                   type="button"
                   role="tab"
@@ -1911,7 +1959,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={productGridClass}>
                 {visibleBranchProducts.map((item) => renderProductCard(item))}
               </div>
             )}

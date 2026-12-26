@@ -73,6 +73,7 @@ test('advanced customization draft round-trips and stays within limits', async (
   const { customConfigFromDetails, customTemplateRequestDetails, sectionOrderValues } =
     await import('../services/storeTemplates');
   const config = {
+    layout: 'royal' as const,
     palette: { primary: '#112233', secondary: '#445566', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
     font: 'serif' as const,
     sectionOrder: 'menu-first' as const,
@@ -92,4 +93,38 @@ test('advanced customization draft round-trips and stays within limits', async (
   );
   assert.match(storefront, /templateConfig/);
   assert.match(storefront, /sectionOrder\.offers/);
+});
+
+test('ready-made premium templates are distinct SHAPES, not only palettes', async () => {
+  const { templateDefaultConfig, customConfigFromDetails, templateLayoutOf } =
+    await import('../services/storeTemplates');
+  const premium = PAID_STORE_TEMPLATES.filter((t) => t.kind === 'premium_template');
+  assert.ok(premium.length >= 4, 'at least four ready-made premium shapes');
+  const layouts = new Set(premium.map((t) => t.layout));
+  assert.equal(layouts.size, premium.length, 'every premium template has its own layout');
+  assert.ok(!layouts.has('classic'), 'premium shapes differ from the free classic');
+  for (const tpl of premium) {
+    const cfg = templateDefaultConfig(tpl);
+    assert.ok(cfg && cfg.layout === tpl.layout);
+    // The request itself carries the shape, so owner activation
+    // applies the layout even without extra customization.
+    const parsed = customConfigFromDetails(templateRequestDetails(tpl));
+    assert.equal(parsed?.layout, tpl.layout, `${tpl.id} request carries its shape`);
+    assert.deepEqual(parsed?.palette, tpl.palette);
+  }
+  assert.equal(templateLayoutOf(null), 'classic');
+  assert.equal(templateLayoutOf({ layout: 'bogus' }), 'classic');
+  // Storefront renders shape variants: header/hero/card/grid differ.
+  const storefront = readFileSync(
+    new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url), 'utf8');
+  assert.match(storefront, /data-template-layout=\{layout\}/);
+  assert.match(storefront, /data-hero-layout=\{layout\}/);
+  assert.match(storefront, /data-card-layout=\{cardLayout\}/);
+  assert.match(storefront, /layout === 'royal' \? 'grid grid-cols-1 gap-6 lg:grid-cols-2'/);
+  assert.match(storefront, /layout === 'pearl' \? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'/);
+  assert.match(storefront, /rounded-t-\[10rem\]/); // oasis arch hero
+  assert.match(storefront, /lg:grid-cols-\[220px_minmax\(0,1fr\)\]/); // modern side categories
+  // Rules prepared for layout field, owner-only change preserved.
+  const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /data\.templateConfig\.layout in \['classic', 'royal', 'pearl', 'oasis', 'modern'\]/);
 });

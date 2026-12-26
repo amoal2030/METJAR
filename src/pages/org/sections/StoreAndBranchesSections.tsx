@@ -53,6 +53,8 @@ import {
   customTemplateRequestDetails,
   templateRequestDetails,
   templateStateFor,
+  templateDefaultConfig,
+  TEMPLATE_LAYOUT_LABELS,
   type PaidStoreTemplate,
   type TemplateCardStyle,
   type TemplateCustomConfig,
@@ -384,6 +386,7 @@ export const StoreProfileSection: React.FC<{
   const [templateRequests, setTemplateRequests] = useState<ServiceRequest[]>([]);
   const [requestingTemplateId, setRequestingTemplateId] = useState<string | null>(null);
   const [customConfig, setCustomConfig] = useState<TemplateCustomConfig>({
+    layout: 'classic',
     palette: store.palette,
     font: 'plex',
     sectionOrder: 'offers-first',
@@ -395,6 +398,8 @@ export const StoreProfileSection: React.FC<{
   // id, or 'custom' draft — paid/custom never reach customers until
   // payment + platform-owner activation.
   const [look, setLook] = useState<string>('standard');
+  // Customization edits ON TOP of the chosen ready-made template.
+  const [baseTemplateId, setBaseTemplateId] = useState<string>('custom-design');
   const [customOpen, setCustomOpen] = useState(false);
   const draftLoadedRef = React.useRef(false);
   useEffect(() => {
@@ -417,7 +422,7 @@ export const StoreProfileSection: React.FC<{
         orgId: org.id,
         kind: 'custom_template',
         amountSar: null,
-        details: customTemplateRequestDetails(customConfig, templateNotes),
+        details: customTemplateRequestDetails(customConfig, templateNotes, baseTemplateId),
         createdByUid: session.userId,
       });
       draftLoadedRef.current = true;
@@ -471,6 +476,7 @@ export const StoreProfileSection: React.FC<{
   const selectedPaid = PAID_STORE_TEMPLATES.find((tpl) => tpl.id === look) ?? null;
   const previewPalette: StoreThemePalette =
     look === 'custom' ? customConfig.palette : selectedPaid?.palette ?? palette;
+  const previewLayout = look === 'standard' ? 'classic' : customConfig.layout;
   // The slug is cleaned before saving (Latin letters/digits/dashes
   // only); preview and warnings use the cleaned value, and copying
   // always copies the SAVED link, never unsaved input text.
@@ -594,7 +600,7 @@ export const StoreProfileSection: React.FC<{
               {t(language, 'اختر قالباً', 'Pick a template')}
             </h3>
             <p className="mt-1 ps-9 text-sm text-stone-500">
-              {t(language, 'العادي مجاني ويعمل عند الحفظ. الممتاز بطلب مدفوع، وشاهده في المعاينة قبل أن تطلب.', 'Standard is free and applies on save. Premium is a paid request — preview it first.')}
+              {t(language, 'العادي مجاني ويعمل عند الحفظ. الممتاز شكل جاهز بتصميم ممتاز بطلب مدفوع — اختر الشكل المناسب وشاهده في المعاينة قبل أن تطلب.', 'Standard is free and applies on save. Premium is a paid request — preview it first.')}
             </p>
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {IDENTITY_PRESETS.map((preset) => {
@@ -643,11 +649,23 @@ export const StoreProfileSection: React.FC<{
                 const pal = template.palette ?? customConfig.palette;
                 return (
                   <button key={template.id} type="button" aria-pressed={selected}
-                    onClick={() => { if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); } else setLook(template.id); }}
+                    onClick={() => {
+                      const def = templateDefaultConfig(template);
+                      if (def) setCustomConfig(def);
+                      setBaseTemplateId(template.id);
+                      if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); }
+                      else setLook(template.id);
+                    }}
                     className={`overflow-hidden rounded-2xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
-                    <span className="block px-4 py-3" style={{ background: `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
-                      <span className="block truncate text-sm font-black text-white">{name || store.name}</span>
-                      <span className="mt-1.5 inline-block rounded-full px-3 py-1 text-[11px] font-black" style={{ backgroundColor: pal.accent, color: pal.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
+                    <span className="block px-4 py-3" style={{ background: template.layout === 'pearl' ? pal.surface : `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
+                      <span className={`block truncate text-sm font-black ${template.layout === 'pearl' ? 'text-[#334155]' : 'text-white'} ${template.layout === 'royal' ? 'text-center' : ''}`}>{name || store.name}</span>
+                      <span className={`mt-2 flex gap-1.5 ${template.layout === 'royal' ? 'justify-center' : ''}`} aria-hidden="true">
+                        {(template.layout === 'pearl' ? [0,1,2,3] : template.layout === 'royal' ? [0] : [0,1,2]).map((i) => (
+                          <span key={i} className={`block h-7 ${template.layout === 'royal' ? 'w-24' : 'flex-1'} ${template.layout === 'oasis' ? 'rounded-t-full' : template.layout === 'modern' ? 'rounded-none' : 'rounded-md'}`}
+                            style={{ backgroundColor: pal.accent, opacity: 0.35 + i * 0.18 }} />
+                        ))}
+                      </span>
+                      <span className="mt-1.5 block text-[10px] font-bold" style={{ color: pal.accent }}>{TEMPLATE_LAYOUT_LABELS[template.layout].shapeAr}</span>
                     </span>
                     <span className="block bg-white dark:bg-stone-900 p-3.5">
                       <span className="flex items-center gap-2">
@@ -670,11 +688,11 @@ export const StoreProfileSection: React.FC<{
             className="rounded-2xl border border-stone-200 dark:border-stone-800 p-4">
             <summary className="flex cursor-pointer items-center gap-2.5 text-base font-black">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">2</span>
-              {t(language, 'خصّص بنفسك إن أردت', 'Customize it yourself if you want')}
+              {t(language, 'خصّص الشكل الجاهز بنفسك إن أردت', 'Customize it yourself if you want')}
               <span className="rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بطلب مدفوع', 'Paid request')}</span>
             </summary>
             <p className="mt-2 ps-9 text-sm text-stone-500">
-              {t(language, 'ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك، وتظهر في المعاينة فوراً. مسودة فقط حتى يدفع وتفعيل صاحب مِتجار.', 'Your colors, font, section order and cards, shown in the preview instantly. A draft until payment and owner activation.')}
+              {t(language, 'تخصيصك فوق القالب الجاهز المختار: ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك، وتظهر في المعاينة فوراً. مسودة فقط حتى الدفع وتفعيل صاحب مِتجار.', 'Your colors, font, section order and cards, shown in the preview instantly. A draft until payment and owner activation.')}
             </p>
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
               {([
@@ -737,8 +755,8 @@ export const StoreProfileSection: React.FC<{
                   {' '}{t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}.
                   {' '}{t(language, 'الحالة:', 'Status:')}{' '}
                   <span className="font-black">{t(language,
-                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? 'custom-design' : look)].ar,
-                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? 'custom-design' : look)].en)}</span>
+                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look)].ar,
+                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look)].en)}</span>
                 </p>
                 <div>
                   <label className="mb-1 block text-sm font-bold" htmlFor="template-notes">{t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}</label>
@@ -889,7 +907,8 @@ export const StoreProfileSection: React.FC<{
         )}
         <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: previewPalette.surface }}>
           {/* White header like the storefront */}
-          <div className="bg-white px-4 py-3 flex items-center justify-between gap-2 border-b border-[#E8E0CF]">
+          <div className={`px-4 py-3 flex items-center justify-between gap-2 border-b ${previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? 'border-transparent' : 'bg-white border-[#E8E0CF]'}`}
+            style={previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? { backgroundColor: previewPalette.primary } : undefined}>
             <div className="flex items-center gap-2.5 min-w-0">
               {logoDataUrl ? (
                 <img src={logoDataUrl} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-contain bg-white border border-[#E8E0CF] p-0.5 shrink-0" />
@@ -899,7 +918,7 @@ export const StoreProfileSection: React.FC<{
                 </span>
               )}
               <span className="min-w-0">
-                <span className="block font-black text-sm text-[#171512] truncate">{name || t(language, 'اسم متجرك', 'Your store')}</span>
+                <span className={`block font-black text-sm truncate ${previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? 'text-white' : 'text-[#171512]'}`}>{name || t(language, 'اسم متجرك', 'Your store')}</span>
                 <span className="block text-[10px]" style={{ color: previewPalette.accent }}>{t(language, 'الرئيسية · الوجبات المميزة · المنيو', 'Home · Featured · Menu')}</span>
               </span>
             </div>
@@ -908,7 +927,8 @@ export const StoreProfileSection: React.FC<{
             </span>
           </div>
           {/* Dark hero like the storefront */}
-          <div className="px-5 py-6 text-white" style={{ background: `linear-gradient(135deg, ${previewPalette.primary}, ${previewPalette.secondary})` }}>
+          <div className={`px-5 ${previewLayout === 'pearl' ? 'py-4 text-[#171512]' : 'py-6 text-white'} ${previewLayout === 'royal' ? 'text-center border-b-4 border-double' : ''} ${previewLayout === 'oasis' ? 'rounded-t-[4rem] mx-3 mt-3' : ''}`}
+            style={previewLayout === 'pearl' ? { backgroundColor: previewPalette.surface } : { background: `linear-gradient(135deg, ${previewPalette.primary}, ${previewPalette.secondary})`, borderColor: previewPalette.accent }}>
             <div className="text-[10px] font-bold tracking-wide" style={{ color: previewPalette.accent }}>{t(language, 'أهلاً بك في', 'Welcome to')}</div>
             <div className="mt-1 text-xl font-black leading-snug">{name || t(language, 'اسم متجرك', 'Your store')}</div>
             <p className="mt-1.5 text-xs leading-relaxed opacity-90">
@@ -923,7 +943,7 @@ export const StoreProfileSection: React.FC<{
             <div className="text-center text-xs font-black mb-3" style={{ color: previewPalette.accent }}>
               {t(language, 'الوجبات المميزة', 'Featured meals')}
             </div>
-            <div className="rounded-2xl bg-white border border-[#E8E0CF] overflow-hidden max-w-[240px] mx-auto">
+            <div className={`overflow-hidden mx-auto border ${previewLayout === 'royal' ? 'max-w-full rounded-2xl bg-[#14121C] text-white border-transparent' : previewLayout === 'modern' ? 'max-w-[240px] rounded-none bg-[#111827] text-white border-white/10 shadow-xl' : previewLayout === 'oasis' ? 'max-w-[240px] rounded-t-[3rem] rounded-b-2xl bg-white border-[#E8E0CF]' : 'max-w-[240px] rounded-2xl bg-white border-[#E8E0CF]'}`}>
               {sampleProduct?.imageDataUrl ? (
                 <img src={sampleProduct.imageDataUrl} alt={sampleProduct.name} referrerPolicy="no-referrer" className="h-24 w-full object-cover" />
               ) : (
@@ -933,7 +953,7 @@ export const StoreProfileSection: React.FC<{
                   </span>
                 </div>
               )}
-              <div className="p-3 text-[#171512]">
+              <div className={`p-3 ${previewLayout === 'royal' || previewLayout === 'modern' ? 'text-white' : 'text-[#171512]'}`}>
                 <div className="text-sm font-black truncate">{sampleProduct?.name ?? t(language, 'منتجك المميز', 'Your featured product')}</div>
                 <div className="mt-1 flex items-center justify-between">
                   <span className="text-sm font-black" style={{ color: previewPalette.accent }}>

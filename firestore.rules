@@ -212,7 +212,8 @@ service cloud.firestore {
         (!('moyasarAccountLabel' in data) || (data.moyasarAccountLabel is string && data.moyasarAccountLabel.size() <= 140)) &&
         (!('templateConfig' in data) || data.templateConfig == null || (
           data.templateConfig is map &&
-          data.templateConfig.keys().hasOnly(['palette', 'font', 'sectionOrder', 'cardStyle']) &&
+          data.templateConfig.keys().hasOnly(['layout', 'palette', 'font', 'sectionOrder', 'cardStyle']) &&
+          (!('layout' in data.templateConfig) || data.templateConfig.layout in ['classic', 'royal', 'pearl', 'oasis', 'modern']) &&
           data.templateConfig.palette is map &&
           data.templateConfig.font in ['plex', 'serif', 'rounded'] &&
           data.templateConfig.sectionOrder in ['offers-first', 'featured-first', 'menu-first'] &&

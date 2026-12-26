@@ -65,6 +65,8 @@ export interface Organization {
 }
 
 export interface StoreTemplateConfig {
+  /** Ready-made shape; absent on older activations = classic. */
+  layout?: 'classic' | 'royal' | 'pearl' | 'oasis' | 'modern';
   palette: StoreThemePalette;
   font: 'plex' | 'serif' | 'rounded';
   sectionOrder: 'offers-first' | 'featured-first' | 'menu-first';
