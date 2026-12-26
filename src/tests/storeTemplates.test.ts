@@ -123,7 +123,7 @@ test('ready-made premium templates are distinct SHAPES, not only palettes', asyn
   assert.match(storefront, /layout === 'royal' \? 'grid grid-cols-1 gap-6 lg:grid-cols-2'/);
   assert.match(storefront, /layout === 'pearl' \? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'/);
   assert.match(storefront, /rounded-t-\[10rem\]/); // oasis arch hero
-  assert.match(storefront, /lg:grid-cols-\[220px_minmax\(0,1fr\)\]/); // modern side categories
+  assert.match(storefront, /data-store-search-bar/); // search sits in-flow atop the menu
   // Rules prepared for layout field, owner-only change preserved.
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   assert.match(rules, /data\.templateConfig\.layout in \['classic', 'royal', 'pearl', 'oasis', 'modern'\]/);
@@ -214,4 +214,41 @@ test('preview shape reaches store: legacy activation without layout derives shap
   assert.match(storefront, /data-card-layout=\{cardLayout\}/);
   const org = readFileSync(new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
   assert.match(org, /selectedPaid\?\.layout \?\? customConfig\.layout/);
+});
+
+test('featured above menu, search in flow, readable branch chips, real card previews (محمد attachments)', async () => {
+  const { effectiveSectionOrder, sectionOrderValues: sov } = await import('../services/storeTemplates');
+  // Ready-made defaults: featured before menu for every paid template.
+  for (const tpl of PAID_STORE_TEMPLATES.filter((t) => t.kind === 'premium_template')) {
+    const v = sov(tpl.sectionOrder);
+    assert.ok(v.featured < v.menu, `${tpl.id} featured above menu`);
+  }
+  // Legacy modern activation (untouched palette, old menu-first
+  // default) is shown featured-first; explicit customization that
+  // chose menu-first with its own palette is honoured.
+  const modern = PAID_STORE_TEMPLATES.find((t) => t.id === 'premium-modern')!;
+  assert.equal(effectiveSectionOrder({ sectionOrder: 'menu-first', palette: modern.palette! }), 'featured-first');
+  assert.equal(effectiveSectionOrder({
+    sectionOrder: 'menu-first',
+    palette: { primary: '#101010', secondary: '#202020', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
+  }), 'menu-first');
+  assert.equal(effectiveSectionOrder(null), 'offers-first');
+  const storefront = readFileSync(
+    new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url), 'utf8');
+  assert.match(storefront, /effectiveSectionOrder\(templateConfig\)/);
+  // Search bar is static in-flow at the top of the menu: no sticky
+  // bar floating over product cards while scrolling.
+  assert.match(storefront, /data-store-search-bar/);
+  assert.doesNotMatch(storefront, /sticky top-\[104px\]/);
+  // Branch chips readable on the dark modern surface.
+  assert.match(storefront, /border-store-accent\/25 bg-white px-3 py-1\.5 text-stone-900/);
+  assert.doesNotMatch(storefront, /bg-store-surface px-3 py-1\.5 text-store-primary/);
+  // Template cards show a real mini storefront, not empty blocks,
+  // and customization is clearly labelled and opens on pick.
+  const org = readFileSync(
+    new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
+  assert.match(org, /data-template-mini-preview=\{layout\}/);
+  assert.match(org, /TemplateMiniPreview layout=\{template\.layout\}/);
+  assert.match(org, /خصّصه بنفسك/);
+  assert.match(org, /setCustomOpen\(true\);\s+if \(template\.id === 'custom-design'\)/);
 });

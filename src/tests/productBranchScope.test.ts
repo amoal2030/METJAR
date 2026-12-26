@@ -82,7 +82,7 @@ test('branch sync writes overrides individually, not one rejected batch', () => 
 
 test('template section: one numbered flow, no duplicated headings, preview reflects selection', () => {
   const ui = readFileSync(new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
-  for (const step of ['اختر شكل متجرك', 'غيّر الألوان إن أردت', 'مجاني — يعمل الآن', 'ممتاز — بفلوس']) {
+  for (const step of ['اختر شكل متجرك', 'خصّصه بنفسك', 'مجاني — يعمل الآن', 'ممتاز — بفلوس']) {
     assert.equal(ui.split(step).length - 1, 1, step);
   }
   for (const gone of ['معرض القوالب الممتازة', 'قالب متجرك وألوانه (العادي)', 'اختر قالب متجرك أولاً', 'خصّص قالبك بنفسك (متقدم']) {

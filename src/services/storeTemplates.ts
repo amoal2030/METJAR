@@ -49,7 +49,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
   },
   {
     id: 'premium-pearl',
-    layout: 'pearl', font: 'rounded', sectionOrder: 'menu-first', cardStyle: 'rounded',
+    layout: 'pearl', font: 'rounded', sectionOrder: 'featured-first', cardStyle: 'rounded',
     nameAr: 'اللؤلؤي الفاتح',
     nameEn: 'Pearl light',
     descAr: 'فاتح ونظيف.',
@@ -69,7 +69,7 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
   },
   {
     id: 'premium-modern',
-    layout: 'modern', font: 'plex', sectionOrder: 'menu-first', cardStyle: 'elevated',
+    layout: 'modern', font: 'plex', sectionOrder: 'featured-first', cardStyle: 'elevated',
     nameAr: 'الحديث الداكن',
     nameEn: 'Modern dark',
     descAr: 'عصري داكن.',
@@ -244,6 +244,29 @@ export function sectionOrderValues(order: TemplateSectionOrder): {
     default:
       return { banners: 1, offers: 2, featured: 3, menu: 4, rest: 5 };
   }
+}
+
+/**
+ * Featured above the menu (محمد 2026-12-26 video: modern-dark put
+ * «الوجبات المميزة» under the menu). Ready-made templates used to
+ * default to menu-first, so an untouched ready template activated
+ * with that old default is shown featured-first. Menu-first is
+ * honoured only when the organization explicitly customized the
+ * config (its palette differs from every ready-made default).
+ */
+export function effectiveSectionOrder(
+  config: { sectionOrder?: string; palette?: StoreThemePalette } | null | undefined
+): TemplateSectionOrder {
+  const order = config?.sectionOrder;
+  if (order !== 'menu-first') {
+    return order === 'featured-first' ? 'featured-first' : 'offers-first';
+  }
+  const untouchedReady = config?.palette
+    ? PAID_STORE_TEMPLATES.some(
+        (t) => t.palette && samePaletteColors(t.palette, config.palette as StoreThemePalette)
+      )
+    : false;
+  return untouchedReady ? 'featured-first' : 'menu-first';
 }
 
 const samePaletteColors = (a: StoreThemePalette, b: StoreThemePalette) =>

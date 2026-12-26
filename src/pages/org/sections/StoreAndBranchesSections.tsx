@@ -73,6 +73,76 @@ import {
 } from '../../../services/serviceRequests';
 import { isProductAvailableInBranch, primaryBranchId } from '../../../services/branchAvailability';
 
+
+/** Honest mini storefront for a template card (محمد 2026-12-26:
+ * the royal card was one empty rectangle). Header, hero and product
+ * cards in the template's own shape, never a blank block. */
+const TemplateMiniPreview: React.FC<{
+  layout: string;
+  palette: StoreThemePalette;
+  storeName: string;
+  language: 'ar' | 'en';
+}> = ({ layout, palette, storeName, language }) => {
+  const dark = layout === 'royal' || layout === 'modern' || layout === 'oasis';
+  const cards = layout === 'pearl' ? [0, 1, 2, 3] : layout === 'royal' ? [0] : [0, 1, 2];
+  return (
+    <span data-template-mini-preview={layout} className="block overflow-hidden rounded-2xl border border-black/10 text-start shadow-inner"
+      style={{ backgroundColor: layout === 'modern' ? palette.surface : palette.surface }}>
+      <span className="flex items-center justify-between gap-2 px-3 py-2"
+        style={{ backgroundColor: dark ? palette.primary : '#FFFFFF' }}>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-black"
+            style={{ backgroundColor: palette.accent, color: palette.primary }}>
+            {(storeName || 'م').trim().slice(0, 1)}
+          </span>
+          <span className={`truncate text-[11px] font-black ${dark ? 'text-white' : 'text-stone-900'}`}>{storeName}</span>
+        </span>
+        <span className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black"
+          style={{ backgroundColor: palette.accent, color: palette.primary }}>
+          {t(language, 'السلة', 'Cart')}
+        </span>
+      </span>
+      <span className={`block px-3 ${layout === 'pearl' ? 'py-2.5' : 'py-3.5'} ${layout === 'royal' ? 'text-center' : ''} ${layout === 'oasis' ? 'mx-2 mt-2 rounded-t-[1.8rem]' : ''}`}
+        style={layout === 'pearl'
+          ? { backgroundColor: palette.surface }
+          : { background: `linear-gradient(135deg, ${palette.primary}, ${palette.secondary})` }}>
+        <span className={layout === 'royal' ? 'block border-2 border-double px-2 py-2' : 'block'}
+          style={layout === 'royal' ? { borderColor: palette.accent } : undefined}>
+          <span className={`block truncate text-[13px] font-black ${layout === 'pearl' ? 'text-stone-900' : 'text-white'}`}>{storeName}</span>
+          <span className="mt-1 block h-1.5 w-2/3 rounded-full bg-current opacity-30" style={{ color: palette.accent, marginInline: layout === 'royal' ? 'auto' : undefined }} />
+          <span className="mt-2 inline-block rounded-full px-3 py-1 text-[10px] font-black"
+            style={{ backgroundColor: palette.accent, color: palette.primary }}>
+            {t(language, 'اطلب الآن', 'Order now')}
+          </span>
+        </span>
+      </span>
+      <span className={`grid gap-2 p-3 ${layout === 'pearl' ? 'grid-cols-4' : layout === 'royal' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+        {cards.map((i) => (
+          <span key={i} className={`block overflow-hidden border ${layout === 'oasis' ? 'rounded-t-[1.2rem] rounded-b-lg' : layout === 'modern' ? 'rounded-md shadow-lg' : 'rounded-lg'} ${layout === 'royal' ? 'flex items-stretch' : ''}`}
+            style={{ backgroundColor: layout === 'modern' ? palette.secondary : '#FFFFFF', borderColor: `${palette.accent}55` }}>
+            <span className={`flex items-center justify-center ${layout === 'royal' ? 'h-14 w-24 shrink-0' : 'h-10 w-full'}`}
+              style={{ background: `radial-gradient(circle at 50% 40%, ${palette.secondary}, ${palette.primary})` }}>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-black"
+                style={{ borderColor: palette.accent, color: palette.accent }}>
+                {(storeName || 'م').trim().slice(0, 1)}
+              </span>
+            </span>
+            <span className="block flex-1 p-1.5">
+              <span className={`block h-1.5 rounded-full ${layout === 'modern' ? 'bg-white/70' : 'bg-stone-800/60'}`} style={{ width: `${85 - i * 12}%` }} />
+              <span className="mt-1.5 flex items-center justify-between">
+                <span className="h-1.5 w-6 rounded-full" style={{ backgroundColor: palette.accent }} />
+                <span className="rounded-full px-1.5 py-0.5 text-[8px] font-black text-white" style={{ backgroundColor: palette.primary }}>
+                  {t(language, 'اطلب', 'Order')}
+                </span>
+              </span>
+            </span>
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+};
+
 interface SectionCommonProps {
   org: Organization;
   store: StoreProfile;
@@ -642,10 +712,7 @@ export const StoreProfileSection: React.FC<{
             <button type="button" aria-pressed={look === 'standard'}
               onClick={() => { setLook('standard'); markDirty(); }}
               className="block w-full text-start">
-              <span className="block rounded-2xl px-5 py-5" style={{ background: `linear-gradient(135deg, ${palette.primary}, ${palette.secondary})` }}>
-                <span className="block truncate text-lg font-black text-white">{name || store.name}</span>
-                <span className="mt-2 inline-block rounded-full px-4 py-1.5 text-sm font-black" style={{ backgroundColor: palette.accent, color: palette.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
-              </span>
+<TemplateMiniPreview layout="classic" palette={palette} storeName={name || store.name} language={language} />
               <span className="mt-3 flex items-center gap-2">
                 <span className="flex-1 text-base font-black">{t(language, 'العادي', 'Standard')}</span>
                 <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
@@ -689,19 +756,12 @@ export const StoreProfileSection: React.FC<{
                     const def = templateDefaultConfig(template);
                     if (def) setCustomConfig(def);
                     setBaseTemplateId(template.id);
-                    if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); }
+                    setCustomOpen(true);
+                    if (template.id === 'custom-design') setLook('custom');
                     else setLook(template.id);
                   }}
                   className={`overflow-hidden rounded-3xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
-                  <span className="block px-5 py-5" style={{ background: template.layout === 'pearl' ? pal.surface : `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
-                    <span className={`block truncate text-lg font-black ${template.layout === 'pearl' ? 'text-[#334155]' : 'text-white'} ${template.layout === 'royal' ? 'text-center' : ''}`}>{name || store.name}</span>
-                    <span className={`mt-3 flex gap-2 ${template.layout === 'royal' ? 'justify-center' : ''}`} aria-hidden="true">
-                      {(template.layout === 'pearl' ? [0,1,2,3] : template.layout === 'royal' ? [0] : [0,1,2]).map((i) => (
-                        <span key={i} className={`block h-10 ${template.layout === 'royal' ? 'w-28' : 'flex-1'} ${template.layout === 'oasis' ? 'rounded-t-full' : template.layout === 'modern' ? 'rounded-none' : 'rounded-lg'}`}
-                          style={{ backgroundColor: pal.accent, opacity: 0.35 + i * 0.18 }} />
-                      ))}
-                    </span>
-                  </span>
+                  <span className="block p-3 pb-0"><TemplateMiniPreview layout={template.layout} palette={pal} storeName={name || store.name} language={language} /></span>
                   <span className="block bg-white dark:bg-stone-900 p-4">
                     <span className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 text-base font-black">{t(language, template.nameAr, template.nameEn)}</span>
@@ -723,11 +783,11 @@ export const StoreProfileSection: React.FC<{
           <details open={customOpen} onToggle={(e) => setCustomOpen((e.target as HTMLDetailsElement).open)}
             className="rounded-3xl border border-stone-200 dark:border-stone-800 p-4">
             <summary className="cursor-pointer text-base font-black">
-              {t(language, 'غيّر الألوان إن أردت', 'Change colors if you want')}
+              {t(language, 'خصّصه بنفسك', 'Customize it yourself')}
               <span className="ms-2 text-xs font-bold text-stone-500">{t(language, 'اختياري', 'Optional')}</span>
             </summary>
             <p className="mt-2 text-sm text-stone-500">
-              {t(language, 'جرّب الألوان والخط، وشاهد المعاينة. لا يراه العميل إلا بعد الدفع والتفعيل.', 'Try colors and font in the preview. Customers see it after payment and activation.')}
+              {t(language, 'بعد اختيار القالب: غيّر الألوان والخط وترتيب الأقسام وشكل البطاقات، وشاهد المعاينة فوراً. لا يراه العميل إلا بعد الدفع وتفعيل صاحب مِتجار.', 'After picking a template: change colors, font, section order and card style with an instant preview. Customers see it only after payment and owner activation.')}
             </p>
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
               {([

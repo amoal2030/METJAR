@@ -49,6 +49,7 @@ import { storePaletteVars } from '../../utils/storePalette';
 import {
   TEMPLATE_FONT_LABELS,
   isValidTemplateCustomConfig,
+  effectiveSectionOrder,
   sectionOrderValues,
   templateLayoutOf,
 } from '../../services/storeTemplates';
@@ -1070,7 +1071,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const templateConfig = isValidTemplateCustomConfig(store.templateConfig)
     ? store.templateConfig
     : null;
-  const sectionOrder = sectionOrderValues(templateConfig?.sectionOrder ?? 'offers-first');
+  const sectionOrder = sectionOrderValues(effectiveSectionOrder(templateConfig));
   const cardStyleClass =
     templateConfig?.cardStyle === 'sharp'
       ? 'rounded-none'
@@ -1356,14 +1357,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 </div>
               )}
             </div>
-            {!profile.appointments && activeOffers[0] && (
-              <div className="absolute -bottom-5 start-6 rounded-2xl bg-store-accent px-5 py-3 text-store-on-accent shadow-xl">
-                <div className="text-[11px] font-bold">
-                  {offerValueLabel(activeOffers[0])} · {offerScopeLabel(activeOffers[0])}
-                </div>
-                <div className="text-sm font-black">{activeOffers[0].title}</div>
-              </div>
-            )}
           </div>
         </div>
       </section>
@@ -1373,7 +1366,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           tappable cards; switching clears the cart. */}
       <section
         id="store-branches"
-        className="scroll-mt-32 border-b border-store-accent/20 bg-white dark:border-stone-800 dark:bg-stone-900"
+        className={`scroll-mt-32 border-b border-store-accent/20 dark:border-stone-800 ${layout === 'modern' ? 'bg-[#0B1120] text-stone-100' : 'bg-white dark:bg-stone-900'}`}
       >
         <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -1432,7 +1425,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 const cardClass = `relative w-full rounded-[1.4rem] border-2 p-5 text-start transition ${
                   selected
                     ? 'border-store-accent bg-store-accent/5 shadow-[0_14px_40px_rgb(23_21_18/0.10)] ring-4 ring-store-accent/15 dark:bg-store-accent/10'
-                    : 'border-store-accent/20 bg-white hover:-translate-y-0.5 hover:border-store-accent/70 dark:border-stone-800 dark:bg-stone-950'
+                    : `border-store-accent/20 hover:-translate-y-0.5 hover:border-store-accent/70 dark:border-stone-800 dark:bg-stone-950 ${layout === 'modern' ? 'bg-[#111827]' : 'bg-white'}`
                 }`;
                 const cardBody = (
                   <>
@@ -1448,7 +1441,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           <MapPin className="h-5 w-5" />
                         </span>
                         <span className="min-w-0">
-                          <span className="block truncate text-lg font-black text-store-primary dark:text-white">
+                          <span className={`block truncate text-lg font-black dark:text-white ${layout === 'modern' ? 'text-white' : 'text-store-primary'}`}>
                             {branch.name}
                           </span>
                           {branch.address && (
@@ -1471,18 +1464,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       )}
                     </span>
                     <span className="mt-4 flex flex-wrap gap-2 text-[11px] font-black">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-store-accent/25 bg-white px-3 py-1.5 text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100">
                         <Clock className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
                         {branch.workingHours || t(language, 'مفتوح الآن', 'Open now')}
                       </span>
                       {!profile.appointments && branch.supportsPickup && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-store-accent/25 bg-white px-3 py-1.5 text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100">
                           <ShoppingBag className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
                           {t(language, 'استلام من الفرع', 'Branch pickup')}
                         </span>
                       )}
                       {!profile.appointments && branch.supportsDelivery && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-store-accent/25 bg-white px-3 py-1.5 text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100">
                           <Truck className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
                           {t(language, 'توصيل', 'Delivery')} ·{' '}
                           {formatCurrency(branch.deliveryFee, org.currency, language)}
@@ -1495,7 +1488,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       )}
                       {branch.phone && (
                         <span
-                          className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-store-accent/25 bg-white px-3 py-1.5 text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100"
                           dir="ltr"
                         >
                           <Phone className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
@@ -1874,9 +1867,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 )
           )}
 
-          <div className="sticky top-[104px] z-30 -mx-4 border-y border-store-accent/20 bg-store-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:top-[73px] dark:border-stone-800 dark:bg-[#0C0A09]/95">
+          <div data-store-search-bar className="rounded-[1.4rem] border border-store-accent/25 bg-white p-3 shadow-sm lg:col-span-2 dark:border-stone-800 dark:bg-stone-900">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className={`flex gap-2 overflow-x-auto pb-1 md:pb-0 ${layout === 'modern' ? 'lg:flex-col lg:overflow-visible' : ''}`} role="tablist" aria-label={t(language, `تصنيفات ${profile.catalogAr}`, `${profile.catalogEn} categories`)}>
+              <div className="flex gap-2 overflow-x-auto pb-1 md:pb-0" role="tablist" aria-label={t(language, `تصنيفات ${profile.catalogAr}`, `${profile.catalogEn} categories`)}>
                 <button
                   type="button"
                   role="tab"
@@ -1925,7 +1918,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
           </div>
 
-          <div className="pt-8">
+          <div className="pt-8 lg:col-span-2">
             {visibleBranchProducts.length === 0 ? (
               <div className="rounded-[1.4rem] border border-dashed border-store-accent/50 bg-white px-6 py-14 text-center dark:bg-stone-900">
                 <Search className="mx-auto h-10 w-10 text-store-accent" />
