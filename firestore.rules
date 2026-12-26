@@ -540,6 +540,54 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+
+    // --- Platform announcements (owner -> org managers/employees) ---
+    // Prepared 2026-12-26, publish only to the METJAR database in
+    // metjar-platform with the owner's approval, never to the locks
+    // database. Owner writes; organization managers and employees
+    // read (audience targeting is enforced in the UI; customers and
+    // guests can never read them).
+    function isOrgManagerOrEmployee() {
+      return isVerifiedUser() &&
+        isStaffAuthProvider() &&
+        !isPlatformAdmin() &&
+        isActiveUser() &&
+        userDoc().role in ['organization_manager', 'employee'] &&
+        userDoc().organizationId is string;
+    }
+
+    function isValidPlatformAnnouncement(data, announcementId) {
+      return data.keys().hasOnly(['id', 'title', 'body', 'imageUrl', 'linkUrl', 'linkLabel', 'audience', 'status', 'expiresAt', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'title', 'body', 'imageUrl', 'linkUrl', 'linkLabel', 'audience', 'status', 'expiresAt', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.id == announcementId &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 1000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 1000 &&
+        (data.imageUrl.size() == 0 || data.imageUrl.matches('^https?://.+')) &&
+        data.linkUrl is string && data.linkUrl.size() <= 1000 &&
+        (data.linkUrl.size() == 0 || data.linkUrl.matches('^https?://.+')) &&
+        data.linkLabel is string && data.linkLabel.size() <= 60 &&
+        data.audience in ['all', 'managers', 'employees'] &&
+        data.status in ['active', 'paused'] &&
+        (data.expiresAt == null || data.expiresAt is timestamp) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /platformAnnouncements/{announcementId} {
+      allow get, list: if isPlatformAdmin() || isOrgManagerOrEmployee();
+      allow create: if isPlatformAdmin() && isValidId(announcementId) &&
+        isValidPlatformAnnouncement(incoming(), announcementId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isPlatformAdmin() && isValidId(announcementId) &&
+        isValidPlatformAnnouncement(incoming(), announcementId) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isPlatformAdmin();
+    }
+
     // --- 3. Users & Role Bindings ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (

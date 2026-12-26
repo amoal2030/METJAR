@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  announcementDismissKey,
+  validateAnnouncement,
+  visibleAnnouncementsForRole,
+  type PlatformAnnouncement,
+} from '../services/platformAnnouncements';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+const ann = (patch: Partial<PlatformAnnouncement>): PlatformAnnouncement => ({
+  id: 'a1',
+  title: 'عنوان',
+  body: 'نص',
+  imageUrl: '',
+  linkUrl: '',
+  linkLabel: '',
+  audience: 'all',
+  status: 'active',
+  expiresAt: null,
+  createdByUid: 'owner',
+  createdAt: '2026-12-26T00:00:00.000Z',
+  updatedAt: '2026-12-26T00:00:00.000Z',
+  ...patch,
+});
+
+test('announcements reach managers/employees by audience, never customers', () => {
+  const items = [
+    ann({ id: 'all' }),
+    ann({ id: 'mgr', audience: 'managers' }),
+    ann({ id: 'emp', audience: 'employees' }),
+    ann({ id: 'paused', status: 'paused' }),
+    ann({ id: 'expired', expiresAt: '2026-12-25T00:00:00.000Z' }),
+    ann({ id: 'future', expiresAt: '2027-01-01T00:00:00.000Z' }),
+  ];
+  const now = new Date('2026-12-26T12:00:00.000Z');
+  assert.deepEqual(
+    visibleAnnouncementsForRole(items, 'organization_manager', now).map((a) => a.id).sort(),
+    ['all', 'future', 'mgr']
+  );
+  assert.deepEqual(
+    visibleAnnouncementsForRole(items, 'employee', now).map((a) => a.id).sort(),
+    ['all', 'emp', 'future']
+  );
+  assert.deepEqual(visibleAnnouncementsForRole(items, 'customer', now), []);
+  assert.deepEqual(visibleAnnouncementsForRole(items, 'platform_admin', now), []);
+  assert.deepEqual(visibleAnnouncementsForRole(items, undefined, now), []);
+});
+
+test('announcement validation is Arabic and rejects bad links', () => {
+  const base = {
+    title: 'عنوان',
+    body: 'نص الإعلان',
+    imageUrl: '',
+    linkUrl: '',
+    linkLabel: '',
+    audience: 'all' as const,
+    status: 'active' as const,
+    expiresAt: null,
+  };
+  assert.equal(validateAnnouncement(base), null);
+  assert.match(validateAnnouncement({ ...base, title: '' }) ?? '', /عنوان/);
+  assert.match(validateAnnouncement({ ...base, body: '' }) ?? '', /نص/);
+  assert.match(validateAnnouncement({ ...base, imageUrl: 'javascript:alert(1)' }) ?? '', /الصورة/);
+  assert.match(validateAnnouncement({ ...base, linkUrl: 'not-a-url' }) ?? '', /رابط/);
+  assert.equal(
+    validateAnnouncement({ ...base, linkUrl: 'https://example.com', imageUrl: 'https://example.com/a.png' }),
+    null
+  );
+});
+
+test('dismiss key is per user and announcement (local read mark)', () => {
+  assert.notEqual(announcementDismissKey('u1', 'a1'), announcementDismissKey('u2', 'a1'));
+  assert.notEqual(announcementDismissKey('u1', 'a1'), announcementDismissKey('u1', 'a2'));
+});
+
+test('owner section and org home wiring exist; rules prepared', () => {
+  const platform = read('../pages/platform/PlatformAdminDashboard.tsx');
+  assert.match(platform, /إعلانات المنصة/);
+  assert.match(platform, /PlatformAnnouncementsAdmin/);
+  const home = read('../pages/org/sections/StoreAndBranchesSections.tsx');
+  assert.equal(home.split('<OrgHomeAnnouncements />').length - 1, 2);
+  const rules = read('../../firestore.rules');
+  assert.match(rules, /match \/platformAnnouncements\/\{announcementId\}/);
+  assert.match(rules, /allow get, list: if isPlatformAdmin\(\) \|\| isOrgManagerOrEmployee\(\)/);
+  assert.match(rules, /allow create: if isPlatformAdmin\(\)/);
+  assert.match(rules, /allow delete: if isPlatformAdmin\(\)/);
+});

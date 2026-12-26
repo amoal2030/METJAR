@@ -11,6 +11,7 @@ import {
   Inbox,
   MailPlus,
   MapPin,
+  Megaphone,
   Plus,
   Power,
   Settings,
@@ -49,6 +50,7 @@ import { parseExtraBranchRequestDetails } from '../../services/serviceRequests';
 import { resolveBusinessType } from '../../services/businessTypes';
 import { subscriptionLabelAr, subscriptionState } from '../../services/subscription';
 import { OrganizationDetail } from './OrganizationDetail';
+import { PlatformAnnouncementsAdmin } from '../../components/platform/PlatformAnnouncements';
 
 interface PlatformAdminDashboardProps {
   onOpenStorefront: (slug: string) => void;
@@ -291,6 +293,12 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       labelEn: 'Template & Service Requests',
       icon: CreditCard,
       badgeCount: serviceRequests.filter((r) => r.status === 'pending' || r.status === 'approved').length,
+    },
+    {
+      id: 'announcements',
+      labelAr: 'إعلانات المنصة',
+      labelEn: 'Platform Announcements',
+      icon: Megaphone,
     },
     {
       id: 'managers',
@@ -1014,6 +1022,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
           )}
         </div>
       )}
+
+      {activeSection === 'announcements' && <PlatformAnnouncementsAdmin />}
 
       {activeSection === 'managers' && (
         <div className="space-y-6">

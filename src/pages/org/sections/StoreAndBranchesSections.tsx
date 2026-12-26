@@ -85,6 +85,7 @@ import {
 } from '../../../services/serviceRequests';
 import { isProductAvailableInBranch, primaryBranchId } from '../../../services/branchAvailability';
 import { employeeCanSeeBranch, employeeHomeVisibility, visibleBranchesForSession } from '../../../services/employeeAccess';
+import { OrgHomeAnnouncements } from '../../../components/platform/PlatformAnnouncements';
 
 
 /** Honest mini storefront for a template card (محمد 2026-12-26:
@@ -281,6 +282,7 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
           <h2 className="text-xl font-black">{t(language, `مرحباً ${session.name}`, `Welcome ${session.name}`)}</h2>
           <p className="mt-1 text-sm text-stone-500">{t(language, 'هذه صفحتك حسب مهامك التي حددها مدير المؤسسة وفرعك المكلف به فقط.', 'Your page shows only the tasks your manager assigned and your branch.')}</p>
         </div>
+        <OrgHomeAnnouncements />
         {cards.length === 0 ? (
           <EmptyState icon={ShoppingBag} title={t(language, 'لا مهام مفعلة لحسابك بعد', 'No tasks enabled yet')} description={t(language, 'اطلب من مدير المؤسسة تحديد مهامك وفرعك من قسم الموظفين.', 'Ask your manager to set your tasks and branch.')} />
         ) : (
@@ -321,6 +323,7 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
           {t(language, 'هذه صفحتك الرئيسية: أكمل الخطوات بالترتيب، وتابع طلباتك ومبيعاتك من هنا.', 'Your home page: follow the steps in order, and track orders and sales here.')}
         </p>
       </div>
+      <OrgHomeAnnouncements />
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           label={t(language, 'إجمالي المبيعات', 'Gross Sales')}
