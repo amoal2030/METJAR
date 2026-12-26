@@ -1822,17 +1822,26 @@ export function orderFromFirestore(id: string, orgId: string, data: DocumentData
       const marker = paymentMarkerFromNotes(asString(d.notes));
       return {
         paymentStatus: (marker.status ??
-          (['unpaid_cod', 'pending_gateway', 'paid_verified', 'failed'].includes(
+          (['unpaid_cod', 'pending_gateway', 'paid_verified', 'failed', 'refunded', 'partially_refunded'].includes(
             d.paymentStatus as string
           )
             ? d.paymentStatus
             : 'unpaid_cod')) as PaymentStatus,
         paymentMethod: (marker.status
           ? 'moyasar_test'
-          : d.paymentMethod === 'moyasar_deferred'
-            ? 'moyasar_deferred'
-            : 'cash_on_delivery') as Order['paymentMethod'],
+          : d.paymentMethod === 'moyasar'
+            ? 'moyasar'
+            : d.paymentMethod === 'moyasar_deferred'
+              ? 'moyasar_deferred'
+              : 'cash_on_delivery') as Order['paymentMethod'],
         notes: marker.notes,
+        paymentProvider: d.paymentProvider === 'moyasar' ? 'moyasar' : undefined,
+        paymentId: typeof d.paymentId === 'string' ? d.paymentId : undefined,
+        paymentMode: d.paymentMode === 'live' ? 'live' : d.paymentMode === 'test' ? 'test' : undefined,
+        paymentAttemptId: typeof d.paymentAttemptId === 'string' ? d.paymentAttemptId : undefined,
+        amountHalalas: typeof d.amountHalalas === 'number' ? d.amountHalalas : undefined,
+        refundedHalalas: typeof d.refundedHalalas === 'number' ? d.refundedHalalas : undefined,
+        refundedAmount: typeof d.refundedAmount === 'number' ? d.refundedAmount : undefined,
       };
     })(),
     createdAt: timestampToIso(d.createdAt),

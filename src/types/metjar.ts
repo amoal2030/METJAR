@@ -22,7 +22,7 @@ export type OrderStatus =
   | 'completed'
   | 'cancelled';
 
-export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_test' | 'paid_verified' | 'failed';
+export type PaymentStatus = 'unpaid_cod' | 'pending_gateway' | 'paid_test' | 'paid_verified' | 'failed' | 'refunded' | 'partially_refunded';
 
 export interface PaymentGatewayConfig {
   provider: 'moyasar';
@@ -332,7 +332,15 @@ export interface Order {
   grandTotal: number;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
-  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred' | 'moyasar_test';
+  paymentMethod: 'cash_on_delivery' | 'moyasar_deferred' | 'moyasar_test' | 'moyasar';
+  /** Server-written Moyasar fields; browsers can never set these. */
+  paymentProvider?: 'moyasar';
+  paymentId?: string;
+  paymentMode?: 'test' | 'live';
+  paymentAttemptId?: string;
+  amountHalalas?: number;
+  refundedHalalas?: number;
+  refundedAmount?: number;
   notes: string;
   createdAt: string;
   updatedAt: string;

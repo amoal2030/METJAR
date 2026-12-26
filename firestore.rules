@@ -413,6 +413,13 @@ service cloud.firestore {
         data.createdAt == request.time;
     }
 
+    // Payment server documents are Admin SDK only. Prepared with the
+    // Cloud Functions in functions/; publishing these rules still needs
+    // محمد's explicit approval after he enables Blaze himself.
+    // Client-created orders below remain cash-on-delivery only: a
+    // browser can never create a Moyasar/paid order or alter payment
+    // fields. The server reprices the catalog and writes those fields.
+
     // NOTE ARCHITECTURAL LIMITATION (documented honestly, 2026-12-20):
     // Firestore Security Rules enforce arithmetic consistency, branch/org state, fulfillment delivery fee,
     // cash-on-delivery-only payment, idempotency/order-number shape, and lifecycle transitions, but CANNOT
@@ -496,9 +503,11 @@ service cloud.firestore {
 
     function isValidOrderShapeForUpdate(data, orgId) {
       return data.keys().hasAll(['orgId', 'branchId', 'customerUid', 'customerName', 'customerPhone', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt', 'timeline']) &&
-        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
+        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'paymentProvider', 'paymentId', 'paymentMode', 'paymentAttemptId', 'amountHalalas', 'refundedHalalas', 'refundedAmount', 'paymentVerifiedAt', 'paymentRequestFingerprint', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
         data.orgId == orgId &&
         data.status in ['new', 'confirming', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled'] &&
+        data.paymentStatus in ['unpaid_cod', 'pending_gateway', 'paid_test', 'paid_verified', 'failed', 'refunded', 'partially_refunded'] &&
+        data.paymentMethod in ['cash_on_delivery', 'moyasar_deferred', 'moyasar_test', 'moyasar'] &&
         data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 30 &&
         data.updatedAt == request.time;
     }
@@ -792,6 +801,17 @@ service cloud.firestore {
             incoming().status == 'used')
         );
       allow delete: if false;
+    }
+
+    // Encrypted per-organization Moyasar secrets and webhook event
+    // deduplication: no client, manager, customer or platform admin
+    // browser session may read or write them. Admin SDK only.
+    match /paymentSecrets/{orgId} {
+      allow read, write: if false;
+    }
+
+    match /paymentEvents/{eventId} {
+      allow read, write: if false;
     }
 
     match /organizations/{orgId} {
@@ -1150,6 +1170,16 @@ service cloud.firestore {
         allow delete: if isValidId(domainId) &&
           isOrgActive(orgId) &&
           isOrgManager(orgId);
+      }
+
+      // Payment attempts (including encrypted intent client secrets)
+      // and refund attempts are server-only.
+      match /paymentAttempts/{attemptId} {
+        allow read, write: if false;
+      }
+
+      match /paymentRefunds/{refundId} {
+        allow read, write: if false;
       }
 
       match /auditLogs/{logId} {

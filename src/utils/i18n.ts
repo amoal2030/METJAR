@@ -16,6 +16,8 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, { ar: string; en: stri
   paid_test: { ar: 'مدفوع اختبارياً (لا خصم حقيقي)', en: 'Paid in Test Mode (no real charge)' },
   paid_verified: { ar: 'مدفوع ومؤكد', en: 'Paid & Verified' },
   failed: { ar: 'فشل الدفع الإلكتروني', en: 'Electronic Payment Failed' },
+  refunded: { ar: 'مسترجع كاملاً', en: 'Fully Refunded' },
+  partially_refunded: { ar: 'مسترجع جزئياً', en: 'Partially Refunded' },
 };
 
 export const PERMISSION_LABELS: Record<

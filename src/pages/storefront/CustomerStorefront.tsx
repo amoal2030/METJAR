@@ -44,7 +44,8 @@ import {
 } from '../../services/pricingEngine';
 import { primaryBranchId } from '../../services/branchAvailability';
 import { subscriptionState } from '../../services/subscription';
-import { electronicCheckoutAvailable, type TestPaymentOutcome } from '../../services/paymentGateway';
+import { electronicCheckoutAvailable, paymentServerEnabled, serverCheckoutAvailable, type TestPaymentOutcome } from '../../services/paymentGateway';
+import { createServerPayment, initMoyasarIntentForm, verifyServerPayment, type ServerPaymentIntent } from '../../services/paymentServerClient';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
 import { generateId } from '../../services/storageService';
 import { storePaletteVars } from '../../utils/storePalette';
@@ -199,6 +200,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [orderNotes, setOrderNotes] = useState('');
   const [payChoice, setPayChoice] = useState<'cod' | 'electronic'>('cod');
   const [testOutcome, setTestOutcome] = useState<TestPaymentOutcome>('paid_test');
+  const [serverIntent, setServerIntent] = useState<ServerPaymentIntent | null>(null);
+  const moyasarFormRef = useRef<HTMLDivElement | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateId('idem'));
 
   // Order Tracking
@@ -244,6 +247,53 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       return undefined;
     }
   }, [firebaseReady, org?.id, session?.userId]);
+
+  // Moyasar callback: never trust the redirect alone. The server
+  // fetches the payment with the organization's secret key and only
+  // then marks the order paid/failed.
+  useEffect(() => {
+    if (!paymentServerEnabled() || !org || !session) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment_return') !== '1') return;
+    const paymentId = params.get('id') ?? '';
+    const orgId = params.get('orgId') ?? org.id;
+    if (!paymentId || orgId !== org.id) return;
+    let cancelled = false;
+    void verifyServerPayment(org.id, paymentId)
+      .then((result) => {
+        if (cancelled) return;
+        setTrackingQuery(result.orderNumber);
+        setTrackingOpen(true);
+        showToast(
+          result.paymentStatus === 'paid_verified'
+            ? t(language, `تم تأكيد دفع طلبك ${result.orderNumber} بنجاح.`, `Payment confirmed for order ${result.orderNumber}.`)
+            : t(language, `حالة دفع طلبك ${result.orderNumber}: لم يكتمل الدفع بعد.`, `Payment for order ${result.orderNumber} is not complete yet.`),
+          result.paymentStatus === 'paid_verified' ? 'success' : 'error'
+        );
+        const clean = new URL(window.location.href);
+        ['payment_return', 'orgId', 'orderId', 'id', 'status', 'message'].forEach((key) => clean.searchParams.delete(key));
+        window.history.replaceState({}, '', clean.toString());
+      })
+      .catch((err) => {
+        if (!cancelled) showToast(err instanceof Error ? err.message : 'تعذر التحقق من الدفع.', 'error');
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org?.id, session?.userId]);
+
+  useEffect(() => {
+    if (!serverIntent || !moyasarFormRef.current || !store) return;
+    let cancelled = false;
+    void initMoyasarIntentForm({
+      element: moyasarFormRef.current,
+      intent: serverIntent,
+      description: `طلب مِتجار ${serverIntent.orderNumber} — ${store.name}`,
+      language,
+    }).catch((err) => {
+      if (!cancelled) setCheckoutError(err instanceof Error ? err.message : 'تعذر تحميل نموذج دفع ميسر.');
+    });
+    return () => { cancelled = true; };
+  }, [serverIntent, store?.name, language]);
 
   useEffect(() => {
     if (session?.name && !customerName) {
@@ -870,6 +920,37 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     setPlacingOrder(true);
     setCheckoutError('');
     try {
+      if (payChoice === 'electronic' && serverCheckoutAvailable(store.paymentGateway)) {
+        const intent = await createServerPayment({
+          orgId: org.id,
+          storeSlug: store.slug,
+          branchId: activeBranch.id,
+          fulfillmentType,
+          customerName,
+          customerPhone,
+          customerAddress,
+          notes: orderNotes,
+          idempotencyKey,
+          cartItems: cart.map((c) => ({
+            productId: c.productId,
+            quantity: c.quantity,
+            selectedOptionChoices: c.selectedOptionChoices,
+            selectedAddonIds: c.selectedAddonIds,
+          })),
+        });
+        if (intent.alreadyPaid) {
+          setCart([]);
+          setCartOpen(false);
+          setTrackingQuery(intent.orderNumber);
+          setTrackingOpen(true);
+          setIdempotencyKey(generateId('idem'));
+          showToast(t(language, `طلبك ${intent.orderNumber} مدفوع ومؤكد.`, `Order ${intent.orderNumber} is paid and verified.`), 'success');
+        } else {
+          setServerIntent(intent);
+          setCartOpen(false);
+        }
+        return;
+      }
       const order = await placeCustomerOrder({
         orgId: org.id,
         storeSlug: store.slug,
@@ -2753,7 +2834,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             </button>
                           )}
                         </div>
-                        {payChoice === 'electronic' && electronicCheckoutAvailable(store.paymentGateway) && (
+                        {payChoice === 'electronic' && electronicCheckoutAvailable(store.paymentGateway) && serverCheckoutAvailable(store.paymentGateway) && (
+                          <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 p-3">
+                            <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                              {store.paymentGateway?.mode === 'live'
+                                ? t(language, 'دفع إلكتروني حقيقي عبر ميسر: يُعاد تسعير طلبك خادمياً، وبيانات بطاقتك تذهب لميسر مباشرة ولا تمر بمِتجار.', 'Real electronic payment via Moyasar: your order is repriced server-side and card data goes directly to Moyasar.')
+                                : t(language, 'دفع إلكتروني اختباري عبر خادم مِتجار وميسر: لا خصم حقيقي، واستخدم بطاقات ميسر التجريبية فقط.', 'Server test payment via Moyasar: no real charge; use Moyasar test cards only.')}
+                            </p>
+                          </div>
+                        )}
+                        {payChoice === 'electronic' && electronicCheckoutAvailable(store.paymentGateway) && !serverCheckoutAvailable(store.paymentGateway) && (
                           <div className="rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 p-3 space-y-2">
                             <p className="text-xs font-bold text-amber-800 dark:text-amber-200">
                               {t(language, 'وضع اختبار بوابة ميسر: لن يُخصم من بطاقتك أي مبلغ، ولا تدخل بيانات بطاقة حقيقية.', 'Moyasar test mode: nothing will be charged and do not enter real card details.')}
@@ -2814,7 +2904,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     {placingOrder
                       ? t(language, 'جاري إرسال الطلب...', 'Submitting order...')
                       : payChoice === 'electronic'
-                        ? t(language, 'إرسال الطلب (دفع إلكتروني اختباري)', 'Submit Order (test electronic payment)')
+                        ? serverCheckoutAvailable(store.paymentGateway)
+                          ? t(language, 'إنشاء الطلب والانتقال للدفع عبر ميسر', 'Create order and pay via Moyasar')
+                          : t(language, 'إرسال الطلب (دفع إلكتروني اختباري)', 'Submit Order (test electronic payment)')
                         : t(language, 'إرسال الطلب (الدفع عند الاستلام)', 'Submit Order (Cash on Delivery)')}
                   </button>
                 ) : (
@@ -2833,6 +2925,24 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={Boolean(serverIntent)}
+        onClose={() => setServerIntent(null)}
+        title={t(language, 'الدفع الإلكتروني عبر ميسر', 'Electronic payment via Moyasar')}
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-stone-500">
+            {t(
+              language,
+              `طلبك ${serverIntent?.orderNumber ?? ''} أُنشئ بعد إعادة تسعيره خادمياً. أكمل الدفع هنا؛ بيانات البطاقة تذهب لميسر مباشرة ولا تمر بمِتجار، ولن يُجهّز الطلب قبل تأكيد الدفع خادمياً.`,
+              `Order ${serverIntent?.orderNumber ?? ''} was created after server repricing. Complete payment here; card data goes directly to Moyasar.`
+            )}
+          </p>
+          <div ref={moyasarFormRef} className="mysr-form min-h-40" />
+          {checkoutError && <p role="alert" className="text-xs font-semibold text-rose-600">{checkoutError}</p>}
+        </div>
+      </Modal>
 
       {/* Order Tracking & My Orders Modal */}
       <Modal

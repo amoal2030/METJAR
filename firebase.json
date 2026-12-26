@@ -1,15 +1,1 @@
-{
-  "firestore": {
-    "rules": "firestore.rules"
-  },
-  "emulators": {
-    "firestore": {
-      "port": 8080,
-      "host": "127.0.0.1"
-    },
-    "ui": {
-      "enabled": false
-    },
-    "singleProjectMode": true
-  }
-}
+{"emulators":{"auth":{"host":"127.0.0.1","port":9099},"firestore":{"host":"127.0.0.1","port":8080},"functions":{"host":"127.0.0.1","port":5001},"singleProjectMode":true,"ui":{"enabled":false}},"firestore":{"database":"ai-studio-fe68ec70-bf9c-4d30-8e50-a6a4ba5c0463","rules":"firestore.rules"},"functions":[{"codebase":"default","ignore":["node_modules",".git","firebase-debug.log","firebase-debug.*.log","*.local"],"predeploy":["npm --prefix \"$RESOURCE_DIR\" run build"],"source":"functions"}]}

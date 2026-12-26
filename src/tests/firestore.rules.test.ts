@@ -1320,3 +1320,41 @@ test('10. Catalog bounds, discount scope and price ceilings validate with legacy
     })
   );
 });
+
+test('11. Payment server documents are Admin SDK only and clients cannot forge Moyasar payment', async () => {
+  const mgrDb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext('admin_uid', {
+    email: 'admin@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  for (const db of [mgrDb, adminDb, custDb]) {
+    await assertFails(getDoc(doc(db, 'paymentSecrets', 'org_a')));
+    await assertFails(setDoc(doc(db, 'paymentSecrets', 'org_a'), { encrypted: 'x' }));
+    await assertFails(getDoc(doc(db, 'paymentEvents', 'evt_1')));
+    await assertFails(getDoc(doc(db, 'organizations', 'org_a', 'paymentAttempts', 'att_1')));
+    await assertFails(setDoc(doc(db, 'organizations', 'org_a', 'paymentRefunds', 'ref_1'), { status: 'completed' }));
+  }
+
+  const order = {
+    orgId: 'org_a', storeSlug: 'org_a', branchId: 'br_1', branchName: 'Branch 1',
+    customerId: 'cust_google_uid', customerUid: 'cust_google_uid',
+    customerName: 'Customer Google', customerPhone: '0551112233', customerAddress: '',
+    fulfillmentType: 'pickup',
+    items: [{ productId: 'prd_1', productName: 'Latte', quantity: 1, unitBasePrice: 18, optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 18, selectedOptions: [], selectedAddons: [] }],
+    subtotal: 18, discountTotal: 0, deliveryFee: 0, grandTotal: 18,
+    status: 'new', paymentStatus: 'paid_verified', paymentMethod: 'moyasar',
+    paymentProvider: 'moyasar', paymentId: 'pay_forged', amountHalalas: 1800,
+    notes: '', idempotencyKey: 'idem_forged_payment', orderNumber: 'MJ-FORGED12',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Customer', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  await assertFails(setDoc(doc(custDb, 'organizations', 'org_a', 'orders', 'ord_forged_payment'), order));
+});

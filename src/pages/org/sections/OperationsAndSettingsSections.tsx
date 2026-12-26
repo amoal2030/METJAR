@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   BarChart3,
@@ -41,7 +41,8 @@ import {
 import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
-import { defaultPaymentGateway, electronicCheckoutAvailable } from '../../../services/paymentGateway';
+import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
+import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
 import { computeReportStats, filterReportOrders } from '../../../utils/reportLogic';
 import {
@@ -487,6 +488,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null);
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
   const canUpdateStatus = session?.role === 'organization_manager' || hasPermission('orders.update_status');
@@ -680,6 +682,49 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </div>
               )}
 
+              {paymentServerEnabled() && session?.role === 'organization_manager' &&
+                ['paid_verified', 'partially_refunded'].includes(ord.paymentStatus) && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                  <span className="text-xs text-stone-500">
+                    {t(language, 'استرجاع خادمي عبر ميسر لمدير المؤسسة فقط:', 'Server refund via Moyasar, organization manager only:')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refundingOrderId === ord.id}
+                    onClick={async () => {
+                      const remaining = Math.max(0, ord.grandTotal - (ord.refundedAmount ?? 0));
+                      const amountText = window.prompt(
+                        t(language, `مبلغ الاسترجاع بالريال (المتبقي ${remaining.toFixed(2)}). اتركه فارغاً لاسترجاع المتبقي كاملاً.`, `Refund amount in SAR (remaining ${remaining.toFixed(2)}). Leave empty for full remaining.`),
+                        ''
+                      );
+                      if (amountText === null) return;
+                      const reason = window.prompt(t(language, 'سبب الاسترجاع (اختياري):', 'Refund reason (optional):'), '') ?? '';
+                      setRefundingOrderId(ord.id);
+                      try {
+                        const result = await refundServerPayment({
+                          orgId: org.id,
+                          orderId: ord.id,
+                          amountSar: amountText.trim() ? Number(amountText) : undefined,
+                          reason,
+                          idempotencyKey: `refund_${ord.id}_${Date.now().toString(36)}`,
+                        });
+                        showToast(
+                          t(language, `تم الاسترجاع خادمياً، حالة الدفع الآن: ${result.paymentStatus}`, `Refund completed server-side: ${result.paymentStatus}`),
+                          'success'
+                        );
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'تعذر الاسترجاع', 'error');
+                      } finally {
+                        setRefundingOrderId(null);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded text-xs font-semibold border border-rose-200 text-rose-700 hover:border-rose-400 disabled:opacity-50"
+                  >
+                    {refundingOrderId === ord.id ? t(language, 'جاري الاسترجاع...', 'Refunding...') : t(language, 'استرجاع عبر ميسر', 'Refund via Moyasar')}
+                  </button>
+                </div>
+              )}
+
               {/* Timeline */}
               <div className="pt-2 border-t border-stone-100 dark:border-stone-800">
                 <div className="text-[11px] font-semibold text-stone-500 mb-1.5">
@@ -786,11 +831,25 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
   const [mode, setMode] = useState<'test' | 'live'>(initial.mode);
   const [publishableKey, setPublishableKey] = useState(initial.publishableKey);
   const [saving, setSaving] = useState(false);
+  const [secretKey, setSecretKey] = useState('');
+  const [webhookToken, setWebhookToken] = useState('');
+  const [serverStatus, setServerStatus] = useState<{ configured: boolean; mode: 'test' | 'live' | null; webhookConfigured: boolean } | null>(null);
+  const serverEnabled = paymentServerEnabled();
+  useEffect(() => {
+    if (!serverEnabled) return;
+    let cancelled = false;
+    void getMoyasarServerStatus(org.id)
+      .then((status) => { if (!cancelled) setServerStatus(status); })
+      .catch(() => { if (!cancelled) setServerStatus(null); });
+    return () => { cancelled = true; };
+  }, [org.id, serverEnabled]);
   const liveCheckout = electronicCheckoutAvailable(store.paymentGateway);
   const statusLabel = !store.paymentGateway?.publishableKey
     ? t(language, 'غير مربوط بعد', 'Not linked yet')
     : store.paymentGateway.mode === 'live'
-      ? t(language, 'مربوط — بانتظار خادم الدفع الحقيقي', 'Linked — awaiting the real-payment server')
+      ? serverEnabled
+        ? t(language, 'مربوط — خادم الدفع مفعّل', 'Linked — payment server enabled')
+        : t(language, 'مربوط — بانتظار خادم الدفع الحقيقي', 'Linked — awaiting the real-payment server')
       : liveCheckout
         ? t(language, 'مربوط — وضع اختبار يعمل', 'Linked — test mode working')
         : t(language, 'مربوط — الدفع الإلكتروني متوقف', 'Linked — electronic payment off');
@@ -819,10 +878,14 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
           </p>
           <ol className="list-decimal list-inside space-y-1">
             <li>{t(language, 'افتح حساب تاجر باسم مؤسستك عند ميسر (moyasar.com) بسجلك وحسابك البنكي.', 'Open a merchant account for your organization at Moyasar (moyasar.com).')}</li>
-            <li>{t(language, 'من لوحة ميسر انسخ «المفتاح القابل للنشر» فقط والصقه هنا. لا تدخل المفتاح السري في مِتجار أبداً.', 'Copy only the publishable key from Moyasar and paste it here. Never enter the secret key in METJAR.')}</li>
-            <li>{t(language, 'فعّل الدفع الإلكتروني بوضع الاختبار وجرّب طلباً: لا خصم حقيقي. الدفع الحقيقي يبدأ بعد خادم آمن يتحقق من المبلغ ويستقبل تأكيد ميسر.', 'Enable test mode and try an order: no real charge. Real payment starts after a secure server verifies amounts and receives Moyasar confirmation.')}</li>
+            <li>{serverEnabled
+              ? t(language, 'انسخ المفتاح القابل للنشر هنا، ثم المفتاح السري ورمز Webhook في قسم الخادم بالأسفل؛ يُرسلان مرة واحدة للخادم ويُحفظان مشفرين ولا يظهران مجدداً.', 'Paste the publishable key here, then the secret key and webhook token in the server section below; they are sent once to the server, encrypted, and never shown again.')
+              : t(language, 'من لوحة ميسر انسخ «المفتاح القابل للنشر» فقط والصقه هنا. لا تدخل المفتاح السري في مِتجار أبداً قبل تفعيل خادم الدفع.', 'Copy only the publishable key from Moyasar and paste it here. Never enter the secret key before the payment server is enabled.')}</li>
+            <li>{serverEnabled
+              ? t(language, 'جرّب وضع الاختبار أولاً بمفاتيح pk_test_/sk_test_ وبطاقات ميسر التجريبية، ثم بدّل للحقيقي بعد نجاح طلب كامل واسترجاعه.', 'Test first with pk_test_/sk_test_ keys and Moyasar test cards, then switch to live after a full order and refund succeed.')
+              : t(language, 'فعّل الدفع الإلكتروني بوضع الاختبار وجرّب طلباً: لا خصم حقيقي. الدفع الحقيقي يبدأ بعد خادم آمن يتحقق من المبلغ ويستقبل تأكيد ميسر.', 'Enable test mode and try an order: no real charge. Real payment starts after a secure server verifies amounts and receives Moyasar confirmation.')}</li>
           </ol>
-          <p>{t(language, 'بيانات بطاقة العميل تذهب لميسر مباشرة ولا تمر بمِتجار. المفتاح السري سيُحفظ خادمياً مشفراً عند تفعيل الدفع الحقيقي بقرار صاحب المنصة.', 'Card data goes straight to Moyasar and never through METJAR. The secret key will be stored encrypted server-side when real payment is activated.')}</p>
+          <p>{t(language, 'بيانات بطاقة العميل تذهب لميسر مباشرة ولا تمر بمِتجار. المفتاح السري يُحفظ خادمياً مشفراً ولا يُقرأ من المتصفح.', 'Card data goes straight to Moyasar and never through METJAR. The secret key is encrypted server-side and cannot be read from the browser.')}</p>
         </div>
 
         <form
@@ -836,10 +899,20 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
                 mode,
                 publishableKey,
               });
+              if (serverEnabled && secretKey.trim()) {
+                const status = await saveMoyasarSecretOnServer({
+                  orgId: org.id, mode, secretKey, webhookToken,
+                });
+                setServerStatus(status);
+                setSecretKey('');
+                setWebhookToken('');
+              }
               showToast(
-                mode === 'test'
-                  ? t(language, 'تم حفظ بوابة الدفع بوضع الاختبار. جرّب طلباً من متجرك، لا خصم حقيقي.', 'Payment gateway saved in test mode. Try a store order; no real charge.')
-                  : t(language, 'تم الحفظ. الدفع الحقيقي بانتظار خادم الدفع، ومتجرك يبقى بالدفع عند الاستلام حتى تفعيله.', 'Saved. Real payment awaits the payment server; your store stays cash-on-delivery until then.'),
+                serverEnabled
+                  ? t(language, 'تم حفظ بوابة الدفع وإعداد الخادم المشفر. جرّب طلباً من متجرك.', 'Payment gateway and encrypted server setup saved. Try a store order.')
+                  : mode === 'test'
+                    ? t(language, 'تم حفظ بوابة الدفع بوضع الاختبار. جرّب طلباً من متجرك، لا خصم حقيقي.', 'Payment gateway saved in test mode. Try a store order; no real charge.')
+                    : t(language, 'تم الحفظ. الدفع الحقيقي بانتظار خادم الدفع، ومتجرك يبقى بالدفع عند الاستلام حتى تفعيله.', 'Saved. Real payment awaits the payment server; your store stays cash-on-delivery until then.'),
                 'success'
               );
             } catch (err) {
@@ -879,9 +952,40 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
               onClick={() => setMode('live')}
               className={`py-2.5 px-3 rounded-lg border text-xs font-bold ${mode === 'live' ? 'border-[#C9A227] bg-[#C9A227]/10' : 'border-stone-200 dark:border-stone-700'}`}
             >
-              {t(language, 'حقيقي — بانتظار الخادم', 'Live — awaiting server')}
+              {serverEnabled ? t(language, 'حقيقي — خصم فعلي', 'Live — real charge') : t(language, 'حقيقي — بانتظار الخادم', 'Live — awaiting server')}
             </button>
           </div>
+          {serverEnabled ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 p-3 space-y-3">
+              <p className="text-xs font-bold">
+                {serverStatus?.configured
+                  ? t(language, `خادم الدفع مربوط (${serverStatus.mode === 'live' ? 'حقيقي' : 'اختبار'}) وWebhook مهيأ. اترك الحقلين فارغين إن لم تغيّر المفاتيح.`, 'Payment server linked and webhook configured. Leave both fields empty unless rotating keys.')
+                  : t(language, 'خادم الدفع مفعّل: أدخل المفتاح السري ورمز Webhook مرة واحدة لحفظهما مشفرين خادمياً.', 'Payment server enabled: enter the secret key and webhook token once to store them encrypted server-side.')}
+              </p>
+              <input
+                type="password"
+                dir="ltr"
+                autoComplete="off"
+                value={secretKey}
+                onChange={(e) => setSecretKey(e.target.value)}
+                placeholder={mode === 'test' ? 'sk_test_...' : 'sk_live_...'}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+              />
+              <input
+                type="password"
+                dir="ltr"
+                autoComplete="off"
+                value={webhookToken}
+                onChange={(e) => setWebhookToken(e.target.value)}
+                placeholder={t(language, 'رمز Webhook السري (16 حرفاً على الأقل، نفسه في ميسر)', 'Webhook secret token (16+ chars, same in Moyasar)')}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+              />
+            </div>
+          ) : (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-3 text-xs font-semibold">
+              {t(language, 'خادم الدفع الحقيقي مجهز في الكود وغير منشور بعد؛ لا تدخل المفتاح السري الآن. يظهر حقلاه هنا بعد تفعيل صاحب المنصة Blaze ونشر الخادم.', 'The real payment server is prepared in code but not deployed yet; do not enter the secret key now. Its fields appear after Blaze and server deployment.')}
+            </p>
+          )}
           <label className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2.5 text-sm font-semibold cursor-pointer">
             <span>{t(language, 'تفعيل الدفع الإلكتروني في متجري', 'Enable electronic payment in my store')}</span>
             <input

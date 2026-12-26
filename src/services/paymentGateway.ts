@@ -6,12 +6,15 @@ import type { PaymentGatewayConfig, PaymentStatus } from '../types/metjar';
  * PCI DSS Level 1, hosted form so card data never touches METJAR,
  * and a clear publishable/secret key split.
  *
- * Safety boundary until the server phase (needs محمد's Blaze/server
- * decision): only the publishable key is stored, test mode only can
- * reach checkout, and test payment is a labelled simulation with no
- * charge. The secret key is never requested, stored in the browser,
- * or written to Firestore; it will live server-side in a secret
- * manager, per organization.
+ * The Cloud Functions server is prepared in functions/. It is not
+ * deployed until محمد enables Blaze himself and explicitly approves
+ * publishing functions + rules. VITE_PAYMENT_SERVER_ENABLED therefore
+ * defaults to false: only the publishable key is stored in the store
+ * document, test mode is a labelled simulation with no charge, and no
+ * secret key is requested. After deployment and flipping the flag,
+ * the manager sends the secret key once to a callable function, which
+ * encrypts it server-side; it is never stored in the browser or in a
+ * client-readable Firestore document.
  *
  * Published Firestore rules allow only moyasarStatus
  * not_configured|deferred and a <=140-char moyasarAccountLabel, so
@@ -58,13 +61,31 @@ export function decodePaymentGateway(label: string | undefined): PaymentGatewayC
   };
 }
 
-/** Electronic checkout is reachable only in enabled test mode for now. */
-export function electronicCheckoutAvailable(
-  config: PaymentGatewayConfig | null | undefined
+/** True only after functions+rules are deployed and the build flag is flipped. */
+export function paymentServerEnabled(
+  env: Record<string, string | undefined> = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {})
 ): boolean {
-  return Boolean(
-    config?.enabled && config.mode === 'test' && !validatePublishableKey(config.publishableKey, 'test')
-  );
+  return env.VITE_PAYMENT_SERVER_ENABLED === 'true';
+}
+
+/**
+ * Before server deployment: enabled test mode only, labelled simulation.
+ * After deployment: test or live mode, fulfilled through a server-created
+ * Moyasar Payment Intent whose amount was repriced from the catalog.
+ */
+export function electronicCheckoutAvailable(
+  config: PaymentGatewayConfig | null | undefined,
+  serverEnabled = paymentServerEnabled()
+): boolean {
+  if (!config?.enabled || validatePublishableKey(config.publishableKey, config.mode)) return false;
+  return serverEnabled || config.mode === 'test';
+}
+
+export function serverCheckoutAvailable(
+  config: PaymentGatewayConfig | null | undefined,
+  serverEnabled = paymentServerEnabled()
+): boolean {
+  return Boolean(serverEnabled && config?.enabled && !validatePublishableKey(config.publishableKey, config.mode));
 }
 
 export type TestPaymentOutcome = 'paid_test' | 'failed';
