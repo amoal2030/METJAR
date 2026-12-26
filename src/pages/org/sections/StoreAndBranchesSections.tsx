@@ -676,9 +676,18 @@ export const StoreProfileSection: React.FC<{
         // Free standard design saves directly in the palette map
         // (rules-allowed); a paid design never touches the live
         // palette — it waits in the request for owner activation.
+        // Website sections live in the palette map too; a look/color
+        // save must never wipe the owner's about/services/team.
         palette: look === 'standard'
-          ? { ...paletteToSave, designJson: encodeDesign(design, 'classic') }
-          : paletteToSave,
+          ? {
+              ...paletteToSave,
+              designJson: encodeDesign(design, 'classic'),
+              ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}),
+            }
+          : {
+              ...paletteToSave,
+              ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}),
+            },
         suggestedPalettes: suggestions,
         activeSuggestionIndex: suggestionIdx,
       });

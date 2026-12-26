@@ -124,6 +124,14 @@ function asPalette(v: unknown): StoreThemePalette {
     accent: asString(p.accent, DEFAULT_PALETTE.accent),
     surface: asString(p.surface, DEFAULT_PALETTE.surface),
     acceptedFromLogo: asBool(p.acceptedFromLogo),
+    // Shape/site markers ride inside the palette map; dropping them
+    // on read would silently lose the manager's design and website
+    // sections on the next save.
+    ...(typeof p.templateLayout === 'string'
+      ? { templateLayout: p.templateLayout as StoreThemePalette['templateLayout'] }
+      : {}),
+    ...(typeof p.designJson === 'string' ? { designJson: p.designJson } : {}),
+    ...(typeof p.siteJson === 'string' ? { siteJson: p.siteJson } : {}),
   };
 }
 
@@ -2909,7 +2917,11 @@ export async function activateTemplateRequest(
   if (palette || templateConfig) {
     await saveStoreDoc({
       ...store,
-      ...(palette ? { palette } : {}),
+      // Activating a paid look must not wipe the owner's website
+      // sections, which live in the store palette map.
+      ...(palette
+        ? { palette: { ...palette, ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}) } }
+        : {}),
       // Published rules do not yet allow templateConfig.layout;
       // carry the shape inside palette (owner-only templateConfig)
       // so activation applies shape + colors, not colors only.
@@ -2925,4 +2937,125 @@ export async function activateTemplateRequest(
     });
   }
   await updateServiceRequestStatus(request.id, 'activated');
+}
+
+// ------------------------------------------------ appointment requests
+// Hospital booking form (محمد 2026-12-26, reference hospital site):
+// the request lands in the organization dashboard AND opens the
+// branch WhatsApp. Dashboard delivery needs the prepared
+// organizations/{orgId}/appointments rules in firestore.rules —
+// publishing them needs محمد's explicit approval; until then the
+// create is denied, WhatsApp still carries the request, and the UI
+// says so honestly instead of claiming a saved booking.
+
+export type AppointmentStatus = 'pending' | 'confirmed' | 'cancelled' | 'completed';
+
+export interface AppointmentRequest {
+  id: string;
+  orgId: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  email: string;
+  phone: string;
+  doctor: string;
+  date: string;
+  time: string;
+  message: string;
+  status: AppointmentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function appointmentFromFirestore(
+  id: string,
+  orgId: string,
+  data: DocumentData
+): AppointmentRequest {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    branchId: asString(d.branchId),
+    branchName: asString(d.branchName),
+    name: asString(d.name),
+    email: asString(d.email),
+    phone: asString(d.phone),
+    doctor: asString(d.doctor),
+    date: asString(d.date),
+    time: asString(d.time),
+    message: asString(d.message),
+    status: (['pending', 'confirmed', 'cancelled', 'completed'].includes(d.status as string)
+      ? d.status
+      : 'pending') as AppointmentStatus,
+    createdAt: timestampToIso(d.createdAt),
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
+export async function createAppointmentRequest(
+  input: Omit<AppointmentRequest, 'id' | 'status' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const db = requireDb();
+  const ref = doc(collection(db, 'organizations', input.orgId, 'appointments'));
+  await setDoc(ref, {
+    id: ref.id,
+    orgId: input.orgId,
+    branchId: input.branchId,
+    branchName: input.branchName.slice(0, 120),
+    name: input.name.trim().slice(0, 120),
+    email: input.email.trim().slice(0, 200),
+    phone: input.phone.trim().slice(0, 32),
+    doctor: input.doctor.trim().slice(0, 160),
+    date: input.date.slice(0, 16),
+    time: input.time.slice(0, 16),
+    message: input.message.trim().slice(0, 1000),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export function subscribeOrgAppointments(
+  orgId: string,
+  onData: (items: AppointmentRequest[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const db = requireDb();
+  const q = collection(db, 'organizations', orgId, 'appointments');
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => appointmentFromFirestore(d.id, orgId, d.data()))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      ),
+    (err) =>
+      onError(
+        new Error(
+          mapFirebaseErrorToArabic(
+            err,
+            'تعذر تحميل طلبات المواعيد؛ تصل اللوحة بعد اكتمال نشر قواعد مِتجار المحدّثة، وتصلك الآن واتساب الفرع.'
+          )
+        )
+      )
+  );
+}
+
+export async function updateAppointmentStatus(
+  orgId: string,
+  id: string,
+  status: AppointmentStatus
+): Promise<void> {
+  const db = requireDb();
+  try {
+    await updateDoc(doc(db, 'organizations', orgId, 'appointments', id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error, 'تعذر تحديث حالة الموعد. حاول مجدداً.'));
+  }
 }

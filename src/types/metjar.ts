@@ -61,6 +61,10 @@ export interface StoreThemePalette {
    * palette it is owner-activated paid design; in the store palette
    * it is the free standard design the manager saves directly. */
   designJson?: string;
+  /** Editable website sections (encodeSiteContent): about, services,
+   * team/doctors, facilities, gallery, FAQ, contact — for every
+   * business type, saved by the org manager in the palette map. */
+  siteJson?: string;
 }
 
 export interface Organization {

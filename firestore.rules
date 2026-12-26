@@ -1182,6 +1182,42 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // Appointment/booking requests (hospital site, محمد 2026-12-26).
+      // PREPARED, NOT YET PUBLISHED: publishing needs محمد's explicit
+      // approval for METJAR's database only, never the locks database.
+      // Public create with exact shape into an active, subscribed org;
+      // only its manager (or platform admin) reads and updates status.
+      match /appointments/{appointmentId} {
+        allow get, list: if isPlatformAdmin() || isOrgManager(orgId);
+        allow create: if isValidId(appointmentId) &&
+          isOrgActive(orgId) &&
+          isOrgSubscriptionOpen(orgId) &&
+          incoming().keys().hasOnly(['id', 'orgId', 'branchId', 'branchName', 'name', 'email', 'phone', 'doctor', 'date', 'time', 'message', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasAll(['id', 'orgId', 'branchId', 'branchName', 'name', 'email', 'phone', 'doctor', 'date', 'time', 'message', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().id == appointmentId &&
+          incoming().orgId == orgId &&
+          isValidId(incoming().branchId) &&
+          exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(incoming().branchId)) &&
+          incoming().branchName is string && incoming().branchName.size() <= 120 &&
+          incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 120 &&
+          incoming().email is string && incoming().email.size() <= 200 &&
+          (incoming().email.size() == 0 || incoming().email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')) &&
+          incoming().phone is string && incoming().phone.size() >= 9 && incoming().phone.size() <= 32 &&
+          incoming().doctor is string && incoming().doctor.size() <= 160 &&
+          incoming().date is string && incoming().date.size() >= 8 && incoming().date.size() <= 16 &&
+          incoming().time is string && incoming().time.size() >= 4 && incoming().time.size() <= 16 &&
+          incoming().message is string && incoming().message.size() <= 1000 &&
+          incoming().status == 'pending' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(appointmentId) &&
+          (isPlatformAdmin() || isOrgManager(orgId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          incoming().status in ['pending', 'confirmed', 'cancelled', 'completed'] &&
+          incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
       match /auditLogs/{logId} {
         allow get: if isValidId(logId) && (isPlatformAdmin() || isOrgManager(orgId));
         allow list: if isPlatformAdmin() || isOrgManager(orgId);

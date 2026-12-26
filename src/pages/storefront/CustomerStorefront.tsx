@@ -22,7 +22,6 @@ import {
   User,
   UtensilsCrossed,
   ShoppingBag,
-  Stethoscope,
   Sun,
   Tag,
   Trash2,
@@ -81,6 +80,12 @@ import {
   stripBarcodeMarker,
 } from '../../services/businessTypes';
 import { mapFirebaseErrorToArabic } from '../../services/firebaseErrors';
+import {
+  decodeSiteContent,
+  siteLabels,
+  siteSectionVisible,
+} from '../../services/siteContent';
+import { SiteSections } from './SiteSections';
 
 interface CartLineItem {
   id: string;
@@ -221,13 +226,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     date: '',
     name: '',
     phone: '',
-  });
-  const [appointment, setAppointment] = useState({
-    name: '',
-    phone: '',
-    clinic: '',
-    date: '',
-    note: '',
   });
   // The customer's own orders, live from Firestore (rules only allow
   // listing orders whose customerUid is the signed-in user), so
@@ -674,27 +672,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     ]);
   };
 
-  const handleAppointmentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    openBranchContact([
-      t(language, `طلب حجز موعد في ${store.name}`, `Appointment request at ${store.name}`),
-      ...(activeBranch
-        ? [t(language, `الفرع: ${activeBranch.name}`, `Branch: ${activeBranch.name}`)]
-        : []),
-      t(language, `الاسم: ${appointment.name.trim()}`, `Name: ${appointment.name.trim()}`),
-      t(language, `الجوال: ${appointment.phone.trim()}`, `Phone: ${appointment.phone.trim()}`),
-      ...(appointment.clinic.trim()
-        ? [t(language, `العيادة/الطبيب: ${appointment.clinic.trim()}`, `Clinic/doctor: ${appointment.clinic.trim()}`)]
-        : []),
-      ...(appointment.date
-        ? [t(language, `التاريخ المفضل: ${appointment.date}`, `Preferred date: ${appointment.date}`)]
-        : []),
-      ...(appointment.note.trim()
-        ? [t(language, `ملاحظة: ${appointment.note.trim()}`, `Note: ${appointment.note.trim()}`)]
-        : []),
-    ]);
-  };
-
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
     setModalQty(1);
@@ -717,7 +694,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     // appointment section instead of product/offer targets.
     if (profile.appointments) {
       document
-        .getElementById('store-appointments')
+        .getElementById('store-booking')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
@@ -1012,13 +989,38 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  // Editable website sections (محمد 2026-12-26 hospital-site video):
+  // same sections for every business type, hospital wording first.
+  const siteContent = decodeSiteContent(store.palette.siteJson);
+  const siteLabel = siteLabels(profile.id);
+  const siteNav = [
+    ...(siteSectionVisible(siteContent, 'about')
+      ? [{ id: 'store-site-about', ar: siteLabel.aboutAr, en: siteLabel.aboutEn }]
+      : []),
+    ...(siteSectionVisible(siteContent, 'services')
+      ? [{ id: 'store-site-services', ar: siteLabel.servicesAr, en: siteLabel.servicesEn }]
+      : []),
+    ...(siteSectionVisible(siteContent, 'team')
+      ? [{ id: 'store-site-team', ar: siteLabel.teamAr, en: siteLabel.teamEn }]
+      : []),
+    ...(siteSectionVisible(siteContent, 'facilities')
+      ? [{ id: 'store-site-facilities', ar: siteLabel.facilitiesAr, en: siteLabel.facilitiesEn }]
+      : []),
+    ...(siteSectionVisible(siteContent, 'gallery')
+      ? [{ id: 'store-site-gallery', ar: siteLabel.galleryAr, en: siteLabel.galleryEn }]
+      : []),
+    ...(siteSectionVisible(siteContent, 'faq')
+      ? [{ id: 'store-site-faq', ar: siteLabel.faqAr, en: siteLabel.faqEn }]
+      : []),
+  ];
   const navItems = profile.appointments
     ? [
         { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
-        { id: 'store-branches', ar: 'فروعنا', en: 'Branches' },
-        { id: 'store-appointments', ar: profile.featuredAr, en: profile.featuredEn },
-        { id: 'store-about', ar: 'من نحن', en: 'About' },
-        { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
+        ...siteNav,
+        ...(siteSectionVisible(siteContent, 'booking')
+          ? [{ id: 'store-booking', ar: siteLabel.bookingAr, en: siteLabel.bookingEn }]
+          : []),
+        { id: 'store-contact', ar: siteLabel.contactAr, en: siteLabel.contactEn },
       ]
     : [
         { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
@@ -1027,6 +1029,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         { id: 'store-menu', ar: profile.catalogAr, en: profile.catalogEn },
         ...(profile.customOrder
           ? [{ id: 'store-custom-order', ar: 'طلب خاص', en: 'Custom order' }]
+          : []),
+        ...siteNav,
+        ...(siteSectionVisible(siteContent, 'booking')
+          ? [{ id: 'store-booking', ar: siteLabel.bookingAr, en: siteLabel.bookingEn }]
           : []),
         { id: 'store-about', ar: 'من نحن', en: 'About' },
         { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
@@ -1398,14 +1404,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {org.name}
             </div>
             <h1 className="max-w-2xl text-4xl font-black leading-[1.25] tracking-tight sm:text-5xl lg:text-6xl">
-              {design.heroTitle.trim() ? design.heroTitle : store.description?.trim()
+              {siteContent.heroTitle.trim() ? siteContent.heroTitle : design.heroTitle.trim() ? design.heroTitle : store.description?.trim()
                 ? store.name
                 : profile.id === 'restaurant' || profile.id === 'buffet'
                   ? t(language, 'وجبات رئيسية بنكهة فاخرة، تصلك ساخنة', 'Signature dishes with a luxurious taste, served hot')
                   : t(language, profile.catalogAr, profile.catalogEn)}
             </h1>
             <p className="mt-5 max-w-xl text-base leading-8 text-stone-300">
-              {store.description?.trim() ||
+              {siteContent.heroText.trim() || store.description?.trim() ||
                 (profile.appointments
                   ? t(
                       language,
@@ -1428,7 +1434,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  scrollToSection(profile.appointments ? 'store-appointments' : 'store-menu')
+                  scrollToSection(profile.appointments ? 'store-booking' : 'store-menu')
                 }
                 className={`${btnRadius} bg-store-accent px-7 py-3 text-sm font-black text-store-on-accent shadow-lg shadow-store-accent/20 transition hover:bg-store-accent-ink`}
               >
@@ -1441,12 +1447,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  scrollToSection(profile.appointments ? 'store-branches' : 'store-featured')
+                  scrollToSection(
+                    profile.appointments
+                      ? siteSectionVisible(siteContent, 'services')
+                        ? 'store-site-services'
+                        : 'store-branches'
+                      : 'store-featured'
+                  )
                 }
                 className="rounded-full border border-white/25 bg-white/5 px-7 py-3 text-sm font-black text-store-on-primary transition hover:border-store-accent hover:text-store-accent-on-primary"
               >
                 {profile.appointments
-                  ? t(language, 'اختر فرعك', 'Choose your branch')
+                  ? t(language, siteLabel.exploreAr, siteLabel.exploreEn)
                   : t(language, profile.featuredAr, profile.featuredEn)}
               </button>
             </div>
@@ -1471,7 +1483,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               : layout === 'modern' ? 'min-h-[320px] rounded-none border border-white/15 sm:min-h-[400px]'
               : 'min-h-[320px] rounded-[1.7rem] sm:min-h-[400px]'
             }`}>
-              {heroBanner?.imageDataUrl ? (
+              {siteContent.heroImageUrl ? (
+                <img
+                  src={siteContent.heroImageUrl}
+                  alt={store.name}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : heroBanner?.imageDataUrl ? (
                 <img
                   src={heroBanner.imageDataUrl}
                   alt={heroBanner.title}
@@ -1793,147 +1812,37 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </section>
         )}
 
-        {/* Hospital: doctors/appointment booking instead of a product
-            catalog and cart. The form only opens the branch WhatsApp;
-            confirmation is the hospital's, never claimed here. */}
+        {/* Hospital site (محمد 2026-12-26 reference video): about,
+            services/departments, doctors with search/profile/book,
+            facilities, gallery, FAQ, then the full appointment
+            form. No products, no cart. */}
         {profile.appointments && (
-          <section id="store-appointments" className="scroll-mt-32" style={{ order: sectionOrder.rest }}>
-            {sectionHeading(
-              t(language, profile.catalogAr, profile.catalogEn),
-              t(
-                language,
-                'اكتب العيادة أو الطبيب الذي تريده واطلب حجز موعدك، وسيؤكد المستشفى الموعد بنفسه.',
-                'Name the clinic or doctor you need and request an appointment; the hospital itself confirms it.'
-              )
-            )}
-            <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-              <div className="rounded-[1.5rem] bg-store-primary p-7 text-store-on-primary shadow-xl">
-                <Stethoscope className="h-10 w-10 text-store-accent" />
-                <h3 className="mt-4 text-2xl font-black">
-                  {t(language, profile.featuredAr, profile.featuredEn)}
-                </h3>
-                <p className="mt-3 text-sm leading-8 text-stone-300">
-                  {t(
-                    language,
-                    'اختر فرعك من الأعلى أولاً، ثم املأ النموذج. يُرسل طلبك إلى واتساب الفرع المختار، ولا يُعدّ الموعد محجوزاً إلا بعد رد المستشفى وتأكيده.',
-                    'Choose your branch above first, then fill the form. Your request goes to that branch on WhatsApp, and the appointment is only booked once the hospital replies and confirms.'
-                  )}
-                </p>
-                {activeBranch && (
-                  <div className="mt-6 space-y-2 text-sm font-bold">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="h-4 w-4 text-store-accent" />
-                      {activeBranch.name}
-                      {activeBranch.address ? ` · ${activeBranch.address}` : ''}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-store-accent" />
-                      {activeBranch.workingHours}
-                    </div>
-                    {activeBranch.phone && (
-                      <a href={`tel:${activeBranch.phone}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
-                        <Phone className="h-4 w-4 text-store-accent" />
-                        {activeBranch.phone}
-                      </a>
-                    )}
-                  </div>
-                )}
-              </div>
-              <form
-                onSubmit={handleAppointmentSubmit}
-                className="rounded-[1.5rem] border border-store-accent/25 bg-white p-7 shadow-lg dark:border-stone-800 dark:bg-stone-900"
-              >
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="appt-name" className={formLabelClass}>
-                      {t(language, 'الاسم *', 'Name *')}
-                    </label>
-                    <input
-                      id="appt-name"
-                      type="text"
-                      required
-                      value={appointment.name}
-                      onChange={(e) => setAppointment({ ...appointment, name: e.target.value })}
-                      placeholder={t(language, 'اسم المريض', 'Patient name')}
-                      className={formInputClass}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="appt-phone" className={formLabelClass}>
-                      {t(language, 'الجوال *', 'Phone *')}
-                    </label>
-                    <input
-                      id="appt-phone"
-                      type="tel"
-                      required
-                      value={appointment.phone}
-                      onChange={(e) => setAppointment({ ...appointment, phone: e.target.value })}
-                      placeholder="05xxxxxxxx"
-                      className={`${formInputClass} font-mono-num`}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="appt-clinic" className={formLabelClass}>
-                      {t(language, 'العيادة / الطبيب', 'Clinic / doctor')}
-                    </label>
-                    <input
-                      id="appt-clinic"
-                      type="text"
-                      value={appointment.clinic}
-                      onChange={(e) => setAppointment({ ...appointment, clinic: e.target.value })}
-                      placeholder={t(language, 'مثال: عيادة الأسنان أو اسم الطبيب', 'e.g. Dental clinic or a doctor’s name')}
-                      className={formInputClass}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="appt-date" className={formLabelClass}>
-                      {t(language, 'التاريخ المفضل', 'Preferred date')}
-                    </label>
-                    <input
-                      id="appt-date"
-                      type="date"
-                      value={appointment.date}
-                      onChange={(e) => setAppointment({ ...appointment, date: e.target.value })}
-                      className={`${formInputClass} font-mono-num`}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="appt-note" className={formLabelClass}>
-                      {t(language, 'ملاحظة', 'Note')}
-                    </label>
-                    <input
-                      id="appt-note"
-                      type="text"
-                      value={appointment.note}
-                      onChange={(e) => setAppointment({ ...appointment, note: e.target.value })}
-                      placeholder={t(language, 'أي تفاصيل تساعد المستشفى', 'Anything that helps the hospital')}
-                      className={formInputClass}
-                    />
-                  </div>
-                </div>
-                <p role="note" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold leading-6 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                  {t(
-                    language,
-                    'تنبيه: إرسال النموذج يفتح واتساب الفرع برسالة جاهزة فقط، ولا يحجز موعداً في المنصة. التأكيد النهائي من المستشفى.',
-                    'Note: submitting only opens the branch WhatsApp with a prepared message; it does not book an appointment in the platform. Final confirmation comes from the hospital.'
-                  )}
-                </p>
-                <button
-                  type="submit"
-                  disabled={!branchWhatsappNumber && !activeBranch?.phone}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-store-accent px-7 py-3.5 text-sm font-black text-store-on-accent shadow transition hover:bg-store-accent-ink disabled:opacity-50"
-                >
-                  {branchWhatsappNumber ? <MessageCircle className="h-5 w-5" /> : <Phone className="h-5 w-5" />}
-                  {contactButtonLabel}
-                </button>
-                {!branchWhatsappNumber && !activeBranch?.phone && (
-                  <p className="mt-3 text-center text-xs font-bold text-amber-700 dark:text-amber-300">
-                    {t(language, 'لا يوجد رقم تواصل لهذا الفرع حالياً.', 'No contact number for this branch yet.')}
-                  </p>
-                )}
-              </form>
-            </div>
-          </section>
+          <>
+            <SiteSections
+              part="info"
+              content={siteContent}
+              profile={profile}
+              language={language}
+              orgId={org.id}
+              storeName={store.name}
+              branch={activeBranch ?? null}
+              whatsappNumber={branchWhatsappNumber}
+              orderBase={sectionOrder.rest}
+              onToast={showToast}
+            />
+            <SiteSections
+              part="booking"
+              content={siteContent}
+              profile={profile}
+              language={language}
+              orgId={org.id}
+              storeName={store.name}
+              branch={activeBranch ?? null}
+              whatsappNumber={branchWhatsappNumber}
+              orderBase={sectionOrder.rest + 10}
+              onToast={showToast}
+            />
+          </>
         )}
 
         {/* Featured + catalog (not for appointment businesses) */}
@@ -2271,6 +2180,39 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </section>
         )}
 
+        {/* Editable website sections for every business type
+            (محمد 2026-12-26): the restaurant/grocery/bakery/pharmacy
+            owner adds about, services, team, facilities, photos and
+            FAQ from «أقسام موقعك»; booking form included. */}
+        {!profile.appointments && (
+          <>
+            <SiteSections
+              part="info"
+              content={siteContent}
+              profile={profile}
+              language={language}
+              orgId={org.id}
+              storeName={store.name}
+              branch={activeBranch ?? null}
+              whatsappNumber={branchWhatsappNumber}
+              orderBase={sectionOrder.about - 20}
+              onToast={showToast}
+            />
+            <SiteSections
+              part="booking"
+              content={siteContent}
+              profile={profile}
+              language={language}
+              orgId={org.id}
+              storeName={store.name}
+              branch={activeBranch ?? null}
+              whatsappNumber={branchWhatsappNumber}
+              orderBase={sectionOrder.about - 10}
+              onToast={showToast}
+            />
+          </>
+        )}
+
         {/* About */}
         {designSectionVisible(design, 'about') && (
         <section id="store-about" style={{ order: sectionOrder.about }} className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
@@ -2389,10 +2331,26 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   </a>
                 </li>
               )}
-              {activeBranch?.workingHours && (
+              {(siteContent.hoursText || activeBranch?.workingHours) && (
                 <li className="flex gap-2">
                   <Clock className="mt-0.5 h-4 w-4 shrink-0 text-store-accent-ink dark:text-store-accent" />
-                  <span>{activeBranch.workingHours}</span>
+                  <span>{siteContent.hoursText || activeBranch?.workingHours}</span>
+                </li>
+              )}
+              {siteContent.contactEmail && (
+                <li>
+                  <a href={`mailto:${siteContent.contactEmail}`} className="flex gap-2 transition hover:text-store-accent-ink" dir="ltr">
+                    <span className="font-black">@</span>
+                    <span>{siteContent.contactEmail}</span>
+                  </a>
+                </li>
+              )}
+              {siteContent.emergencyPhone && (
+                <li>
+                  <a href={`tel:${siteContent.emergencyPhone}`} className="flex gap-2 font-black text-rose-600 transition hover:text-rose-500" dir="ltr">
+                    <Phone className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{t(language, 'الطوارئ', 'Emergency')}: {siteContent.emergencyPhone}</span>
+                  </a>
                 </li>
               )}
             </ul>
