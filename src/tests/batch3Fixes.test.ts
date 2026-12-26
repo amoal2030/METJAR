@@ -273,7 +273,7 @@ test('store save error only blames the slug when it changed', () => {
 test('employee permissions: products.view is read-only, reports need orders', () => {
   const catalog = read('pages/org/sections/CatalogAndMarketingSections.tsx');
   assert.match(catalog, /canManage =\n\s+session\?\.role === 'organization_manager' \|\| hasPermission\('products\.manage'\)/);
-  assert.match(catalog, /\{canManage && <MenuPdfImport/);
+  assert.match(catalog, /\{canManage && !isHospital && <MenuPdfImport/);
   assert.match(catalog, /\{canManage && \(\n\s+<div className="flex items-center gap-2">/);
   const dashboard = read('pages/org/OrgDashboard.tsx');
   assert.match(

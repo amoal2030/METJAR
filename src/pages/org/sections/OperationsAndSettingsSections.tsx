@@ -53,6 +53,7 @@ import {
   BUSINESS_TYPE_PROFILES,
   resolveBusinessType,
 } from '../../../services/businessTypes';
+import { AppointmentsSection } from './SiteContentSection';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -485,6 +486,9 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
     usePlatform();
   const { showToast } = useToast();
 
+  // Booking requests live inside Orders (محمد 2026-12-26): no separate
+  // «المواعيد والحجز» menu item; a clear tab beside store orders.
+  const [ordersTab, setOrdersTab] = useState<'store' | 'booking'>('store');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
@@ -548,6 +552,21 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t(language, 'الطلبات والمواعيد', 'Orders and bookings')}>
+        <button type="button" role="tab" aria-selected={ordersTab === 'store'} onClick={() => setOrdersTab('store')}
+          className={`px-5 py-2.5 rounded-xl border-2 text-sm font-black ${ordersTab === 'store' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
+          {t(language, 'طلبات المتجر', 'Store orders')}
+        </button>
+        <button type="button" role="tab" aria-selected={ordersTab === 'booking'} onClick={() => setOrdersTab('booking')}
+          className={`px-5 py-2.5 rounded-xl border-2 text-sm font-black ${ordersTab === 'booking' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
+          {t(language, 'مواعيد وحجز', 'Appointments & booking')}
+        </button>
+      </div>
+
+      {ordersTab === 'booking' ? (
+        <AppointmentsSection org={org} embedded />
+      ) : (
+      <>
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
         <select
@@ -744,6 +763,8 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
     </div>
   );

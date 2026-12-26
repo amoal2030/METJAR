@@ -34,6 +34,7 @@ import {
 } from '../../../components/common/ConfirmDeleteModal';
 import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
+import { catalogTerms, resolveBusinessType } from '../../../services/businessTypes';
 import {
   SUBSCRIPTION_PLANS,
   createServiceRequest,
@@ -181,6 +182,9 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
 
   const categories = db.categories.filter((c) => c.orgId === org.id);
   const offers = db.offers.filter((o) => o.orgId === org.id && o.isActive);
+  const profile = resolveBusinessType(org.businessType);
+  const terms = catalogTerms(profile);
+  const isHospital = profile.appointments;
   const { showToast } = useToast();
 
   const copyStoreLink = async () => {
@@ -217,14 +221,20 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
     {
       done: categories.length > 0 && products.length > 0,
       optional: false,
-      title: t(language, 'تصنيفاتك ومنتجاتك', 'Categories & products'),
+      title: isHospital ? t(language, 'أقسامك وأطباؤك', 'Departments & doctors') : t(language, 'تصنيفاتك ومنتجاتك', 'Categories & products'),
       desc:
-        categories.length === 0
-          ? t(language, 'لا تصنيفات بعد. أضف تصنيفاً ثم منتجاتك، أو استورد المنيو من ملف PDF.', 'No categories yet. Add one, then your products, or import the menu from a PDF.')
-          : products.length === 0
-            ? t(language, 'التصنيفات جاهزة، بقيت المنتجات أو استيراد المنيو من PDF.', 'Categories are ready; add products or import the menu from a PDF.')
-            : t(language, 'منيوك ظاهر للعملاء.', 'Your menu is visible to customers.'),
-      action: t(language, 'افتح المنتجات', 'Open products'),
+        isHospital
+          ? categories.length === 0
+            ? t(language, 'لا أقسام بعد. أضف قسماً مثل الباطنية ثم أطباءه.', 'No departments yet. Add one, then its doctors.')
+            : products.length === 0
+              ? t(language, 'الأقسام جاهزة، بقي إضافة الأطباء.', 'Departments are ready; add the doctors.')
+              : t(language, 'أطباؤك ظاهرون للمرضى في موقعك.', 'Your doctors are visible to patients.')
+          : categories.length === 0
+            ? t(language, 'لا تصنيفات بعد. أضف تصنيفاً ثم منتجاتك، أو استورد المنيو من ملف PDF.', 'No categories yet. Add one, then your products, or import the menu from a PDF.')
+            : products.length === 0
+              ? t(language, 'التصنيفات جاهزة، بقيت المنتجات أو استيراد المنيو من PDF.', 'Categories are ready; add products or import the menu from a PDF.')
+              : t(language, 'منيوك ظاهر للعملاء.', 'Your menu is visible to customers.'),
+      action: t(language, `افتح ${terms.itemsAr}`, `Open ${terms.itemsEn}`),
       target: 'products',
     },
     {
@@ -273,9 +283,9 @@ export const OrgHomeSection: React.FC<SectionCommonProps> = ({
           tone="charcoal"
         />
         <StatCard
-          label={t(language, 'المنتجات', 'Products')}
+          label={t(language, terms.itemsAr, terms.itemsEn)}
           value={products.length}
-          sublabel={`${products.filter((p) => p.isVisibleInStore).length} ${t(language, 'ظاهر بالمتجر', 'visible')}`}
+          sublabel={`${products.filter((p) => p.isVisibleInStore).length} ${t(language, isHospital ? 'ظاهر بالموقع' : 'ظاهر بالمتجر', 'visible')}`}
           icon={Package}
           tone="ink"
         />

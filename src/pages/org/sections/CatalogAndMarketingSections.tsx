@@ -39,6 +39,7 @@ import {
   PendingDelete,
 } from '../../../components/common/ConfirmDeleteModal';
 import {
+  catalogTerms,
   productBarcode,
   resolveBusinessType,
   stripBarcodeMarker,
@@ -54,10 +55,19 @@ import {
   productScopeLabelAr,
   type ProductBranchScope,
 } from '../../../services/productBranchScope';
+import {
+  doctorSpecialty,
+  stripSpecialtyMarker,
+  withSpecialtyMarker,
+} from '../../../services/doctorCatalog';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db, saveCategory, deleteCategory } = usePlatform();
+  // Hospital: categories ARE the departments (محمد 2026-12-26).
+  const profile = resolveBusinessType(org.businessType);
+  const terms = catalogTerms(profile);
+  const isHospital = profile.appointments;
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
@@ -88,7 +98,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
         sortOrder: Number(sortOrder) || 1,
         isVisible,
       });
-      showToast(t(language, 'تم حفظ التصنيف.', 'Category saved.'), 'success');
+      showToast(t(language, isHospital ? 'تم حفظ القسم.' : 'تم حفظ التصنيف.', isHospital ? 'Department saved.' : 'Category saved.'), 'success');
       setModalOpen(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
@@ -99,9 +109,9 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'التصنيفات', 'Categories')}</h2>
+          <h2 className="text-lg font-bold">{t(language, terms.categoriesAr, terms.categoriesEn)}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'جمّع منتجاتك في مجموعات (مثل: مشروبات، حلويات) ليسهل على العميل تصفحها.', 'Group your products (e.g. drinks, desserts) so customers can browse easily.')}
+            {isHospital ? t(language, 'أقسام مستشفاك (مثل: الباطنية، الأطفال، الأسنان) ويرتبط كل طبيب بقسمه.', 'Your hospital departments (e.g. internal medicine, pediatrics, dental); each doctor belongs to a department.') : t(language, 'جمّع منتجاتك في مجموعات (مثل: مشروبات، حلويات) ليسهل على العميل تصفحها.', 'Group your products (e.g. drinks, desserts) so customers can browse easily.')}
           </p>
         </div>
         <button
@@ -110,16 +120,16 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
-          <span>{t(language, 'إضافة تصنيف', 'Add Category')}</span>
+          <span>{t(language, `إضافة ${terms.categoryAr}`, `Add ${terms.categoryEn}`)}</span>
         </button>
       </div>
 
       {categories.length === 0 ? (
         <EmptyState
           icon={FolderTree}
-          title={t(language, 'لا توجد تصنيفات بعد', 'No categories yet')}
-          description={t(language, 'ستظهر تصنيفاتك هنا بعد إضافتها. ابدأ بأول تصنيف لتنظيم منتجاتك.', 'Your categories will appear here once you add them. Start with your first one to organize your products.')}
-          actionLabel={t(language, 'إضافة تصنيف', 'Add Category')}
+          title={t(language, isHospital ? 'لا أقسام بعد' : 'لا توجد تصنيفات بعد', isHospital ? 'No departments yet' : 'No categories yet')}
+          description={isHospital ? t(language, 'أضف أول قسم مثل الباطنية، ثم أضف أطباءه من قسم الأطباء.', 'Add your first department, then add its doctors from Doctors.') : t(language, 'ستظهر تصنيفاتك هنا بعد إضافتها. ابدأ بأول تصنيف لتنظيم منتجاتك.', 'Your categories will appear here once you add them. Start with your first one to organize your products.')}
+          actionLabel={t(language, `إضافة ${terms.categoryAr}`, `Add ${terms.categoryEn}`)}
           onAction={() => openModal()}
         />
       ) : (
@@ -133,6 +143,12 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </span>
               </div>
               <p className="text-xs text-stone-500">{cat.description || '-'}</p>
+              {isHospital && (
+                <p className="text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
+                  {db.products.filter((pr) => pr.orgId === org.id && pr.categoryId === cat.id).length}{' '}
+                  {t(language, 'طبيب في هذا القسم', 'doctors in this department')}
+                </p>
+              )}
               <div className="pt-2 flex items-center justify-between border-t border-stone-100 dark:border-stone-800 text-xs">
                 <span className="text-stone-400 tabular-nums">#{cat.sortOrder}</span>
                 <div className="flex items-center gap-2">
@@ -148,14 +164,12 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
                     onClick={() =>
                       setPendingDelete({
                         title: cat.name,
-                        description: t(
-                          language,
-                          'سيُحذف التصنيف نهائياً. منتجاته لن تُحذف لكنها ستبقى دون تصنيف حتى تنقلها لتصنيف آخر.',
-                          'The category will be permanently deleted. Its products are not deleted but stay uncategorized until you move them.'
-                        ),
+                        description: isHospital
+                          ? t(language, 'سيُحذف القسم نهائياً. أطباؤه لن يُحذفوا لكنهم سيبقون دون قسم حتى تنقلهم لقسم آخر.', 'The department will be permanently deleted. Its doctors stay, without a department, until you move them.')
+                          : t(language, 'سيُحذف التصنيف نهائياً. منتجاته لن تُحذف لكنها ستبقى دون تصنيف حتى تنقلها لتصنيف آخر.', 'The category will be permanently deleted. Its products are not deleted but stay uncategorized until you move them.'),
                         run: () => deleteCategory(org.id, cat.id),
                         onDone: () =>
-                          showToast(t(language, 'تم حذف التصنيف.', 'Category deleted.'), 'info'),
+                          showToast(t(language, isHospital ? 'تم حذف القسم.' : 'تم حذف التصنيف.', isHospital ? 'Department deleted.' : 'Category deleted.'), 'info'),
                       })
                     }
                     className="p-1 text-rose-500"
@@ -173,11 +187,11 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? t(language, 'تعديل التصنيف', 'Edit Category') : t(language, 'إضافة تصنيف', 'Add Category')}
+        title={editing ? t(language, `تعديل ال${terms.categoryAr}`, `Edit ${terms.categoryEn}`) : t(language, `إضافة ${terms.categoryAr}`, `Add ${terms.categoryEn}`)}
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'اسم التصنيف *', 'Category Name *')}</label>
+            <label className="block text-xs font-medium mb-1">{t(language, isHospital ? 'اسم القسم *' : 'اسم التصنيف *', isHospital ? 'Department Name *' : 'Category Name *')}</label>
             <input
               type="text"
               required
@@ -207,7 +221,7 @@ export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
             <label className="flex items-center gap-2 text-sm pt-5 cursor-pointer">
               <input type="checkbox" checked={isVisible} onChange={(e) => setIsVisible(e.target.checked)} />
-              <span>{t(language, 'ظاهر في المتجر', 'Visible in Store')}</span>
+              <span>{t(language, isHospital ? 'ظاهر في الموقع' : 'ظاهر في المتجر', isHospital ? 'Visible on site' : 'Visible in Store')}</span>
             </label>
           </div>
           <div className="flex justify-end gap-2">
@@ -615,7 +629,18 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   // Activity shape: barcode only for grocery/pharmacy, catalog wording
   // per type (buffet menu vs grocery products vs doctors...).
   const profile = resolveBusinessType(org.businessType);
-  const products = db.products.filter((p) => p.orgId === org.id);
+  const terms = catalogTerms(profile);
+  // Hospital: products ARE the doctors, categories ARE departments.
+  const isHospital = profile.appointments;
+  const [doctorSearch, setDoctorSearch] = useState('');
+  const allProducts = db.products.filter((p) => p.orgId === org.id);
+  const products = isHospital && doctorSearch.trim()
+    ? allProducts.filter((p) => {
+        const dept = db.categories.find((c) => c.id === p.categoryId)?.name ?? '';
+        return `${p.name} ${doctorSpecialty(p.description)} ${dept}`.toLowerCase()
+          .includes(doctorSearch.trim().toLowerCase());
+      })
+    : allProducts;
   const categories = db.categories.filter((c) => c.orgId === org.id);
   const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
   const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
@@ -628,6 +653,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [barcode, setBarcode] = useState('');
+  const [specialty, setSpecialty] = useState('');
   const [basePrice, setBasePrice] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -640,7 +666,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setEditing(prod ?? null);
     setName(prod?.name ?? '');
     // The barcode marker never shows in the description field.
-    setDescription(stripBarcodeMarker(prod?.description));
+    setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripBarcodeMarker(prod?.description));
+    setSpecialty(doctorSpecialty(prod?.description));
     setBarcode(productBarcode(prod?.description));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
@@ -678,11 +705,13 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         name,
         // Barcode rides in the description marker within current rules.
         // Types without a barcode field keep any existing marker intact.
-        description: profile.barcode
-          ? withBarcodeMarker(description, barcode)
-          : withBarcodeMarker(description, productBarcode(editing?.description)),
+        description: isHospital
+          ? withSpecialtyMarker(description, specialty)
+          : profile.barcode
+            ? withBarcodeMarker(description, barcode)
+            : withBarcodeMarker(description, productBarcode(editing?.description)),
         imageDataUrl,
-        basePrice: Number(basePrice) || 0,
+        basePrice: isHospital ? 0 : Number(basePrice) || 0,
         categoryId,
         isAvailable,
         isVisibleInStore,
@@ -690,7 +719,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         addonGroupIds: selectedAddons,
         branchScope,
       });
-      showToast(t(language, 'تم حفظ المنتج بنجاح.', 'Product saved.'), 'success');
+      showToast(t(language, isHospital ? 'تم حفظ الطبيب بنجاح.' : 'تم حفظ المنتج بنجاح.', isHospital ? 'Doctor saved.' : 'Product saved.'), 'success');
       setModalOpen(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
@@ -701,14 +730,14 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, profile.catalogAr, profile.catalogEn)}</h2>
+          <h2 className="text-lg font-bold">{t(language, isHospital ? terms.itemsAr : profile.catalogAr, isHospital ? terms.itemsEn : profile.catalogEn)}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'كل ما تبيعه في متجرك: أضفه هنا مع سعره وصورته وتصنيفه.', 'Everything you sell in your store: add it here with its price, photo, and category.')}
+            {isHospital ? t(language, 'أطباء مستشفاك: أضف الطبيب بتخصصه وقسمه ونبذته وصورته، ويظهر في موقعك للحجز.', 'Your hospital doctors: add each doctor with specialty, department, bio and photo; they appear on your site for booking.') : t(language, 'كل ما تبيعه في متجرك: أضفه هنا مع سعره وصورته وتصنيفه.', 'Everything you sell in your store: add it here with its price, photo, and category.')}
           </p>
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
-            {products.length > 0 && (
+            {!isHospital && products.length > 0 && (
               <button
                 type="button"
                 disabled={deletingAll}
@@ -762,7 +791,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 </span>
               </button>
             )}
-            {products.length > 0 && (
+            {!isHospital && products.length > 0 && (
               <button
                 type="button"
                 onClick={() => setAutoImagesOpen(true)}
@@ -793,8 +822,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           <div className={`rounded-xl border p-4 text-sm ${atLimit ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30' : 'border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900'}`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
-                {t(language, `باقتك: ${plan?.nameAr ?? ''} · المنتجات النشطة ${active}${limit !== null ? ` من ${limit}` : ' (بالاتفاق)'}`, `Plan: ${plan?.nameEn ?? ''} · Active products ${active}${limit !== null ? ` of ${limit}` : ' (by agreement)'}`)}
-                {atLimit && t(language, ' — بلغت الحد، إضافة/تفعيل منتج نشط جديد متوقف حتى الترقية أو تعطيل منتج.', ' — limit reached; adding/activating new active products is paused until upgrade or deactivation.')}
+                {t(language, `باقتك: ${plan?.nameAr ?? ''} · ${isHospital ? 'الأطباء النشطون' : 'المنتجات النشطة'} ${active}${limit !== null ? ` من ${limit}` : ' (بالاتفاق)'}`, `Plan: ${plan?.nameEn ?? ''} · Active ${isHospital ? 'doctors' : 'products'} ${active}${limit !== null ? ` of ${limit}` : ' (by agreement)'}`)}
+                {atLimit && t(language, isHospital ? ' — بلغت الحد، إضافة طبيب نشط جديد متوقفة حتى الترقية أو إخفاء طبيب.' : ' — بلغت الحد، إضافة/تفعيل منتج نشط جديد متوقف حتى الترقية أو تعطيل منتج.', ' — limit reached; adding new active items is paused until upgrade or deactivation.')}
               </span>
               {atLimit && (
                 <a href={planUpgradeRequestUrl({ orgName: org.name, currentPlanId: orgPlanId(org), activeProducts: active, limit })} target="_blank" rel="noreferrer" className="rounded-lg bg-[#C9A227] px-4 py-2 text-xs font-bold text-[#171512]">
@@ -806,14 +835,20 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         );
       })()}
 
-      {canManage && <MenuPdfImport org={org} />}
+      {canManage && !isHospital && <MenuPdfImport org={org} />}
+      {isHospital && (
+        <input type="search" value={doctorSearch} onChange={(e) => setDoctorSearch(e.target.value)}
+          placeholder={t(language, 'ابحث عن طبيب بالاسم أو التخصص أو القسم…', 'Search a doctor by name, specialty or department…')}
+          aria-label={t(language, 'بحث الأطباء', 'Search doctors')}
+          className="w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-4 py-3 text-sm" />
+      )}
 
       {products.length === 0 ? (
         <EmptyState
           icon={Package}
-          title={t(language, 'لا توجد منتجات بعد', 'No products yet')}
-          description={t(language, 'ستظهر منتجاتك هنا، ويراها عملاؤك في المتجر. أضف أول منتج للبدء.', 'Your products will appear here and customers will see them in your store. Add your first product to get started.')}
-          actionLabel={canManage ? t(language, 'إضافة منتج', 'Add Product') : undefined}
+          title={t(language, isHospital ? (doctorSearch ? 'لا طبيب يطابق بحثك' : 'لا أطباء بعد') : 'لا توجد منتجات بعد', isHospital ? 'No doctors yet' : 'No products yet')}
+          description={isHospital ? t(language, 'أضف أول طبيب بتخصصه وقسمه، وسيظهر في موقع المستشفى ليحجز المرضى عنده.', 'Add your first doctor with specialty and department; patients will see them on the hospital site.') : t(language, 'ستظهر منتجاتك هنا، ويراها عملاؤك في المتجر. أضف أول منتج للبدء.', 'Your products will appear here and customers will see them in your store. Add your first product to get started.')}
+          actionLabel={canManage ? t(language, `إضافة ${profile.itemAr}`, `Add ${profile.itemEn}`) : undefined}
           onAction={canManage ? () => openModal() : undefined}
         />
       ) : (
@@ -837,11 +872,16 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div>
                     <div className="text-xs text-stone-500">
-                      {cat?.name ?? t(language, 'بدون تصنيف', 'Uncategorized')} ·{' '}
-                      {prod.isAvailable ? t(language, 'متوفر', 'Available') : t(language, 'غير متوفر', 'Unavailable')}
+                      {isHospital && doctorSpecialty(prod.description)
+                        ? `${doctorSpecialty(prod.description)} · `
+                        : ''}
+                      {cat?.name ?? t(language, isHospital ? 'بدون قسم' : 'بدون تصنيف', isHospital ? 'No department' : 'Uncategorized')} ·{' '}
+                      {prod.isAvailable
+                        ? t(language, isHospital ? 'متاح للحجز' : 'متوفر', isHospital ? 'Available for booking' : 'Available')
+                        : t(language, isHospital ? 'غير متاح للحجز' : 'غير متوفر', isHospital ? 'Not available' : 'Unavailable')}
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
-                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{stripBarcodeMarker(prod.description)}</p>
+                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{isHospital ? stripSpecialtyMarker(prod.description) : stripBarcodeMarker(prod.description)}</p>
                     <span className="mt-1.5 me-1.5 inline-block rounded-full bg-[#C9A227]/15 text-[#8A6508] dark:text-[#C9A227] px-2 py-0.5 text-[11px] font-bold">
                       {productScopeLabelAr({ product: prod, branches, overrides: db.branchOverrides })}
                     </span>
@@ -852,9 +892,15 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                     )}
                   </div>
                   <div className="flex items-center justify-between pt-3 border-t border-stone-100 dark:border-stone-800">
-                    <span className="font-mono-num font-bold text-[#8A6508] dark:text-[#C9A227]">
-                      {formatCurrency(prod.basePrice, org.currency, language)}
-                    </span>
+                    {isHospital ? (
+                      <span className="text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
+                        {doctorSpecialty(prod.description) || cat?.name || t(language, 'طبيب', 'Doctor')}
+                      </span>
+                    ) : (
+                      <span className="font-mono-num font-bold text-[#8A6508] dark:text-[#C9A227]">
+                        {formatCurrency(prod.basePrice, org.currency, language)}
+                      </span>
+                    )}
                     {canManage && (
                       <div className="flex items-center gap-2">
                         <button
@@ -873,21 +919,21 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                                 session?.role === 'organization_manager'
                                   ? t(
                                       language,
-                                      'سيُحذف المنتج نهائياً من المتجر، وتُزال أسعاره الخاصة بالفروع ويُحذف من العروض المرتبطة به. الطلبات السابقة لا تتأثر.',
-                                      'The product will be permanently deleted from the store, its branch prices removed, and it will be taken out of linked offers. Past orders are unaffected.'
+                                      isHospital ? 'سيُحذف الطبيب نهائياً من الموقع. طلبات الحجز السابقة لا تتأثر.' : 'سيُحذف المنتج نهائياً من المتجر، وتُزال أسعاره الخاصة بالفروع ويُحذف من العروض المرتبطة به. الطلبات السابقة لا تتأثر.',
+                                      isHospital ? 'The doctor will be permanently removed from the site. Past bookings are unaffected.' : 'The product will be permanently deleted from the store, its branch prices removed, and it will be taken out of linked offers. Past orders are unaffected.'
                                     )
                                   : t(
                                       language,
-                                      'سيُحذف المنتج نهائياً من المتجر. الطلبات السابقة لا تتأثر.',
-                                      'The product will be permanently deleted from the store. Past orders are unaffected.'
+                                      isHospital ? 'سيُحذف الطبيب نهائياً من الموقع. طلبات الحجز السابقة لا تتأثر.' : 'سيُحذف المنتج نهائياً من المتجر. الطلبات السابقة لا تتأثر.',
+                                      isHospital ? 'The doctor will be permanently removed from the site. Past bookings are unaffected.' : 'The product will be permanently deleted from the store. Past orders are unaffected.'
                                     ),
                               run: () => deleteProduct(org.id, prod.id),
                               onDone: () =>
-                                showToast(t(language, 'تم حذف المنتج.', 'Product deleted.'), 'info'),
+                                showToast(t(language, isHospital ? 'تم حذف الطبيب.' : 'تم حذف المنتج.', isHospital ? 'Doctor deleted.' : 'Product deleted.'), 'info'),
                             })
                           }
                           className="p-1 text-rose-500"
-                          aria-label="Delete product"
+                          aria-label={isHospital ? "Delete doctor" : "Delete product"}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -904,13 +950,13 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? t(language, 'تعديل المنتج', 'Edit Product') : t(language, 'إضافة منتج جديد', 'Add New Product')}
+        title={editing ? t(language, isHospital ? 'تعديل الطبيب' : 'تعديل المنتج', isHospital ? 'Edit Doctor' : 'Edit Product') : t(language, isHospital ? 'إضافة طبيب جديد' : 'إضافة منتج جديد', isHospital ? 'Add New Doctor' : 'Add New Product')}
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium mb-1">{t(language, 'اسم المنتج *', 'Product Name *')}</label>
+              <label className="block text-xs font-medium mb-1">{t(language, isHospital ? 'اسم الطبيب *' : 'اسم المنتج *', isHospital ? 'Doctor Name *' : 'Product Name *')}</label>
               <input
                 type="text"
                 required
@@ -919,28 +965,41 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">{t(language, 'السعر الأساسي *', 'Base Price *')}</label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="0.5"
-                value={basePrice}
-                onChange={(e) => setBasePrice(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
-              />
-            </div>
+            {isHospital ? (
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'التخصص', 'Specialty')}</label>
+                <input
+                  type="text"
+                  value={specialty}
+                  onChange={(e) => setSpecialty(e.target.value)}
+                  placeholder={t(language, 'مثال: استشاري باطنية', 'e.g. Internal medicine consultant')}
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'السعر الأساسي *', 'Base Price *')}</label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="0.5"
+                  value={basePrice}
+                  onChange={(e) => setBasePrice(e.target.value)}
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
+                />
+              </div>
+            )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'التصنيف', 'Category')}</label>
+            <label className="block text-xs font-medium mb-1">{t(language, isHospital ? 'القسم' : 'التصنيف', isHospital ? 'Department' : 'Category')}</label>
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
               className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             >
-              <option value="">{t(language, 'بدون تصنيف', 'None')}</option>
+              <option value="">{t(language, isHospital ? 'بدون قسم' : 'بدون تصنيف', 'None')}</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -950,7 +1009,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1">{t(language, 'وصف المنتج', 'Description')}</label>
+            <label className="block text-xs font-medium mb-1">{t(language, isHospital ? 'نبذة عن الطبيب' : 'وصف المنتج', isHospital ? 'Doctor bio' : 'Description')}</label>
             <textarea
               rows={2}
               value={description}
@@ -988,20 +1047,20 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             )}
             <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />
-              <span>{t(language, 'رفع صورة المنتج', 'Upload Product Image')}</span>
+              <span>{t(language, isHospital ? 'رفع صورة الطبيب' : 'رفع صورة المنتج', isHospital ? 'Upload Doctor Photo' : 'Upload Product Image')}</span>
               <input type="file" accept="image/*" onChange={(e) => void handleImageUpload(e)} className="hidden" />
             </label>
           </div>
 
           {/* Branch scope (محمد 2026-12-26): one branch or all. */}
           <fieldset className="rounded-xl border border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-3.5">
-            <legend className="px-1 text-sm font-black">{t(language, 'في أي فرع يتوفر هذا المنتج؟', 'Which branch is this product available in?')}</legend>
+            <legend className="px-1 text-sm font-black">{t(language, isHospital ? 'في أي فرع يعمل هذا الطبيب؟' : 'في أي فرع يتوفر هذا المنتج؟', isHospital ? 'Which branch does this doctor work in?' : 'Which branch is this product available in?')}</legend>
             {branches.length <= 1 ? (
               <p className="text-sm text-stone-500">{branches[0]
-                ? t(language, `فرعك الوحيد: ${branches[0].name} — سيتوفر المنتج فيه.`, `Your only branch: ${branches[0].name}.`)
-                : t(language, 'لا فروع بعد؛ أضف فرعاً أولاً ليظهر المنتج للعميل.', 'No branches yet; add a branch first.')}</p>
+                ? t(language, isHospital ? `فرعك الوحيد: ${branches[0].name} — سيعمل الطبيب فيه.` : `فرعك الوحيد: ${branches[0].name} — سيتوفر المنتج فيه.`, `Your only branch: ${branches[0].name}.`)
+                : t(language, isHospital ? 'لا فروع بعد؛ أضف فرعاً أولاً ليظهر الطبيب للمرضى.' : 'لا فروع بعد؛ أضف فرعاً أولاً ليظهر المنتج للعميل.', 'No branches yet; add a branch first.')}</p>
             ) : (
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t(language, 'نطاق فرع المنتج', 'Product branch scope')}>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t(language, isHospital ? 'نطاق فرع الطبيب' : 'نطاق فرع المنتج', 'Branch scope')}>
                 <button type="button" role="radio" aria-checked={branchScope === 'all'} onClick={() => setBranchScope('all')}
                   className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black ${branchScope === 'all' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
                   {t(language, 'كل الفروع', 'All branches')}
@@ -1015,11 +1074,11 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               </div>
             )}
             <p className="mt-2 text-[11px] text-stone-500">{branchScope === 'all'
-              ? t(language, 'سيظهر المنتج لعملاء جميع الفروع.', 'Customers of every branch will see it.')
-              : t(language, 'سيظهر المنتج لعملاء هذا الفرع فقط، ويُوقف في بقية الفروع.', 'Only this branch\u2019s customers will see it; it is off in the other branches.')}</p>
+              ? t(language, isHospital ? 'سيظهر الطبيب لمرضى جميع الفروع.' : 'سيظهر المنتج لعملاء جميع الفروع.', 'Customers of every branch will see it.')
+              : t(language, isHospital ? 'سيظهر الطبيب لمرضى هذا الفرع فقط.' : 'سيظهر المنتج لعملاء هذا الفرع فقط، ويُوقف في بقية الفروع.', 'Only this branch\u2019s customers will see it.')}</p>
           </fieldset>
 
-          {optionGroups.length > 0 && (() => {
+          {!isHospital && optionGroups.length > 0 && (() => {
             const grouped = groupOptionGroups(optionGroups);
             const visible = grouped.filter((g) =>
               !optionSearch.trim() || `${g.name} ${g.valuesLabel}`.includes(optionSearch.trim()));
@@ -1058,7 +1117,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             );
           })()}
 
-          {addonGroups.length > 0 && (() => {
+          {!isHospital && addonGroups.length > 0 && (() => {
             const grouped = groupAddonGroups(addonGroups);
             return (
             <details open={grouped.length <= 8} className="rounded-xl border border-stone-200 dark:border-stone-800 p-3.5">
@@ -1089,11 +1148,11 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
           <div className="flex flex-wrap gap-5 pt-1">
             <label className="flex items-center gap-2 text-sm cursor-pointer">
               <input type="checkbox" checked={isAvailable} onChange={(e) => setIsAvailable(e.target.checked)} />
-              <span>{t(language, 'متوفر للطلب', 'Available')}</span>
+              <span>{t(language, isHospital ? 'متاح للحجز' : 'متوفر للطلب', isHospital ? 'Available for booking' : 'Available')}</span>
             </label>
             <label className="flex items-center gap-2 text-sm cursor-pointer">
               <input type="checkbox" checked={isVisibleInStore} onChange={(e) => setIsVisibleInStore(e.target.checked)} />
-              <span>{t(language, 'ظاهر في واجهة المتجر', 'Visible in Storefront')}</span>
+              <span>{t(language, isHospital ? 'ظاهر في موقع المستشفى' : 'ظاهر في واجهة المتجر', isHospital ? 'Visible on hospital site' : 'Visible in Storefront')}</span>
             </label>
           </div>
 
@@ -1102,7 +1161,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               {t(language, 'إلغاء', 'Cancel')}
             </button>
             <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
-              {t(language, 'حفظ المنتج', 'Save Product')}
+              {t(language, isHospital ? 'حفظ الطبيب' : 'حفظ المنتج', isHospital ? 'Save Doctor' : 'Save Product')}
             </button>
           </div>
         </form>

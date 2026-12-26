@@ -330,8 +330,19 @@ export const SiteContentSection: React.FC<{
         {/* Team / doctors */}
         <div className={cardClass}>
           {sectionHead('team', profile.appointments
-            ? t(language, 'بطاقة لكل طبيب: صورة وتخصص وقسم ونبذة، ويبحث العميل بالاسم أو القسم ويحجز عنده.', 'A card per doctor: photo, specialty, department and bio; customers search and book.')
+            ? t(language, 'أطباؤك يُدارون من قسم «الأطباء» في القائمة، ويرتبط كل طبيب بقسمه من «الأقسام».', 'Your doctors are managed from Doctors in the menu, each linked to a department.')
             : t(language, 'بطاقة لكل فرد من فريقك: صورة ومسمى ونبذة.', 'A card per team member: photo, title and bio.'))}
+          {profile.appointments ? (
+            <div className="rounded-2xl border border-[#C9A227]/50 bg-[#FAF7F0] p-4 text-sm leading-7 dark:bg-stone-950">
+              {t(language, 'لإضافة طبيب أو تعديله افتح «الأطباء» من القائمة، ولأقسام المستشفى افتح «الأقسام». الأطباء الذين أضفتهم هنا سابقاً ما زالوا يظهرون في موقعك، ولا يظهر الطبيب مرتين.', 'To add or edit a doctor open Doctors in the menu; for departments open Departments. Doctors you added here before still appear on your site, never twice.')}
+              {content.team.filter((m) => m.name).length > 0 && (
+                <span className="mt-1 block font-black">
+                  {t(language, `أطباء مضافون هنا سابقاً: ${content.team.filter((m) => m.name).map((m) => m.name).join('، ')}`, 'Doctors previously added here are listed on your site.')}
+                </span>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="space-y-4">
             {content.team.map((member, i) => (
               <div key={i} className="rounded-xl border border-stone-200 p-4 dark:border-stone-800">
@@ -388,6 +399,8 @@ export const SiteContentSection: React.FC<{
               {profile.appointments ? t(language, 'أضف طبيباً', 'Add a doctor') : t(language, 'أضف عضو فريق', 'Add a team member')}
             </button>
           </div>
+          </>
+          )}
         </div>
 
         {/* Facilities */}
@@ -676,7 +689,7 @@ const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, { ar: string; en: str
 /** Hospital appointments inbox. Until the prepared appointments
  * rules are published (محمد's approval), requests arrive on branch
  * WhatsApp and this list explains that honestly. */
-export const AppointmentsSection: React.FC<{ org: Organization }> = ({ org }) => {
+export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boolean }> = ({ org, embedded }) => {
   const { language } = useTheme();
   const { showToast } = useToast();
   const [items, setItems] = useState<AppointmentRequest[]>([]);
@@ -709,10 +722,12 @@ export const AppointmentsSection: React.FC<{ org: Organization }> = ({ org }) =>
   return (
     <div className="space-y-5">
       <div>
+        {!embedded && (
         <h2 className="flex items-center gap-2 text-xl font-black">
           <CalendarClock className="h-6 w-6 text-[#8A6508] dark:text-[#C9A227]" />
           {t(language, 'طلبات المواعيد', 'Appointment requests')}
         </h2>
+        )}
         <p className="mt-1 text-sm leading-7 text-stone-500 dark:text-stone-400">
           {t(language, 'طلبات حجز المواعيد من موقعك. الموعد لا يُعدّ مؤكداً إلا بعد تأكيدك أنت للمريض.', 'Booking requests from your site. An appointment is only confirmed once you confirm it with the patient.')}
         </p>

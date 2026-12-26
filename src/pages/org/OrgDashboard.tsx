@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
-  CalendarClock,
   CreditCard,
   FolderTree,
   GitBranch,
@@ -45,7 +44,8 @@ import {
   OptionsAddonsSection,
   ProductsSection,
 } from './sections/CatalogAndMarketingSections';
-import { AppointmentsSection, SiteContentSection } from './sections/SiteContentSection';
+import { SiteContentSection } from './sections/SiteContentSection';
+import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
   CustomersSection,
   DomainsSection,
@@ -87,21 +87,22 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
 
   // All 18 sections of the Organization Panel, filtered strictly by RBAC for staff
   const navItems: NavItem[] = useMemo(() => {
+    const profile = resolveBusinessType(org?.businessType);
+    const terms = catalogTerms(profile);
     const items: Array<NavItem & { allowed: boolean }> = [
       { id: 'home', labelAr: 'الرئيسية', labelEn: 'Home', icon: Home, groupAr: 'البداية', groupEn: 'Start', allowed: true },
       { id: 'store_profile', labelAr: 'بيانات المتجر وشكله', labelEn: 'Store & Look', icon: Store, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'site_content', labelAr: 'أقسام موقعك', labelEn: 'Website Sections', icon: Globe, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'branches', labelAr: 'الفروع', labelEn: 'Branches', icon: GitBranch, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'branch_sync', labelAr: 'أسعار الفروع', labelEn: 'Branch Prices', icon: RefreshCw, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin || hasPermission('inventory.manage') },
-      { id: 'products', labelAr: 'المنتجات', labelEn: 'Products', icon: Package, groupAr: 'منتجاتك', groupEn: 'Your Products', allowed: isOrgAdmin || hasPermission('products.manage') || hasPermission('products.view') },
-      { id: 'categories', labelAr: 'التصنيفات', labelEn: 'Categories', icon: FolderTree, groupAr: 'منتجاتك', groupEn: 'Your Products', allowed: isOrgAdmin || hasPermission('products.manage') },
-      { id: 'options_addons', labelAr: 'خيارات المنتجات', labelEn: 'Product Options', icon: ListPlus, groupAr: 'منتجاتك', groupEn: 'Your Products', allowed: isOrgAdmin || hasPermission('products.manage') },
+      { id: 'products', labelAr: terms.itemsAr, labelEn: terms.itemsEn, icon: Package, groupAr: terms.groupAr, groupEn: terms.groupEn, allowed: isOrgAdmin || hasPermission('products.manage') || hasPermission('products.view') },
+      { id: 'categories', labelAr: terms.categoriesAr, labelEn: terms.categoriesEn, icon: FolderTree, groupAr: terms.groupAr, groupEn: terms.groupEn, allowed: isOrgAdmin || hasPermission('products.manage') },
+      { id: 'options_addons', labelAr: 'خيارات المنتجات', labelEn: 'Product Options', icon: ListPlus, groupAr: 'منتجاتك', groupEn: 'Your Products', allowed: !profile.appointments && (isOrgAdmin || hasPermission('products.manage')) },
       { id: 'offers', labelAr: 'العروض', labelEn: 'Offers', icon: Tag, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'offers_history', labelAr: 'سجل العروض', labelEn: 'Offers History', icon: History, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'banners', labelAr: 'البنرات', labelEn: 'Banners', icon: ImageIcon, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'staff', labelAr: 'الموظفون', labelEn: 'Staff', icon: Users, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'permissions', labelAr: 'الصلاحيات', labelEn: 'Permissions', icon: Shield, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
-      { id: 'appointments', labelAr: 'المواعيد والحجز', labelEn: 'Appointments & Booking', icon: CalendarClock, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', badgeCount: newOrdersCount, allowed: isOrgAdmin || hasPermission('orders.view') },
       { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Layers, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'payment', labelAr: 'الدفع', labelEn: 'Payments', icon: CreditCard, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
@@ -297,7 +298,6 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       {currentSection === 'banners' && <BannersSection org={org} />}
       {currentSection === 'staff' && <StaffSection org={org} />}
       {currentSection === 'permissions' && <PermissionsSection org={org} />}
-      {currentSection === 'appointments' && <AppointmentsSection org={org} />}
       {currentSection === 'orders' && <OrdersSection org={org} />}
       {currentSection === 'customers' && <CustomersSection org={org} />}
       {currentSection === 'payment' && <PaymentSettingsSection org={org} store={store} />}

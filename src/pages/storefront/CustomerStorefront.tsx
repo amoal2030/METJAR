@@ -86,6 +86,7 @@ import {
   siteSectionVisible,
 } from '../../services/siteContent';
 import { SiteSections } from './SiteSections';
+import { mergeDoctors } from '../../services/doctorCatalog';
 
 interface CartLineItem {
   id: string;
@@ -991,7 +992,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
   // Editable website sections (محمد 2026-12-26 hospital-site video):
   // same sections for every business type, hospital wording first.
-  const siteContent = decodeSiteContent(store.palette.siteJson);
+  const decodedSiteContent = decodeSiteContent(store.palette.siteJson);
+  // Hospital doctors come from the dashboard «الأطباء» (catalog items
+  // linked to departments), merged with any doctor previously added
+  // in «أقسام موقعك» without duplication (محمد 2026-12-26).
+  const siteContent = profile.appointments
+    ? { ...decodedSiteContent, team: mergeDoctors(catalogProducts, categories, decodedSiteContent.team) }
+    : decodedSiteContent;
   const siteLabel = siteLabels(profile.id);
   const siteNav = [
     ...(siteSectionVisible(siteContent, 'about')

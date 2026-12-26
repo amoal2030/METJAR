@@ -141,3 +141,30 @@ export function bannerAppliesToBranch(
   if (banner.targetType !== 'branch' || !banner.targetId) return true;
   return Boolean(branchId) && banner.targetId === branchId;
 }
+
+/** Dashboard catalog wording per activity (محمد 2026-12-26): for a
+ * hospital the categories ARE the departments and the products ARE
+ * the doctors; every other activity keeps products/categories. */
+export interface CatalogTerms {
+  categoriesAr: string; categoriesEn: string;
+  categoryAr: string; categoryEn: string;
+  itemsAr: string; itemsEn: string;
+  groupAr: string; groupEn: string;
+}
+
+export function catalogTerms(profile: BusinessTypeProfile): CatalogTerms {
+  if (profile.appointments) {
+    return {
+      categoriesAr: 'الأقسام', categoriesEn: 'Departments',
+      categoryAr: 'قسم', categoryEn: 'Department',
+      itemsAr: 'الأطباء', itemsEn: 'Doctors',
+      groupAr: 'أطباؤك وأقسامك', groupEn: 'Your Doctors & Departments',
+    };
+  }
+  return {
+    categoriesAr: 'التصنيفات', categoriesEn: 'Categories',
+    categoryAr: 'تصنيف', categoryEn: 'Category',
+    itemsAr: 'المنتجات', itemsEn: 'Products',
+    groupAr: 'منتجاتك', groupEn: 'Your Products',
+  };
+}
