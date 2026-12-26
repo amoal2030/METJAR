@@ -79,7 +79,7 @@ function zipStored(files: { name: string; data: Uint8Array }[]): Uint8Array {
 }
 
 const xmlEscape = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function columnName(index: number): string {
   let name = '';
@@ -119,10 +119,13 @@ function sheetXml(sheet: ReportSheet): string {
 /** Build a real multi-sheet .xlsx (bytes) from report sheets. */
 export function buildXlsx(sheets: ReportSheet[]): Uint8Array {
   const encoder = new TextEncoder();
-  const safeSheets = sheets.map((sheet, i) => ({
-    ...sheet,
-    name: (sheet.name || `Sheet${i + 1}`).slice(0, 31).replace(/[\\/?*[\]:]/g, ' '),
-  }));
+  const usedNames = new Set<string>();
+  const safeSheets = sheets.map((sheet, i) => {
+    let name = (sheet.name || `Sheet${i + 1}`).slice(0, 31).replace(/[\\/?*[\]:]/g, ' ');
+    if (usedNames.has(name)) name = `${name.slice(0, 27)} ${i + 1}`;
+    usedNames.add(name);
+    return { ...sheet, name };
+  });
   const contentTypes =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
     safeSheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
@@ -183,7 +186,12 @@ export interface PrintReportInput {
 }
 
 const htmlEscape = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 /** Clean A4 print document with the org identity, summary cards, a
  * bar chart of the series and tables. Pure string builder for tests. */
@@ -252,6 +260,7 @@ export function printReport(input: PrintReportInput): boolean {
   win.document.open();
   win.document.write(buildReportPrintHtml(input));
   win.document.close();
+  win.opener = null;
   win.focus();
   setTimeout(() => win.print(), 350);
   return true;

@@ -51,6 +51,7 @@ import { resolveBusinessType } from '../../services/businessTypes';
 import { subscriptionLabelAr, subscriptionState } from '../../services/subscription';
 import { OrganizationDetail } from './OrganizationDetail';
 import { PlatformAnnouncementsAdmin } from '../../components/platform/PlatformAnnouncements';
+import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
 interface PlatformAdminDashboardProps {
   onOpenStorefront: (slug: string) => void;
@@ -898,14 +899,14 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                         </td>
                         <td className="py-3 px-3 text-xs">
                           <a
-                            href={`mailto:${app.email}`}
+                            href={safeMailtoHref(app.email)}
                             dir="ltr"
                             className="block text-start font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
                           >
                             {app.email}
                           </a>
                           <a
-                            href={`tel:${app.phone.replace(/[\s-]/g, '')}`}
+                            href={safeTelHref(app.phone.replace(/[\s-]/g, ''))}
                             dir="ltr"
                             className="block text-start font-semibold text-[#8A6508] dark:text-[#C9A227] hover:underline"
                           >

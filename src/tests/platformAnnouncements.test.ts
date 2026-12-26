@@ -84,7 +84,7 @@ test('owner section and org home wiring exist; rules prepared', () => {
   assert.equal(home.split('<OrgHomeAnnouncements />').length - 1, 2);
   const rules = read('../../firestore.rules');
   assert.match(rules, /match \/platformAnnouncements\/\{announcementId\}/);
-  assert.match(rules, /allow get, list: if isPlatformAdmin\(\) \|\| isOrgManagerOrEmployee\(\)/);
+  assert.match(rules, /existing\(\)\.audience == 'managers'/);
   assert.match(rules, /allow create: if isPlatformAdmin\(\)/);
   assert.match(rules, /allow delete: if isPlatformAdmin\(\)/);
 });

@@ -187,7 +187,8 @@ service cloud.firestore {
         data.createdByUid == request.auth.uid &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
         data.createdAt == request.time &&
-        data.expiresAt is timestamp && data.expiresAt > request.time;
+        data.expiresAt is timestamp && data.expiresAt > request.time && data.expiresAt <= request.time + duration.value(14, 'd') &&
+        data.permissions.hasOnly(['orders.view', 'orders.update_status', 'products.view', 'products.manage', 'inventory.manage', 'reports.view']);
     }
 
     function isValidOrganizationShape(data, orgId) {
@@ -464,7 +465,10 @@ service cloud.firestore {
         data.items[0] is map &&
         data.items[0].productId is string && isValidId(data.items[0].productId) &&
         data.items[0].productName is string && data.items[0].productName.size() >= 1 && data.items[0].productName.size() <= 200 &&
-        data.items[0].quantity is number && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
+        data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.isVisibleInStore == true &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.isAvailable == true &&
         data.items[0].unitBasePrice is number && data.items[0].unitBasePrice >= 0 &&
         data.items[0].optionsTotal is number && data.items[0].optionsTotal >= 0 &&
         data.items[0].addonsTotal is number && data.items[0].addonsTotal >= 0 &&
@@ -563,9 +567,9 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.body is string && data.body.size() >= 2 && data.body.size() <= 1000 &&
         data.imageUrl is string && data.imageUrl.size() <= 1000 &&
-        (data.imageUrl.size() == 0 || data.imageUrl.matches('^https?://.+')) &&
+        (data.imageUrl.size() == 0 || data.imageUrl.matches('^https://.+')) &&
         data.linkUrl is string && data.linkUrl.size() <= 1000 &&
-        (data.linkUrl.size() == 0 || data.linkUrl.matches('^https?://.+')) &&
+        (data.linkUrl.size() == 0 || data.linkUrl.matches('^https://.+')) &&
         data.linkLabel is string && data.linkLabel.size() <= 60 &&
         data.audience in ['all', 'managers', 'employees'] &&
         data.status in ['active', 'paused'] &&
@@ -576,7 +580,12 @@ service cloud.firestore {
     }
 
     match /platformAnnouncements/{announcementId} {
-      allow get, list: if isPlatformAdmin() || isOrgManagerOrEmployee();
+      allow get, list: if isPlatformAdmin() || (isOrgManagerOrEmployee() &&
+        existing().status == 'active' &&
+        (existing().expiresAt == null || existing().expiresAt > request.time) &&
+        (existing().audience == 'all' ||
+          (existing().audience == 'managers' && userDoc().role == 'organization_manager') ||
+          (existing().audience == 'employees' && userDoc().role == 'employee')));
       allow create: if isPlatformAdmin() && isValidId(announcementId) &&
         isValidPlatformAnnouncement(incoming(), announcementId) &&
         incoming().createdByUid == request.auth.uid &&
@@ -1274,6 +1283,7 @@ service cloud.firestore {
           incoming().orgId == orgId &&
           isValidId(incoming().branchId) &&
           exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(incoming().branchId)) &&
+          get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(incoming().branchId)).data.status == 'open' &&
           incoming().branchName is string && incoming().branchName.size() <= 120 &&
           incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 120 &&
           incoming().email is string && incoming().email.size() <= 200 &&

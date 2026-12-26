@@ -324,7 +324,7 @@ export function activatedTemplateConfigForRules(
     palette: {
       ...palette,
       templateLayout: layout,
-      ...(design ? { designJson: encodeDesign(design, layout) } : {}),
+      ...(design ? { designJson: encodeDesign(design, layout, config.sectionOrder) } : {}),
     },
   };
 }
@@ -364,18 +364,26 @@ export function customTemplateRequestDetails(config: TemplateCustomConfig, notes
     f: config.font,
     o: config.sectionOrder,
     c: config.cardStyle,
-    ...(config.design ? { d: encodeDesign(config.design, config.layout) } : {}),
+    ...(config.design ? { d: encodeDesign(config.design, config.layout, config.sectionOrder) } : {}),
   };
-  const base = `templateId=${baseTemplateId}; templateName=تخصيص خاص; config=${JSON.stringify(compact)}`;
+  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(compact))))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const base = `templateId=${baseTemplateId}; templateName=تخصيص خاص; config64=${encoded}`;
   const clean = notes?.trim();
-  return (clean ? `${base}; notes=${clean}` : base).slice(0, 1000);
+  const details = clean ? `${base}; notes=${clean}` : base;
+  if (details.length > 1000) throw new Error('تصميمك طويل جداً للإرسال؛ اختصر النصوص أو رابط الصورة ثم أعد المحاولة.');
+  return details;
 }
 
 export function customConfigFromDetails(details: string): TemplateCustomConfig | null {
-  const match = /config=(\{[^;]*\})/.exec(details);
-  if (!match) return null;
+  const encoded = /config64=([A-Za-z0-9_-]+)/.exec(details)?.[1];
+  const legacy = /config=(\{.*\})(?:; notes=|$)/s.exec(details)?.[1];
+  if (!encoded && !legacy) return null;
   try {
-    const raw = JSON.parse(match[1]) as { l?: string; p?: string[]; f?: string; o?: string; c?: string; d?: string };
+    const json = encoded
+      ? new TextDecoder().decode(Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))
+      : legacy as string;
+    const raw = JSON.parse(json) as { l?: string; p?: string[]; f?: string; o?: string; c?: string; d?: string };
     if (!Array.isArray(raw.p) || raw.p.length !== 4) return null;
     const config: TemplateCustomConfig = {
       layout: templateLayoutOf({ layout: raw.l }),
@@ -560,9 +568,9 @@ export function normalizeDesign(
 
 /** Compact codec: only non-defaults, short keys — fits the 1000-char
  * serviceRequests.details limit and palette.designJson. */
-export function encodeDesign(design: StoreDesign, layout: TemplateLayout = 'classic'): string {
-  const d = normalizeDesign(design, layout);
-  const def = defaultDesignForLayout(layout);
+export function encodeDesign(design: StoreDesign, layout: TemplateLayout = 'classic', order: TemplateSectionOrder = 'offers-first'): string {
+  const d = normalizeDesign(design, layout, order);
+  const def = defaultDesignForLayout(layout, order);
   const out: Record<string, unknown> = {};
   const put = (k: string, v: unknown, dv: unknown) => { if (v !== dv) out[k] = v; };
   put('h', d.headerStyle, def.headerStyle);
@@ -577,7 +585,7 @@ export function encodeDesign(design: StoreDesign, layout: TemplateLayout = 'clas
   if (d.heroButtonText) out.u = d.heroButtonText;
   const secCode = d.sections.map((x) => `${x.id[0]}${x.id === 'banners' ? 'n' : x.id === 'banner' ? 'r' : ''}${x.visible ? '' : '!'}`).join(',');
   const defCode = def.sections.map((x) => `${x.id[0]}${x.id === 'banners' ? 'n' : x.id === 'banner' ? 'r' : ''}${x.visible ? '' : '!'}`).join(',');
-  if (secCode !== defCode) out.o = secCode;
+  out.o = secCode; // always: order context may differ on decode
   if (d.bannerTitle) out.bt = d.bannerTitle;
   if (d.bannerText) out.bx = d.bannerText;
   if (d.bannerImageUrl) out.bi = d.bannerImageUrl;

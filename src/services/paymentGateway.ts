@@ -91,29 +91,19 @@ export function serverCheckoutAvailable(
 export type TestPaymentOutcome = 'paid_test' | 'failed';
 
 /**
- * Published order rules accept only unpaid_cod/cash_on_delivery on
- * create, so the test-payment state rides as a marker appended to
- * notes and is stripped on read. Real paid state will be written by
- * the server webhook phase, never by the browser.
+ * SECURITY: payment state is never trusted from customer-writable
+ * notes. A legacy marker is stripped on read and ignored; only the
+ * server webhook may write a paid state.
  */
 const ORDER_PAYMENT_MARKER = /\s*\[metjar-pay:(paid_test|failed|pending_gateway)\]\s*$/;
 
-export function notesWithPaymentMarker(notes: string, status: PaymentStatus): string {
-  const clean = notes.replace(ORDER_PAYMENT_MARKER, '').trim();
-  if (status === 'paid_test' || status === 'failed' || status === 'pending_gateway') {
-    return `${clean}${clean ? ' ' : ''}[metjar-pay:${status}]`;
-  }
-  return clean;
+export function notesWithPaymentMarker(notes: string, _status: PaymentStatus): string {
+  return notes.replace(ORDER_PAYMENT_MARKER, '').trim();
 }
 
 export function paymentMarkerFromNotes(notes: string): {
   notes: string;
   status: PaymentStatus | null;
 } {
-  const match = notes.match(ORDER_PAYMENT_MARKER);
-  if (!match) return { notes, status: null };
-  return {
-    notes: notes.replace(ORDER_PAYMENT_MARKER, '').trim(),
-    status: match[1] as PaymentStatus,
-  };
+  return { notes: notes.replace(ORDER_PAYMENT_MARKER, '').trim(), status: null };
 }

@@ -31,6 +31,7 @@ import {
   type AppointmentRequest,
   type AppointmentStatus,
 } from '../../../services/firestoreDataService';
+import { safeTelHref } from '../../../utils/safeLinks';
 
 /**
  * «أقسام موقعك» (محمد 2026-12-26): every organization owner — hospital,
@@ -766,7 +767,7 @@ export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boole
               <div>
                 <dt className="text-xs font-black text-stone-400">{t(language, 'الجوال', 'Phone')}</dt>
                 <dd className="mt-0.5 font-bold" dir="ltr">
-                  <a href={`tel:${item.phone}`} className="hover:text-[#8A6508]">{item.phone}</a>
+                  <a href={safeTelHref(item.phone)} className="hover:text-[#8A6508]">{item.phone}</a>
                 </dd>
               </div>
               {item.email && (

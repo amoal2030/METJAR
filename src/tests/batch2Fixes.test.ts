@@ -253,6 +253,6 @@ test('admin applications: loading state, business type, clickable contact', () =
   assert.match(admin, /applicationsLoading/);
   assert.match(admin, /جارٍ تحميل طلبات فتح المؤسسات/);
   assert.match(admin, /APPLICATION_BUSINESS_TYPE_LABELS\[app\.businessType\]/);
-  assert.match(admin, /href=\{`mailto:\$\{app\.email\}`\}/);
-  assert.match(admin, /href=\{`tel:\$\{app\.phone/);
+  assert.match(admin, /href=\{safeMailtoHref\(app\.email\)\}/);
+  assert.match(admin, /href=\{safeTelHref\(app\.phone/);
 });

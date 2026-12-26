@@ -87,6 +87,7 @@ import {
 } from '../../services/siteContent';
 import { SiteSections } from './SiteSections';
 import { mergeDoctors } from '../../services/doctorCatalog';
+import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
 interface CartLineItem {
   id: string;
@@ -642,7 +643,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         'noopener,noreferrer'
       );
     } else if (activeBranch?.phone) {
-      window.location.href = `tel:${activeBranch.phone}`;
+      const href = safeTelHref(activeBranch.phone); if (href) window.location.href = href;
     }
   };
   const contactButtonLabel = branchWhatsappNumber
@@ -1701,7 +1702,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               )}
               {activeBranch.phone && (
                 <a
-                  href={`tel:${activeBranch.phone}`}
+                  href={safeTelHref(activeBranch.phone)}
                   className="inline-flex items-center gap-1.5 hover:text-store-accent-ink dark:hover:text-store-accent"
                   dir="ltr"
                 >
@@ -2082,7 +2083,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                       {activeBranch.address ? ` · ${activeBranch.address}` : ''}
                     </div>
                     {activeBranch.phone && (
-                      <a href={`tel:${activeBranch.phone}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
+                      <a href={safeTelHref(activeBranch.phone)} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
                         <Phone className="h-4 w-4 text-store-accent" />
                         {activeBranch.phone}
                       </a>
@@ -2332,7 +2333,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               )}
               {activeBranch?.phone && (
                 <li>
-                  <a href={`tel:${activeBranch.phone}`} className="flex gap-2 transition hover:text-store-accent-ink" dir="ltr">
+                  <a href={safeTelHref(activeBranch.phone)} className="flex gap-2 transition hover:text-store-accent-ink" dir="ltr">
                     <Phone className="mt-0.5 h-4 w-4 shrink-0 text-store-accent-ink dark:text-store-accent" />
                     <span>{activeBranch.phone}</span>
                   </a>
@@ -2346,7 +2347,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               )}
               {siteContent.contactEmail && (
                 <li>
-                  <a href={`mailto:${siteContent.contactEmail}`} className="flex gap-2 transition hover:text-store-accent-ink" dir="ltr">
+                  <a href={safeMailtoHref(siteContent.contactEmail)} className="flex gap-2 transition hover:text-store-accent-ink" dir="ltr">
                     <span className="font-black">@</span>
                     <span>{siteContent.contactEmail}</span>
                   </a>
@@ -2354,7 +2355,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               )}
               {siteContent.emergencyPhone && (
                 <li>
-                  <a href={`tel:${siteContent.emergencyPhone}`} className="flex gap-2 font-black text-rose-600 transition hover:text-rose-500" dir="ltr">
+                  <a href={safeTelHref(siteContent.emergencyPhone)} className="flex gap-2 font-black text-rose-600 transition hover:text-rose-500" dir="ltr">
                     <Phone className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{t(language, 'الطوارئ', 'Emergency')}: {siteContent.emergencyPhone}</span>
                   </a>

@@ -75,7 +75,11 @@ export function renewalWindow(
     ? new Date(currentEnd)
     : now;
   const end = new Date(start);
+  const day = end.getDate();
+  end.setDate(1);
   end.setMonth(end.getMonth() + 1);
+  const lastDay = new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate();
+  end.setDate(Math.min(day, lastDay));
   return { kind: 'paid', startsAt: start.toISOString(), endsAt: end.toISOString() };
 }
 

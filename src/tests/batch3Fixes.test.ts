@@ -63,7 +63,7 @@ test('image compression ladder fits the 500k-char rules cap', () => {
     () => assertImageDataUrlFits('x'.repeat(500_001), 'product'),
     /صورة المنتج كبيرة جداً/
   );
-  assert.doesNotThrow(() => assertImageDataUrlFits('x'.repeat(500_000), 'banner'));
+  assert.doesNotThrow(() => assertImageDataUrlFits('data:image/png;base64,' + 'x'.repeat(499_978), 'banner'));
   assert.doesNotThrow(() => assertImageDataUrlFits(null, 'banner'));
   // Every upload path compresses before saving.
   for (const [file, kind] of [

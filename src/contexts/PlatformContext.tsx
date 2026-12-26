@@ -121,7 +121,7 @@ import {
 } from '../services/firestoreDataService';
 import { primaryBranchId } from '../services/branchAvailability';
 import { overridesForProductScope, type ProductBranchScope } from '../services/productBranchScope';
-import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
+import { activeProductCount, exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import { subscriptionState, trialWindow } from '../services/subscription';
 import {
   electronicCheckoutAvailable,
@@ -1292,6 +1292,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         db.branches.some((b) => b.orgId === orgId)) {
       throw new Error('الفرع الإضافي بطلب مدفوع: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب مِتجار من لوحته. لا يمكن إنشاؤه من حساب المؤسسة.');
     }
+    if (!existing) {
+      const org = db.organizations.find((o) => o.id === orgId);
+      const limit = org ? orgLimits(org).branches : null;
+      const count = db.branches.filter((b) => b.orgId === orgId).length;
+      if (limit !== null && count + 1 > limit) {
+        throw new Error(`بلغت المؤسسة حد فروع باقتها (${limit}). رقِّ الباقة أو زد حد الفروع قبل إنشاء فرع جديد.`);
+      }
+    }
     const saved: Branch = {
       id: branch.id || generateId('br'),
       orgId,
@@ -1393,6 +1401,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('inventory.manage')) {
       throw new Error('لا تملك صلاحية إدارة المخزون ومزامنة الفروع.');
+    }
+    if (session?.role === 'employee' && session.branchIds.length > 0 && !session.branchIds.includes(branchId)) {
+      throw new Error('لا يمكنك مزامنة فرع غير مرتبط بحسابك.');
     }
     const orgProducts = db.products.filter((p) => p.orgId === orgId);
     const now = new Date().toISOString();
@@ -1668,6 +1679,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         `بلغت حد باقة ${orgPlanId(orgForLimit)} للمنتجات النشطة (${limit}). عطّل منتجاً أو اطلب ترقية الباقة/زيادة منتجات من صاحب مِتجار.`
       );
     }
+    if (product.branchScope && product.branchScope !== 'all' && product.branchScope !== '__none__') {
+      const orgBranches = db.branches.filter((b) => b.orgId === orgId);
+      const scopeIds = product.branchScope.split(',');
+      if (scopeIds.some((id) => !orgBranches.some((b) => b.id === id))) {
+        throw new Error('الفرع المحدد للمنتج غير موجود.');
+      }
+      if (session?.role === 'employee' && session.branchIds.length > 0 &&
+          scopeIds.some((id) => !session.branchIds.includes(id))) {
+        throw new Error('لا يمكنك تحديد نطاق منتج خارج فروعك المرتبطة بحسابك.');
+      }
+    }
+    if (product.branchScope === 'all' && session?.role === 'employee' && session.branchIds.length > 0) {
+      throw new Error('لا يمكنك تحديد نطاق منتج خارج فروعك المرتبطة بحسابك.');
+    }
     const existing = product.id
       ? db.products.find((pr) => pr.id === product.id && pr.orgId === orgId)
       : undefined;
@@ -1691,13 +1716,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     let scopeOverrides: BranchProductOverride[] = [];
     if (product.branchScope) {
       const orgBranches = db.branches.filter((b) => b.orgId === orgId);
-      if (product.branchScope !== 'all' && !orgBranches.some((b) => b.id === product.branchScope)) {
-        throw new Error('الفرع المحدد للمنتج غير موجود.');
-      }
-      if (session?.role === 'employee' && session.branchIds.length > 0 &&
-          (product.branchScope === 'all' || !session.branchIds.includes(product.branchScope))) {
-        throw new Error('لا يمكنك تحديد نطاق منتج خارج فروعك المرتبطة بحسابك.');
-      }
       scopeOverrides = overridesForProductScope({
         orgId, productId: saved.id, branches: orgBranches,
         scope: product.branchScope, existing: db.branchOverrides,
@@ -1917,6 +1935,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
           createdAt: now,
         };
       });
+    const orgForImport = db.organizations.find((o) => o.id === orgId);
+    const importLimit = orgForImport ? orgLimits(orgForImport).products : null;
+    if (importLimit !== null && activeProductCount(db.products, orgId) + newProducts.length > importLimit) {
+      throw new Error(`الاستيراد يتجاوز حد منتجات باقتك النشطة (${importLimit}). قلّل المنتجات المستوردة أو اطلب ترقية الباقة.`);
+    }
     const result = await saveMenuImportDocs(newCategories, newProducts, newOptionGroups);
     const savedCategories = newCategories.filter((c) => result.savedCategoryIds.includes(c.id));
     const savedProducts = newProducts.filter((p) => result.savedProductIds.includes(p.id));
@@ -2134,6 +2157,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       throw new Error('يرجى إدخال اسم الموظف وبريده الإلكتروني.');
     }
     const org = db.organizations.find((o) => o.id === orgId);
+    const employeeLimit = org ? orgLimits(org).employees : null;
+    const currentEmployees = db.accounts.filter((m) => m.orgId === orgId && m.role === 'employee').length +
+      db.invitations.filter((i) => i.organizationId === orgId && i.targetRole === 'employee' && i.status === 'pending').length;
+    if (employeeLimit !== null && currentEmployees + 1 > employeeLimit) {
+      throw new Error(`بلغت حد موظفي باقتك (${employeeLimit}). رقِّ الباقة أو زد حد الموظفين من صاحب مِتجار.`);
+    }
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 

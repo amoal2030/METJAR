@@ -57,7 +57,9 @@ export function mergeDoctors(
   const seen = new Set<string>();
   const out: SiteTeamMember[] = [];
   for (const product of products) {
-    if (!product.isVisibleInStore || !product.name.trim()) continue;
+    if (!product.isVisibleInStore || !product.isAvailable || !product.name.trim()) continue;
+    const dept = categories.find((c) => c.id === product.categoryId);
+    if (!dept || dept.isVisible === false) continue;
     const key = nameKey(product.name);
     if (seen.has(key)) continue;
     seen.add(key);

@@ -32,7 +32,7 @@ export function overridesForProductScope(input: {
         orgId,
         branchId: branch.id,
         productId,
-        isAvailable: scope === 'all' || scope === branch.id,
+        isAvailable: scope === 'all' || scope.split(',').includes(branch.id),
         customPrice: prev?.customPrice ?? null,
         updatedAt: now,
       };
@@ -66,8 +66,8 @@ export function productScopeFromAvailability(
   branches: Branch[]
 ): ProductBranchScope {
   if (branches.length > 0 && availableBranchIds.length === branches.length) return 'all';
-  if (availableBranchIds.length === 1) return availableBranchIds[0];
-  return 'all';
+  if (availableBranchIds.length === 0) return '__none__';
+  return availableBranchIds.join(',');
 }
 
 export function productScopeLabelAr(input: {

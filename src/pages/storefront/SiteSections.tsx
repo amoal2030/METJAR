@@ -32,6 +32,7 @@ import {
 } from '../../services/siteContent';
 import { createAppointmentRequest } from '../../services/firestoreDataService';
 import { Modal } from '../../components/common/Modal';
+import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
 /**
  * Editable website sections on the customer storefront (محمد
@@ -159,7 +160,7 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
         'noopener,noreferrer'
       );
     } else if (branch.phone) {
-      window.location.href = `tel:${branch.phone}`;
+      const href = safeTelHref(branch.phone); if (href) window.location.href = href;
     }
     const done = savedToDashboard
       ? t(
@@ -228,19 +229,19 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
                 </div>
               )}
               {branch?.phone && (
-                <a href={`tel:${branch.phone}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
+                <a href={safeTelHref(branch.phone)} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
                   <Phone className="h-4 w-4 shrink-0 text-store-accent" />
                   {branch.phone}
                 </a>
               )}
               {content.emergencyPhone && (
-                <a href={`tel:${content.emergencyPhone}`} className="flex items-center gap-2 text-rose-300 hover:text-rose-200" dir="ltr">
+                <a href={safeTelHref(content.emergencyPhone)} className="flex items-center gap-2 text-rose-300 hover:text-rose-200" dir="ltr">
                   <Siren className="h-4 w-4 shrink-0" />
                   {t(language, 'الطوارئ', 'Emergency')}: {content.emergencyPhone}
                 </a>
               )}
               {content.contactEmail && (
-                <a href={`mailto:${content.contactEmail}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
+                <a href={safeMailtoHref(content.contactEmail)} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
                   <Mail className="h-4 w-4 shrink-0 text-store-accent" />
                   {content.contactEmail}
                 </a>

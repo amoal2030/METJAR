@@ -54,7 +54,7 @@ export interface ReportStats {
 }
 
 export function computeReportStats(orders: Order[]): ReportStats {
-  const counted = orders.filter((o) => o.status !== 'cancelled');
+  const counted = orders.filter((o) => o.status !== 'cancelled' && o.paymentStatus !== 'failed');
   const totalRevenue = counted.reduce((sum, o) => sum + o.grandTotal, 0);
   return {
     filteredCount: orders.length,
@@ -191,8 +191,8 @@ export function computeDetailedReport(
   range: DateRange
 ): DetailedReport {
   const stats = computeReportStats(orders);
-  const counted = orders.filter((o) => o.status !== 'cancelled');
-  const cancelledCount = orders.length - counted.length;
+  const counted = orders.filter((o) => o.status !== 'cancelled' && o.paymentStatus !== 'failed');
+  const cancelledCount = orders.filter((o) => o.status === 'cancelled').length;
 
   const cod = { orders: 0, revenue: 0 };
   const electronic = { orders: 0, revenue: 0 };
@@ -320,7 +320,7 @@ export function computeAppointmentsReport(
   const doctorMap = new Map<string, number>();
   for (const a of inRange) {
     statusMap.set(a.status, (statusMap.get(a.status) ?? 0) + 1);
-    if (a.doctor) doctorMap.set(a.doctor, (doctorMap.get(a.doctor) ?? 0) + 1);
+    if (a.doctor && a.status !== 'cancelled') doctorMap.set(a.doctor, (doctorMap.get(a.doctor) ?? 0) + 1);
   }
   const cancelled = statusMap.get('cancelled') ?? 0;
   return {

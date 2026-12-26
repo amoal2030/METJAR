@@ -78,17 +78,22 @@ export function addonGroupBounds(
 
 export function isOfferCurrentlyValid(offer: Offer, branchId?: string, now = new Date()): boolean {
   if (!offer.isActive) return false;
+  const parseDay = (value: string, endOfDay: boolean): Date | null => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const [y, m, d] = value.split('-').map(Number);
+      const date = new Date(y, m - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0);
+      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d ? date : null;
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
   if (offer.startDate) {
-    const start = new Date(offer.startDate);
-    if (!Number.isNaN(start.getTime()) && now < start) return false;
+    const start = parseDay(offer.startDate, false);
+    if (!start || now < start) return false;
   }
   if (offer.endDate) {
-    const end = new Date(offer.endDate);
-    // Include entire end date day if date-only string
-    if (offer.endDate.length === 10) {
-      end.setHours(23, 59, 59, 999);
-    }
-    if (!Number.isNaN(end.getTime()) && now > end) return false;
+    const end = parseDay(offer.endDate, true);
+    if (!end || now > end) return false;
   }
   if (branchId && offer.branchIds.length > 0 && !offer.branchIds.includes(branchId)) {
     return false;

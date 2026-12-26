@@ -5,6 +5,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { EmptyState } from '../common/EmptyState';
 import { formatDateTime, t } from '../../utils/i18n';
+import { safeLocalStorage } from '../../services/safeStorage';
 import {
   ANNOUNCEMENT_AUDIENCE_LABELS,
   announcementDismissKey,
@@ -63,13 +64,13 @@ export const OrgHomeAnnouncements: React.FC = () => {
   const visible = visibleAnnouncementsForRole(items, session.role).filter(
     (a) =>
       !dismissed.includes(a.id) &&
-      !window.localStorage.getItem(announcementDismissKey(session.userId, a.id))
+      !safeLocalStorage.get(announcementDismissKey(session.userId, a.id))
   );
   if (visible.length === 0) return null;
 
   const dismiss = (id: string) => {
     try {
-      window.localStorage.setItem(announcementDismissKey(session.userId, id), 'read');
+      safeLocalStorage.set(announcementDismissKey(session.userId, id), 'read');
     } catch {
       // Storage blocked: still hide it for this session.
     }

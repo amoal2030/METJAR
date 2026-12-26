@@ -49,7 +49,7 @@ test('store conversion persists gateway without secret or new rule fields', () =
   assert.deepEqual(back.paymentGateway, store.paymentGateway);
 });
 
-test('test payment order state survives published order rules shape', () => {
+test('customer notes cannot forge test payment state', () => {
   const order = {
     id: 'ord1', orderNumber: 'MJ-1', idempotencyKey: 'idem1', orgId: 'org1',
     storeSlug: 'shop', branchId: 'br1', branchName: 'الرئيسي', customerId: 'u1',
@@ -66,12 +66,12 @@ test('test payment order state survives published order rules shape', () => {
   assert.equal(data.paymentStatus, 'unpaid_cod');
   assert.equal(data.paymentMethod, 'cash_on_delivery');
   const back = orderFromFirestore('ord1', 'org1', data);
-  assert.equal(back.paymentStatus, 'paid_test');
-  assert.equal(back.paymentMethod, 'moyasar_test');
+  assert.equal(back.paymentStatus, 'unpaid_cod'); // notes marker is never trusted
+  assert.equal(back.paymentMethod, 'cash_on_delivery');
   assert.equal(back.notes, 'بدون بصل');
   assert.deepEqual(paymentMarkerFromNotes(notesWithPaymentMarker('', 'failed')), {
     notes: '',
-    status: 'failed',
+    status: null,
   });
 });
 

@@ -41,12 +41,21 @@ export function imageTooLargeMessage(kind: ImageKind): string {
 }
 
 /** Throws the Arabic message above when a data URL exceeds the rules cap. */
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+export function isSafeImageUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  if (/^data:image\/(png|jpeg|webp);base64,/i.test(value)) return value.length <= MAX_IMAGE_DATA_URL_CHARS;
+  try { return new URL(value).protocol === 'https:'; } catch { return false; }
+}
 export function assertImageDataUrlFits(
   dataUrl: string | null,
   kind: ImageKind
 ): void {
   if (dataUrl !== null && dataUrl.length > MAX_IMAGE_DATA_URL_CHARS) {
     throw new Error(imageTooLargeMessage(kind));
+  }
+  if (dataUrl !== null && !isSafeImageUrl(dataUrl)) {
+    throw new Error('رابط الصورة غير آمن؛ استخدم صورة مرفوعة أو رابط https فقط.');
   }
 }
 
@@ -112,8 +121,11 @@ export async function compressImageFile(
   file: File,
   kind: ImageKind
 ): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('الملف المختار ليس صورة. اختر ملف صورة (JPG أو PNG أو WebP).');
+  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+    throw new Error('الملف المختار ليس صورة آمنة. اختر JPG أو PNG أو WebP.');
+  }
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error('الصورة أكبر من 10 ميغابايت؛ اختر صورة أصغر.');
   }
   return compressImageBlob(file, kind);
 }
@@ -127,15 +139,10 @@ export async function compressImageBlob(
   blob: Blob,
   kind: ImageKind
 ): Promise<string> {
-  if (!blob.type.startsWith('image/')) {
-    throw new Error('تعذر تنزيل الصورة المختارة؛ جرّب صورة أخرى.');
+  if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml' || blob.size > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error('تعذر تنزيل الصورة المختارة؛ جرّب صورة أخرى أصغر.');
   }
   const original = await readFileAsDataUrl(blob);
-  // SVG logos scale losslessly; keep them verbatim when they fit.
-  if (blob.type === 'image/svg+xml') {
-    assertImageDataUrlFits(original, kind);
-    return original;
-  }
   const img = await loadImage(original);
   const sourceWidth = img.naturalWidth || img.width;
   const sourceHeight = img.naturalHeight || img.height;

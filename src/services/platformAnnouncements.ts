@@ -65,7 +65,7 @@ export const ANNOUNCEMENT_AUDIENCE_LABELS: Record<AnnouncementAudience, { ar: st
 const isHttpUrl = (value: string): boolean => {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:';
+    return url.protocol === 'https:';
   } catch {
     return false;
   }
@@ -131,8 +131,8 @@ export function announcementFromFirestore(id: string, data: DocumentData): Platf
     id,
     title: asString(d.title),
     body: asString(d.body),
-    imageUrl: asString(d.imageUrl),
-    linkUrl: asString(d.linkUrl),
+    imageUrl: isHttpUrl(asString(d.imageUrl)) ? asString(d.imageUrl) : '',
+    linkUrl: isHttpUrl(asString(d.linkUrl)) ? asString(d.linkUrl) : '',
     linkLabel: asString(d.linkLabel),
     audience: (['all', 'managers', 'employees'].includes(d.audience as string)
       ? d.audience

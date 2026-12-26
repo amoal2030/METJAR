@@ -337,7 +337,11 @@ export function validateAppointment(input: AppointmentInput): string | null {
     return 'البريد الإلكتروني غير صحيح.';
   }
   if (!input.date) return 'اختر تاريخ الموعد.';
-  if (!input.time) return 'اختر وقت الموعد.';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+    ? new Date(`${input.date}T00:00:00`) : new Date(NaN);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (Number.isNaN(day.getTime()) || day < today) return 'اختر تاريخ موعد صحيحاً من اليوم فصاعداً.';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) return 'اختر وقت موعد صحيحاً.';
   return null;
 }
 

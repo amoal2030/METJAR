@@ -55,7 +55,7 @@ import {
   paymentMarkerFromNotes,
 } from './paymentGateway';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
-import { assertImageDataUrlFits } from '../utils/imageCompression';
+import { assertImageDataUrlFits, isSafeImageUrl } from '../utils/imageCompression';
 import {
   activatedTemplateConfigForRules,
   isValidTemplateCustomConfig,
@@ -176,7 +176,7 @@ export function storeFromFirestore(id: string, orgId: string, data: DocumentData
     name: asString(d.name),
     slug: asString(d.slug),
     description: asString(d.description),
-    logoDataUrl: typeof d.logoDataUrl === 'string' ? d.logoDataUrl : null,
+    logoDataUrl: typeof d.logoDataUrl === 'string' && isSafeImageUrl(d.logoDataUrl) ? d.logoDataUrl : null,
     palette: asPalette(d.palette),
     suggestedPalettes: Array.isArray(d.suggestedPalettes)
       ? d.suggestedPalettes.map(asPalette)
@@ -233,7 +233,7 @@ export function productFromFirestore(id: string, orgId: string, data: DocumentDa
     orgId,
     name: asString(d.name),
     description: asString(d.description),
-    imageDataUrl: typeof d.imageDataUrl === 'string' ? d.imageDataUrl : null,
+    imageDataUrl: typeof d.imageDataUrl === 'string' && isSafeImageUrl(d.imageDataUrl) ? d.imageDataUrl : null,
     basePrice: asNumber(d.basePrice),
     categoryId: asString(d.categoryId),
     isAvailable: asBool(d.isAvailable, true),
@@ -372,7 +372,7 @@ export function bannerFromFirestore(id: string, orgId: string, data: DocumentDat
     orgId,
     title: asString(d.title),
     description: asString(d.description),
-    imageDataUrl: typeof d.imageDataUrl === 'string' ? d.imageDataUrl : null,
+    imageDataUrl: typeof d.imageDataUrl === 'string' && isSafeImageUrl(d.imageDataUrl) ? d.imageDataUrl : null,
     targetType: BANNER_TARGET_TYPES.includes(d.targetType as BannerTargetType)
       ? (d.targetType as BannerTargetType)
       : 'none',
