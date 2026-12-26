@@ -77,9 +77,9 @@ test('no self-approval anywhere in paid gates (محمد screenshots)', () => {
 
 test('template gallery and self-customization sit at the top of store section', () => {
   const orgSections = src('../pages/org/sections/StoreAndBranchesSections.tsx');
-  const heading = orgSections.indexOf('اختر قالب متجرك أولاً');
-  const gallery = orgSections.indexOf('معرض القوالب الممتازة');
-  const editor = orgSections.indexOf('خصّص قالبك بنفسك');
+  const heading = orgSections.indexOf('اختر قالباً');
+  const gallery = orgSections.indexOf('PAID_STORE_TEMPLATES.map');
+  const editor = orgSections.indexOf('خصّص بنفسك إن أردت');
   const storeName = orgSections.indexOf('htmlFor="store-name"');
   assert.ok(heading > -1 && gallery > heading && editor > gallery);
   assert.ok(gallery < storeName, 'gallery must not be buried below store fields');

@@ -46,6 +46,14 @@ import {
 } from '../../../services/businessTypes';
 import { activeProductCount, orgLimits, orgPlanId, planUpgradeRequestUrl } from '../../../services/planLimits';
 import { SUBSCRIPTION_PLANS } from '../../../services/firestoreDataService';
+import {
+  groupAddonGroups,
+  groupOptionGroups,
+  productAvailableBranchIds,
+  productScopeFromAvailability,
+  productScopeLabelAr,
+  type ProductBranchScope,
+} from '../../../services/productBranchScope';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
@@ -611,6 +619,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const categories = db.categories.filter((c) => c.orgId === org.id);
   const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
   const addonGroups = db.addonGroups.filter((g) => g.orgId === org.id);
+  const branches = db.branches.filter((b) => b.orgId === org.id);
+  const [branchScope, setBranchScope] = useState<ProductBranchScope>('all');
+  const [optionSearch, setOptionSearch] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -638,6 +649,12 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setIsVisibleInStore(prod?.isVisibleInStore ?? true);
     setSelectedOptions(prod?.optionGroupIds ?? []);
     setSelectedAddons(prod?.addonGroupIds ?? []);
+    setOptionSearch('');
+    setBranchScope(prod
+      ? productScopeFromAvailability(
+          productAvailableBranchIds({ product: prod, branches, overrides: db.branchOverrides }),
+          branches)
+      : 'all');
     setModalOpen(true);
   };
 
@@ -671,6 +688,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         isVisibleInStore,
         optionGroupIds: selectedOptions,
         addonGroupIds: selectedAddons,
+        branchScope,
       });
       showToast(t(language, 'تم حفظ المنتج بنجاح.', 'Product saved.'), 'success');
       setModalOpen(false);
@@ -824,6 +842,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
                     <p className="mt-1 text-xs text-stone-500 line-clamp-2">{stripBarcodeMarker(prod.description)}</p>
+                    <span className="mt-1.5 me-1.5 inline-block rounded-full bg-[#C9A227]/15 text-[#8A6508] dark:text-[#C9A227] px-2 py-0.5 text-[11px] font-bold">
+                      {productScopeLabelAr({ product: prod, branches, overrides: db.branchOverrides })}
+                    </span>
                     {profile.barcode && productBarcode(prod.description) && (
                       <span className="mt-1.5 inline-block rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-0.5 text-[11px] font-mono-num" dir="ltr">
                         {t(language, 'باركود', 'Barcode')}: {productBarcode(prod.description)}
@@ -972,49 +993,98 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             </label>
           </div>
 
-          {optionGroups.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">{t(language, 'خيارات المنتج المرتبطة', 'Linked Option Groups')}</label>
-              <div className="flex flex-wrap gap-2">
-                {optionGroups.map((g) => (
-                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedOptions.includes(g.id)}
-                      onChange={(e) =>
-                        setSelectedOptions(
-                          e.target.checked ? [...selectedOptions, g.id] : selectedOptions.filter((id) => id !== g.id)
-                        )
-                      }
-                    />
-                    <span>{g.name}</span>
-                  </label>
+          {/* Branch scope (محمد 2026-12-26): one branch or all. */}
+          <fieldset className="rounded-xl border border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-3.5">
+            <legend className="px-1 text-sm font-black">{t(language, 'في أي فرع يتوفر هذا المنتج؟', 'Which branch is this product available in?')}</legend>
+            {branches.length <= 1 ? (
+              <p className="text-sm text-stone-500">{branches[0]
+                ? t(language, `فرعك الوحيد: ${branches[0].name} — سيتوفر المنتج فيه.`, `Your only branch: ${branches[0].name}.`)
+                : t(language, 'لا فروع بعد؛ أضف فرعاً أولاً ليظهر المنتج للعميل.', 'No branches yet; add a branch first.')}</p>
+            ) : (
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t(language, 'نطاق فرع المنتج', 'Product branch scope')}>
+                <button type="button" role="radio" aria-checked={branchScope === 'all'} onClick={() => setBranchScope('all')}
+                  className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black ${branchScope === 'all' ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
+                  {t(language, 'كل الفروع', 'All branches')}
+                </button>
+                {branches.map((br) => (
+                  <button key={br.id} type="button" role="radio" aria-checked={branchScope === br.id} onClick={() => setBranchScope(br.id)}
+                    className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black ${branchScope === br.id ? 'border-[#C9A227] bg-[#C9A227] text-[#171512]' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
+                    {t(language, `فرع ${br.name} فقط`, `${br.name} only`)}
+                  </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+            <p className="mt-2 text-[11px] text-stone-500">{branchScope === 'all'
+              ? t(language, 'سيظهر المنتج لعملاء جميع الفروع.', 'Customers of every branch will see it.')
+              : t(language, 'سيظهر المنتج لعملاء هذا الفرع فقط، ويُوقف في بقية الفروع.', 'Only this branch\u2019s customers will see it; it is off in the other branches.')}</p>
+          </fieldset>
 
-          {addonGroups.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">{t(language, 'إضافات المنتج المرتبطة', 'Linked Addon Groups')}</label>
-              <div className="flex flex-wrap gap-2">
-                {addonGroups.map((g) => (
-                  <label key={g.id} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedAddons.includes(g.id)}
-                      onChange={(e) =>
-                        setSelectedAddons(
-                          e.target.checked ? [...selectedAddons, g.id] : selectedAddons.filter((id) => id !== g.id)
-                        )
-                      }
-                    />
-                    <span>{g.name}</span>
-                  </label>
-                ))}
+          {optionGroups.length > 0 && (() => {
+            const grouped = groupOptionGroups(optionGroups);
+            const visible = grouped.filter((g) =>
+              !optionSearch.trim() || `${g.name} ${g.valuesLabel}`.includes(optionSearch.trim()));
+            return (
+            <details open={grouped.length <= 8} className="rounded-xl border border-stone-200 dark:border-stone-800 p-3.5">
+              <summary className="cursor-pointer text-sm font-black">
+                {t(language, `خيارات المنتج (${grouped.length})`, `Product options (${grouped.length})`)}
+                <span className="ms-2 text-[11px] font-normal text-stone-500">
+                  {t(language, 'المكررة مجمعة في خيار واحد بقيمه', 'Duplicates merged into one option with its values')}
+                </span>
+              </summary>
+              {grouped.length > 8 && (
+                <input type="search" value={optionSearch} onChange={(e) => setOptionSearch(e.target.value)}
+                  placeholder={t(language, 'ابحث في الخيارات... مثال: الحجم', 'Search options... e.g. size')}
+                  className="mt-3 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+              )}
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {visible.map((g) => {
+                  const checked = g.ids.some((id) => selectedOptions.includes(id));
+                  return (
+                    <label key={g.key} className={`flex items-start gap-2 text-sm px-3 py-2.5 rounded-xl border-2 cursor-pointer ${checked ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-700'}`}>
+                      <input type="checkbox" className="mt-1" checked={checked}
+                        onChange={(e) => setSelectedOptions(e.target.checked
+                          ? [...selectedOptions.filter((id) => !g.ids.includes(id)), g.representativeId]
+                          : selectedOptions.filter((id) => !g.ids.includes(id)))} />
+                      <span className="min-w-0">
+                        <span className="block font-bold">{g.name}</span>
+                        {g.valuesLabel && <span className="block text-xs text-stone-500 break-words">{g.valuesLabel}</span>}
+                      </span>
+                    </label>
+                  );
+                })}
+                {visible.length === 0 && <p className="text-sm text-stone-500">{t(language, 'لا خيار يطابق بحثك.', 'No option matches your search.')}</p>}
               </div>
-            </div>
-          )}
+            </details>
+            );
+          })()}
+
+          {addonGroups.length > 0 && (() => {
+            const grouped = groupAddonGroups(addonGroups);
+            return (
+            <details open={grouped.length <= 8} className="rounded-xl border border-stone-200 dark:border-stone-800 p-3.5">
+              <summary className="cursor-pointer text-sm font-black">
+                {t(language, `إضافات المنتج (${grouped.length})`, `Product add-ons (${grouped.length})`)}
+              </summary>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {grouped.map((g) => {
+                  const checked = g.ids.some((id) => selectedAddons.includes(id));
+                  return (
+                    <label key={g.key} className={`flex items-start gap-2 text-sm px-3 py-2.5 rounded-xl border-2 cursor-pointer ${checked ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-700'}`}>
+                      <input type="checkbox" className="mt-1" checked={checked}
+                        onChange={(e) => setSelectedAddons(e.target.checked
+                          ? [...selectedAddons.filter((id) => !g.ids.includes(id)), g.representativeId]
+                          : selectedAddons.filter((id) => !g.ids.includes(id)))} />
+                      <span className="min-w-0">
+                        <span className="block font-bold">{g.name}</span>
+                        {g.valuesLabel && <span className="block text-xs text-stone-500 break-words">{g.valuesLabel}</span>}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </details>
+            );
+          })()}
 
           <div className="flex flex-wrap gap-5 pt-1">
             <label className="flex items-center gap-2 text-sm cursor-pointer">

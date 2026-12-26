@@ -113,6 +113,7 @@ import {
   upsertCustomerRecordForOrder,
 } from '../services/firestoreDataService';
 import { primaryBranchId } from '../services/branchAvailability';
+import { overridesForProductScope, type ProductBranchScope } from '../services/productBranchScope';
 import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import {
   CartSelectionInput,
@@ -229,7 +230,7 @@ interface PlatformContextValue {
   deleteOptionGroup: (orgId: string, groupId: string) => Promise<void>;
   saveAddonGroup: (orgId: string, group: Omit<ProductAddonGroup, 'id' | 'orgId'> & { id?: string }) => Promise<ProductAddonGroup>;
   deleteAddonGroup: (orgId: string, groupId: string) => Promise<void>;
-  saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Product>;
+  saveProduct: (orgId: string, product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string; branchScope?: ProductBranchScope }) => Promise<Product>;
   /** Automatic-photo save: image URL field only, no audit entry per product. */
   saveProductImage: (orgId: string, product: Product, imageUrl: string) => Promise<void>;
   deleteProduct: (orgId: string, productId: string) => Promise<void>;
@@ -1541,7 +1542,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
   const saveProduct = async (
     orgId: string,
-    product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string }
+    product: Omit<Product, 'id' | 'orgId' | 'createdAt'> & { id?: string; branchScope?: ProductBranchScope }
   ): Promise<Product> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('products.manage')) {
@@ -1576,12 +1577,35 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     await saveProductDoc(saved);
+    // Branch scope (محمد 2026-12-26): one branch or all branches,
+    // saved as explicit availability overrides per branch.
+    let scopeOverrides: BranchProductOverride[] = [];
+    if (product.branchScope) {
+      const orgBranches = db.branches.filter((b) => b.orgId === orgId);
+      if (product.branchScope !== 'all' && !orgBranches.some((b) => b.id === product.branchScope)) {
+        throw new Error('الفرع المحدد للمنتج غير موجود.');
+      }
+      if (session?.role === 'employee' && session.branchIds.length > 0 &&
+          (product.branchScope === 'all' || !session.branchIds.includes(product.branchScope))) {
+        throw new Error('لا يمكنك تحديد نطاق منتج خارج فروعك المرتبطة بحسابك.');
+      }
+      scopeOverrides = overridesForProductScope({
+        orgId, productId: saved.id, branches: orgBranches,
+        scope: product.branchScope, existing: db.branchOverrides,
+        now: new Date().toISOString(),
+      });
+      await saveBranchOverrideDocs(scopeOverrides);
+    }
     recordAudit(orgId, existing ? 'org.product_updated' : 'org.product_created', saved.name);
     setDb((prev) => ({
       ...prev,
       products: existing
         ? prev.products.map((pr) => (pr.id === saved.id ? saved : pr))
         : [saved, ...prev.products],
+      branchOverrides: scopeOverrides.length
+        ? [...scopeOverrides, ...prev.branchOverrides.filter(
+            (o) => !(o.orgId === orgId && o.productId === saved.id))]
+        : prev.branchOverrides,
     }));
     return saved;
   };

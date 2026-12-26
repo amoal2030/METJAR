@@ -1217,20 +1217,38 @@ export async function deleteBranchOverrideDoc(
   await deleteDoc(doc(db, 'organizations', orgId, 'branchOverrides', overrideId));
 }
 
-/** Batch-saves branch overrides (chunked at 450 writes per batch). */
+/**
+ * Saves branch overrides ONE document per request (small concurrency).
+ * A single WriteBatch of ~187 overrides is rejected by Firestore rules
+ * even when every document is valid: each override rule reads the org,
+ * branch and product (get/exists), and a batch/multi-document request
+ * allows only 20 such document-access calls in total, so syncing a
+ * whole branch in one batch always failed with permission-denied
+ * (محمد's screenshot 2026-12-26, after the rules were published).
+ * Individual writes stay within the per-request limit.
+ */
 export async function saveBranchOverrideDocs(
   overrides: BranchProductOverride[]
 ): Promise<void> {
+  const db = requireDb();
+  const queue = [...overrides];
+  let saved = 0;
+  const worker = async () => {
+    for (;;) {
+      const override = queue.shift();
+      if (!override) return;
+      await setDoc(
+        doc(db, 'organizations', override.orgId, 'branchOverrides', override.id),
+        branchOverrideToFirestore(override)
+      );
+      saved += 1;
+    }
+  };
   try {
-    await commitChunked({
-      writes: overrides.map((o) => ({
-        path: ['organizations', o.orgId, 'branchOverrides', o.id],
-        data: branchOverrideToFirestore(o),
-      })),
-    });
+    await Promise.all(Array.from({ length: Math.min(8, queue.length) }, worker));
   } catch (error) {
     throw new Error(mapFirebaseErrorToArabic(error,
-      'تعذر حفظ توفر منتجات الفرع ومزامنتها. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فهذا يعمل بعد اكتمال نشرها.'));
+      `تعذر حفظ توفر منتجات الفرع ومزامنتها (حُفظ ${saved} من ${overrides.length}). أعد المحاولة لإكمال الباقي.`));
   }
 }
 

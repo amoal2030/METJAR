@@ -59,8 +59,8 @@ test('activation applies palette only from owner flow, rules untouched shape', (
     new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url),
     'utf8'
   );
-  assert.match(org, /معرض القوالب الممتازة/);
-  assert.match(org, /لا يتفعّل ولا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار/);
+  assert.match(org, /اختر قالباً/);
+  assert.match(org, /لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار/);
   const admin = readFileSync(
     new URL('../pages/platform/PlatformAdminDashboard.tsx', import.meta.url),
     'utf8'

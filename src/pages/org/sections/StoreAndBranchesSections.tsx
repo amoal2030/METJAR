@@ -390,6 +390,12 @@ export const StoreProfileSection: React.FC<{
     cardStyle: 'rounded',
   });
   const [savingDraft, setSavingDraft] = useState(false);
+  // One clean template flow (محمد 2026-12-26): look = what the live
+  // preview shows. 'standard' free/immediate on save, a paid template
+  // id, or 'custom' draft — paid/custom never reach customers until
+  // payment + platform-owner activation.
+  const [look, setLook] = useState<string>('standard');
+  const [customOpen, setCustomOpen] = useState(false);
   const draftLoadedRef = React.useRef(false);
   useEffect(() => {
     if (draftLoadedRef.current) return;
@@ -462,6 +468,9 @@ export const StoreProfileSection: React.FC<{
   const [dirty, setDirty] = useState(false);
 
   const sampleProduct = db.products.find((p) => p.orgId === store.orgId && p.isVisibleInStore);
+  const selectedPaid = PAID_STORE_TEMPLATES.find((tpl) => tpl.id === look) ?? null;
+  const previewPalette: StoreThemePalette =
+    look === 'custom' ? customConfig.palette : selectedPaid?.palette ?? palette;
   // The slug is cleaned before saving (Latin letters/digits/dashes
   // only); preview and warnings use the cleaned value, and copying
   // always copies the SAVED link, never unsaved input text.
@@ -575,186 +584,193 @@ export const StoreProfileSection: React.FC<{
           </p>
         </div>
 
-        <div className="rounded-2xl border-2 border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-950 p-4 space-y-1">
-          <h3 className="text-base font-black">{t(language, 'اختر قالب متجرك أولاً', 'Choose your store template first')}</h3>
-          <p className="text-sm text-stone-600 dark:text-stone-400">{t(language, 'العادي مجاني ويعمل مباشرة أسفل هذا القسم. الممتاز والتخصيص الذاتي هنا في الأعلى: تختار وتصمم بنفسك، ولا يظهر للعميل إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Standard is free and immediate below. Premium and self-customization are here at the top: you choose and design, and customers see it only after payment and owner activation.')}</p>
-        </div>
-        {/* Paid template gallery (محمد 2026-12-26): the org picks a
-            template, but it reaches customers only after payment and
-            platform-owner activation. Standard above is free/immediate. */}
-        <div className="space-y-3">
+        {/* Template flow, one clean section (محمد 2026-12-26):
+            1 pick a template, 2 customize yourself if you want,
+            3 status/payment/owner activation. No repeated headings. */}
+        <section aria-label={t(language, 'قالب متجرك', 'Your store template')} className="space-y-5">
           <div>
-            <h3 className="text-sm font-bold">{t(language, 'معرض القوالب الممتازة', 'Premium template gallery')}</h3>
-            <p className={fieldHelp}>
-              {t(language, 'اختر القالب المناسب لمؤسستك. القالب العادي أعلاه مجاني ويعمل مباشرة. القالب المدفوع لا يتفعّل ولا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار له من لوحته. السعر حسب القالب/التصميم يُتفق عليه معه قبل التنفيذ.', 'Pick the template that suits your organization. The standard template above is free and immediate. A paid template is not activated and customers do not see it until payment and activation by the METJAR owner. Price by template/design, agreed with him first.')}
+            <h3 className="flex items-center gap-2.5 text-base font-black">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">1</span>
+              {t(language, 'اختر قالباً', 'Pick a template')}
+            </h3>
+            <p className="mt-1 ps-9 text-sm text-stone-500">
+              {t(language, 'العادي مجاني ويعمل عند الحفظ. الممتاز بطلب مدفوع، وشاهده في المعاينة قبل أن تطلب.', 'Standard is free and applies on save. Premium is a paid request — preview it first.')}
             </p>
-          </div>
-          <div>
-            <label className="block text-sm font-bold mb-1" htmlFor="template-notes">
-              {t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}
-            </label>
-            <textarea
-              id="template-notes"
-              rows={2}
-              value={templateNotes}
-              onChange={(e) => setTemplateNotes(e.target.value)}
-              placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
-              className={inputCls}
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {PAID_STORE_TEMPLATES.map((template) => {
-              const state = templateStateFor(templateRequests, template.id);
-              const stateLabel = TEMPLATE_STATE_LABELS[state];
-              const canRequest = state === 'available' || state === 'rejected';
-              return (
-                <div key={template.id} className={`p-4 rounded-2xl border-2 space-y-2 ${state === 'active' ? 'border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950'}`}>
-                  {template.palette && (
-                    <span className="flex items-center gap-1.5" aria-hidden="true">
-                      {[template.palette.primary, template.palette.secondary, template.palette.accent, template.palette.surface].map((c) => (
-                        <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
-                      ))}
-                      <Sparkles className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {IDENTITY_PRESETS.map((preset) => {
+                const selected = look === 'standard' && samePalette(palette, preset.palette);
+                return (
+                  <button key={preset.id} type="button" aria-pressed={selected}
+                    onClick={() => { setPalette(preset.palette); setLook('standard'); markDirty(); }}
+                    className={`overflow-hidden rounded-2xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
+                    <span className="block px-4 py-3" style={{ background: `linear-gradient(135deg, ${preset.palette.primary}, ${preset.palette.secondary})` }}>
+                      <span className="block truncate text-sm font-black text-white">{name || store.name}</span>
+                      <span className="mt-1.5 inline-block rounded-full px-3 py-1 text-[11px] font-black" style={{ backgroundColor: preset.palette.accent, color: preset.palette.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
                     </span>
-                  )}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
-                    <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
-                      {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
+                    <span className="block bg-white dark:bg-stone-900 p-3.5">
+                      <span className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, preset.nameAr, preset.nameEn)}</span>
+                        <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
+                        {selected && <Check className="h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">{t(language, preset.descAr, preset.descEn)}</span>
                     </span>
-                  </div>
-                  <p className="text-xs text-stone-500 leading-relaxed">{t(language, template.descAr, template.descEn)}</p>
-                  <p className="text-xs font-black">
-                    {t(language, 'الحالة: ', 'Status: ')}
-                    <span className={state === 'active' ? 'text-emerald-700 dark:text-emerald-400' : state === 'rejected' ? 'text-rose-600' : 'text-amber-700 dark:text-amber-400'}>
-                      {t(language, stateLabel.ar, stateLabel.en)}
+                  </button>
+                );
+              })}
+              {suggestions.length > 0 && (
+                <button type="button" aria-pressed={look === 'standard' && palette.acceptedFromLogo}
+                  onClick={() => { const next = suggestions[suggestionIdx] ?? suggestions[0]; setPalette({ ...next, acceptedFromLogo: true }); setLook('standard'); markDirty(); }}
+                  className={`overflow-hidden rounded-2xl border-2 text-start transition ${look === 'standard' && palette.acceptedFromLogo ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
+                  <span className="flex items-center gap-1.5 px-4 py-3" style={{ backgroundColor: suggestions[suggestionIdx]?.primary ?? '#171512' }}>
+                    {[suggestions[suggestionIdx]?.primary, suggestions[suggestionIdx]?.secondary, suggestions[suggestionIdx]?.accent, suggestions[suggestionIdx]?.surface].filter(Boolean).map((c) => (
+                      <span key={c} className="h-6 w-6 rounded-full border border-white/40" style={{ backgroundColor: c }} />
+                    ))}
+                    <Palette className="ms-auto h-4 w-4 text-white" />
+                  </span>
+                  <span className="block bg-white dark:bg-stone-900 p-3.5">
+                    <span className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, 'ألوان من شعاري', 'Colors from my logo')}</span>
+                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني', 'Free')}</span>
                     </span>
-                  </p>
-                  {canRequest ? (
-                    <button
-                      type="button"
-                      disabled={requestingTemplateId === template.id}
-                      onClick={() => void requestPaidTemplate(template)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      {requestingTemplateId === template.id
-                        ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...')
-                        : t(language, 'اختر هذا القالب واطلبه', 'Choose & request this template')}
-                    </button>
-                  ) : (
-                    <a
-                      href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: template.kind === 'custom_template' ? 'custom' : 'premium', notes: `${template.nameAr}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#C9A227] text-sm font-bold hover:bg-[#C9A227]/10"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
-                    </a>
-                  )}
-                </div>
-              );
-            })}
+                    <span className="mt-0.5 block text-xs text-stone-500">{t(language, 'ألوان مقترحة تلقائياً من شعارك.', 'Colors suggested automatically from your logo.')}</span>
+                  </span>
+                </button>
+              )}
+              {PAID_STORE_TEMPLATES.map((template) => {
+                const state = templateStateFor(templateRequests, template.id);
+                const selected = look === template.id || (template.id === 'custom-design' && look === 'custom');
+                const pal = template.palette ?? customConfig.palette;
+                return (
+                  <button key={template.id} type="button" aria-pressed={selected}
+                    onClick={() => { if (template.id === 'custom-design') { setLook('custom'); setCustomOpen(true); } else setLook(template.id); }}
+                    className={`overflow-hidden rounded-2xl border-2 text-start transition ${selected ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}>
+                    <span className="block px-4 py-3" style={{ background: `linear-gradient(135deg, ${pal.primary}, ${pal.secondary})` }}>
+                      <span className="block truncate text-sm font-black text-white">{name || store.name}</span>
+                      <span className="mt-1.5 inline-block rounded-full px-3 py-1 text-[11px] font-black" style={{ backgroundColor: pal.accent, color: pal.primary }}>{t(language, 'اطلب الآن', 'Order now')}</span>
+                    </span>
+                    <span className="block bg-white dark:bg-stone-900 p-3.5">
+                      <span className="flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
+                        <span className="shrink-0 rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بطلب مدفوع', 'Paid request')}</span>
+                        {selected && <Check className="h-4 w-4 shrink-0 text-[#8A6508] dark:text-[#C9A227]" />}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">{t(language, template.descAr, template.descEn)}</span>
+                      <span className="mt-1.5 block text-xs font-black text-amber-700 dark:text-amber-400">
+                        {t(language, TEMPLATE_STATE_LABELS[state].ar, TEMPLATE_STATE_LABELS[state].en)}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {/* Advanced self-customization editor (محمد 2026-12-26): the org
-            designs it itself, draft saved as a paid request, customers
-            see it only after payment + owner activation. */}
-        <div className="space-y-3 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
-          <div>
-            <h3 className="text-sm font-bold">{t(language, 'خصّص قالبك بنفسك (متقدم، بطلب مدفوع)', 'Customize your template yourself (advanced, paid request)')}</h3>
-            <p className={fieldHelp}>
-              {t(language, 'صمّم ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك وشاهد المعاينة الحية. احفظ المسودة وستكون بانتظار الدفع ثم تفعيل صاحب مِتجار؛ لا يراها عميلك قبل التفعيل. التخصيص الأساسي للقالب العادي أعلاه يبقى مجانياً.', 'Design your colors, font, section order and card style with a live preview. Save the draft; it awaits payment then owner activation, and customers do not see it before activation. Basic standard customization above stays free.')}
-              {' '}{t(language, 'الحالة:', 'Status:')}{' '}
-              <span className="font-black">{t(language, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].ar, TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, 'custom-design')].en)}</span>
+          <details open={customOpen} onToggle={(e) => setCustomOpen((e.target as HTMLDetailsElement).open)}
+            className="rounded-2xl border border-stone-200 dark:border-stone-800 p-4">
+            <summary className="flex cursor-pointer items-center gap-2.5 text-base font-black">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">2</span>
+              {t(language, 'خصّص بنفسك إن أردت', 'Customize it yourself if you want')}
+              <span className="rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'بطلب مدفوع', 'Paid request')}</span>
+            </summary>
+            <p className="mt-2 ps-9 text-sm text-stone-500">
+              {t(language, 'ألوانك وخطك وترتيب أقسامك وشكل بطاقاتك، وتظهر في المعاينة فوراً. مسودة فقط حتى يدفع وتفعيل صاحب مِتجار.', 'Your colors, font, section order and cards, shown in the preview instantly. A draft until payment and owner activation.')}
             </p>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {(
-              [
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {([
                 ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
                 ['secondary', t(language, 'لون ثانٍ', 'Second color')],
                 ['accent', t(language, 'لون الأزرار', 'Button color')],
                 ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
-              ] as const
-            ).map(([key, label]) => (
-              <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2.5">
-                <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
-                <input
-                  type="color"
-                  aria-label={label}
-                  value={customConfig.palette[key]}
-                  onChange={(e) => setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } })}
-                  className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
-                />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
-              <select id="custom-font" value={customConfig.font} onChange={(e) => setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont })} className={inputCls}>
-                {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
-                  <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
-              <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder })} className={inputCls}>
-                {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
-                  <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-bold mb-1" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
-              <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle })} className={inputCls}>
-                {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
-                  <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {/* Live preview of the draft only — not the customer storefront */}
-          <div
-            className="overflow-hidden border border-stone-300 dark:border-stone-700"
-            style={{ backgroundColor: customConfig.palette.surface, fontFamily: TEMPLATE_FONT_LABELS[customConfig.font].family, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 16 }}
-            aria-label={t(language, 'معاينة حية لمسودة التخصيص', 'Live draft preview')}
-          >
-            <div className="p-4 text-center" style={{ backgroundColor: customConfig.palette.primary, color: '#fff' }}>
-              <div className="text-lg font-black">{name || store.name}</div>
-              <div className="text-xs opacity-80">{description || t(language, 'وصف متجرك هنا', 'Your store description')}</div>
-              <span className="inline-block mt-2 px-4 py-1.5 text-xs font-black" style={{ backgroundColor: customConfig.palette.accent, color: customConfig.palette.primary, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 999 }}>
-                {t(language, 'اطلب الآن', 'Order now')}
-              </span>
-            </div>
-            <div className="p-3 grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
-              {(customConfig.sectionOrder === 'menu-first'
-                ? [t(language, 'القائمة', 'Menu'), t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers')]
-                : customConfig.sectionOrder === 'featured-first'
-                  ? [t(language, 'المميزة', 'Featured'), t(language, 'العروض', 'Offers'), t(language, 'القائمة', 'Menu')]
-                  : [t(language, 'العروض', 'Offers'), t(language, 'المميزة', 'Featured'), t(language, 'القائمة', 'Menu')]
-              ).map((label) => (
-                <span key={label} className="py-2 bg-white" style={{ border: `2px solid ${customConfig.palette.accent}`, borderRadius: customConfig.cardStyle === 'sharp' ? 0 : 12, boxShadow: customConfig.cardStyle === 'elevated' ? '0 10px 24px rgba(0,0,0,0.25)' : undefined, color: customConfig.palette.primary }}>
-                  {label}
-                </span>
+              ] as const).map(([key, label]) => (
+                <div key={key} className="rounded-xl border border-stone-200 dark:border-stone-800 p-2.5">
+                  <label className="mb-1.5 block text-[11px] text-stone-500">{label}</label>
+                  <input type="color" aria-label={label} value={customConfig.palette[key]}
+                    onChange={(e) => { setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } }); setLook('custom'); }}
+                    className="h-9 w-9 cursor-pointer rounded border-0 bg-transparent" />
+                </div>
               ))}
             </div>
-          </div>
-          <button
-            type="button"
-            disabled={savingDraft}
-            onClick={() => void saveCustomDraft()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
-          >
-            <Palette className="w-4 h-4" />
-            {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ مسودة التخصيص واطلب التفعيل', 'Save customization draft & request activation')}
-          </button>
-        </div>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-bold" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
+                <select id="custom-font" value={customConfig.font} onChange={(e) => { setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont }); setLook('custom'); }} className={inputCls}>
+                  {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
+                    <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-bold" htmlFor="custom-order">{t(language, 'ترتيب الأقسام', 'Section order')}</label>
+                <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => { setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder }); setLook('custom'); }} className={inputCls}>
+                  {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
+                    <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-bold" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
+                <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => { setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle }); setLook('custom'); }} className={inputCls}>
+                  {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
+                    <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </details>
 
+          <div className="rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-4">
+            <h3 className="flex items-center gap-2.5 text-base font-black">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#171512] text-sm font-black text-[#C9A227]">3</span>
+              {t(language, 'الحالة والدفع والتفعيل', 'Status, payment & activation')}
+            </h3>
+            {look === 'standard' ? (
+              <p className="mt-2 ps-9 text-sm text-stone-600 dark:text-stone-400">
+                {t(language, 'اخترت القالب العادي المجاني. اضغط «حفظ» أسفل الصفحة ويراه عميلك مباشرة.', 'You picked the free standard template. Press Save below and customers see it immediately.')}
+              </p>
+            ) : (
+              <div className="mt-2 ps-9 space-y-3">
+                <p className="text-sm text-stone-600 dark:text-stone-400">
+                  {look === 'custom'
+                    ? t(language, 'مسودة تخصيصك لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Your customization draft reaches customers only after payment and owner activation.')
+                    : t(language, `قالب «${selectedPaid?.nameAr ?? ''}» لا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.`, 'This template reaches customers only after payment and owner activation.')}
+                  {' '}{t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}.
+                  {' '}{t(language, 'الحالة:', 'Status:')}{' '}
+                  <span className="font-black">{t(language,
+                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? 'custom-design' : look)].ar,
+                    TEMPLATE_STATE_LABELS[templateStateFor(templateRequests, look === 'custom' ? 'custom-design' : look)].en)}</span>
+                </p>
+                <div>
+                  <label className="mb-1 block text-sm font-bold" htmlFor="template-notes">{t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}</label>
+                  <textarea id="template-notes" rows={2} value={templateNotes} onChange={(e) => setTemplateNotes(e.target.value)}
+                    placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
+                    className={inputCls} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {look === 'custom' ? (
+                    <button type="button" disabled={savingDraft} onClick={() => void saveCustomDraft()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#8A6508] disabled:opacity-50">
+                      <Palette className="h-4 w-4" />
+                      {savingDraft ? t(language, 'جارٍ حفظ المسودة...', 'Saving draft...') : t(language, 'احفظ المسودة واطلب التفعيل', 'Save draft & request activation')}
+                    </button>
+                  ) : selectedPaid && (templateStateFor(templateRequests, selectedPaid.id) === 'available' || templateStateFor(templateRequests, selectedPaid.id) === 'rejected') ? (
+                    <button type="button" disabled={requestingTemplateId === selectedPaid.id} onClick={() => void requestPaidTemplate(selectedPaid)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#8A6508] disabled:opacity-50">
+                      <Sparkles className="h-4 w-4" />
+                      {requestingTemplateId === selectedPaid.id ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...') : t(language, 'اطلب هذا القالب', 'Request this template')}
+                    </button>
+                  ) : null}
+                  <a href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: look === 'custom' ? 'custom' : 'premium', notes: `${look === 'custom' ? 'تخصيص خاص' : selectedPaid?.nameAr ?? ''}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
+                    target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#C9A227] px-5 py-2.5 text-sm font-bold hover:bg-[#C9A227]/10">
+                    <MessageCircle className="h-4 w-4" />
+                    {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -833,108 +849,6 @@ export const StoreProfileSection: React.FC<{
           </div>
         </div>
 
-        <fieldset>
-          <legend className="text-sm font-bold">
-            {t(language, 'قالب متجرك وألوانه (العادي)', 'Your store template & colors (standard)')}
-            <span className="ms-2 inline-flex px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[11px] font-black align-middle">
-              {t(language, 'مجاني', 'Free')}
-            </span>
-          </legend>
-          <p className={fieldHelp}>{t(language, 'القوالب والألوان العادية مجانية: اختر شكلاً جاهزاً بضغطة واحدة، وشاهد النتيجة في المعاينة مباشرة.', 'Standard templates and colors are free: pick a ready look in one tap and see it in the preview instantly.')}</p>
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {IDENTITY_PRESETS.map((preset) => {
-              const active = samePalette(palette, preset.palette);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => { setPalette(preset.palette); markDirty(); }}
-                  className={`text-start p-3.5 rounded-2xl border-2 transition ${active ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}
-                >
-                  <span className="flex items-center gap-1.5 mb-2" aria-hidden="true">
-                    {[preset.palette.primary, preset.palette.secondary, preset.palette.accent, preset.palette.surface].map((c) => (
-                      <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
-                    ))}
-                    {active && <Check className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />}
-                  </span>
-                  <span className="block text-sm font-bold">{t(language, preset.nameAr, preset.nameEn)}</span>
-                  <span className="block text-xs text-stone-500 mt-0.5">{t(language, preset.descAr, preset.descEn)}</span>
-                </button>
-              );
-            })}
-            {suggestions.length > 0 && (
-              <button
-                type="button"
-                aria-pressed={palette.acceptedFromLogo}
-                onClick={() => {
-                  const next = suggestions[suggestionIdx] ?? suggestions[0];
-                  setPalette({ ...next, acceptedFromLogo: true });
-                  markDirty();
-                }}
-                className={`text-start p-3.5 rounded-2xl border-2 transition ${palette.acceptedFromLogo ? 'border-[#C9A227] bg-[#FAF7F0] dark:bg-stone-950' : 'border-stone-200 dark:border-stone-800 hover:border-[#C9A227]/60'}`}
-              >
-                <span className="flex items-center gap-1.5 mb-2" aria-hidden="true">
-                  {[suggestions[suggestionIdx]?.primary, suggestions[suggestionIdx]?.secondary, suggestions[suggestionIdx]?.accent, suggestions[suggestionIdx]?.surface]
-                    .filter(Boolean)
-                    .map((c) => (
-                      <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
-                    ))}
-                  <Palette className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
-                </span>
-                <span className="block text-sm font-bold">{t(language, 'ألوان من شعاري', 'Colors from my logo')}</span>
-                <span className="block text-xs text-stone-500 mt-0.5">
-                  {t(language, 'ألوان مقترحة تلقائياً من شعارك.', 'Colors suggested automatically from your logo.')}
-                </span>
-                {suggestions.length > 1 && (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    className="inline-block mt-2 text-xs font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const nextIdx = (suggestionIdx + 1) % suggestions.length;
-                      setSuggestionIdx(nextIdx);
-                      setPalette({ ...suggestions[nextIdx], acceptedFromLogo: true });
-                      markDirty();
-                    }}
-                  >
-                    {t(language, `جرّب اقتراحاً آخر (${suggestionIdx + 1}/${suggestions.length})`, `Try another (${suggestionIdx + 1}/${suggestions.length})`)}
-                  </span>
-                )}
-              </button>
-            )}
-          </div>
-
-          <details className="mt-4 rounded-xl border border-stone-200 dark:border-stone-800 p-3.5">
-            <summary className="cursor-pointer text-sm font-bold">{t(language, 'تخصيص الألوان بنفسي (للمتقدمين)', 'Customize colors myself (advanced)')}</summary>
-            <p className={fieldHelp}>{t(language, 'لست مضطراً لفتح هذا القسم؛ الأشكال الجاهزة أعلاه تكفي.', 'You do not need this; the ready looks above are enough.')}</p>
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(
-                [
-                  ['primary', t(language, 'لون الخلفية الداكنة', 'Dark background')],
-                  ['secondary', t(language, 'لون ثانٍ', 'Second color')],
-                  ['accent', t(language, 'لون الأزرار', 'Button color')],
-                  ['surface', t(language, 'لون خلفية الصفحة', 'Page background')],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="rounded-lg border border-stone-200 dark:border-stone-800 p-2.5">
-                  <label className="block text-[11px] text-stone-500 mb-1.5">{label}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      aria-label={label}
-                      value={palette[key]}
-                      onChange={(e) => { setPalette({ ...palette, [key]: e.target.value, acceptedFromLogo: false }); markDirty(); }}
-                      className="w-9 h-9 rounded border-0 cursor-pointer bg-transparent"
-                    />
-                    <span className="text-[11px] font-mono-num uppercase">{palette[key]}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </details>
-        </fieldset>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
@@ -968,48 +882,53 @@ export const StoreProfileSection: React.FC<{
       <div className="xl:col-span-5 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-3 xl:sticky xl:top-6">
         <h3 className="text-base font-black">{t(language, 'هكذا سيرى عميلك متجرك', 'How your customer will see your store')}</h3>
         <p className="text-xs text-stone-500">{t(language, 'معاينة مباشرة تتحدث أثناء الكتابة، قبل الحفظ.', 'A live preview that updates as you type, before saving.')}</p>
-        <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: palette.surface }}>
+        {look !== 'standard' && (
+          <p className="rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300">
+            {t(language, 'هذه معاينة القالب المختار/مسودتك فقط — لا يراها عميلك إلا بعد الدفع وتفعيل صاحب مِتجار.', 'Preview of your selected template/draft only — customers see it after payment and owner activation.')}
+          </p>
+        )}
+        <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: previewPalette.surface }}>
           {/* White header like the storefront */}
           <div className="bg-white px-4 py-3 flex items-center justify-between gap-2 border-b border-[#E8E0CF]">
             <div className="flex items-center gap-2.5 min-w-0">
               {logoDataUrl ? (
                 <img src={logoDataUrl} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-contain bg-white border border-[#E8E0CF] p-0.5 shrink-0" />
               ) : (
-                <span className="w-10 h-10 rounded-full flex items-center justify-center font-black shrink-0" style={{ backgroundColor: palette.primary, color: palette.accent }}>
+                <span className="w-10 h-10 rounded-full flex items-center justify-center font-black shrink-0" style={{ backgroundColor: previewPalette.primary, color: previewPalette.accent }}>
                   {name.trim().slice(0, 1) || 'م'}
                 </span>
               )}
               <span className="min-w-0">
                 <span className="block font-black text-sm text-[#171512] truncate">{name || t(language, 'اسم متجرك', 'Your store')}</span>
-                <span className="block text-[10px]" style={{ color: palette.accent }}>{t(language, 'الرئيسية · الوجبات المميزة · المنيو', 'Home · Featured · Menu')}</span>
+                <span className="block text-[10px]" style={{ color: previewPalette.accent }}>{t(language, 'الرئيسية · الوجبات المميزة · المنيو', 'Home · Featured · Menu')}</span>
               </span>
             </div>
-            <span className="px-3 py-1.5 rounded-full text-[11px] font-black shrink-0" style={{ backgroundColor: palette.accent, color: '#171512' }}>
+            <span className="px-3 py-1.5 rounded-full text-[11px] font-black shrink-0" style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
               {t(language, 'السلة', 'Cart')}
             </span>
           </div>
           {/* Dark hero like the storefront */}
-          <div className="px-5 py-6 text-white" style={{ background: `linear-gradient(135deg, ${palette.primary}, ${palette.secondary})` }}>
-            <div className="text-[10px] font-bold tracking-wide" style={{ color: palette.accent }}>{t(language, 'أهلاً بك في', 'Welcome to')}</div>
+          <div className="px-5 py-6 text-white" style={{ background: `linear-gradient(135deg, ${previewPalette.primary}, ${previewPalette.secondary})` }}>
+            <div className="text-[10px] font-bold tracking-wide" style={{ color: previewPalette.accent }}>{t(language, 'أهلاً بك في', 'Welcome to')}</div>
             <div className="mt-1 text-xl font-black leading-snug">{name || t(language, 'اسم متجرك', 'Your store')}</div>
             <p className="mt-1.5 text-xs leading-relaxed opacity-90">
               {description || t(language, 'وصفك القصير سيظهر هنا ليرحّب بعميلك.', 'Your short description will welcome customers here.')}
             </p>
-            <span className="inline-block mt-3 px-4 py-2 rounded-full text-xs font-black" style={{ backgroundColor: palette.accent, color: '#171512' }}>
+            <span className="inline-block mt-3 px-4 py-2 rounded-full text-xs font-black" style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
               {t(language, 'اطلب الآن', 'Order now')}
             </span>
           </div>
           {/* Product card like the storefront */}
           <div className="p-4">
-            <div className="text-center text-xs font-black mb-3" style={{ color: palette.accent }}>
+            <div className="text-center text-xs font-black mb-3" style={{ color: previewPalette.accent }}>
               {t(language, 'الوجبات المميزة', 'Featured meals')}
             </div>
             <div className="rounded-2xl bg-white border border-[#E8E0CF] overflow-hidden max-w-[240px] mx-auto">
               {sampleProduct?.imageDataUrl ? (
                 <img src={sampleProduct.imageDataUrl} alt={sampleProduct.name} referrerPolicy="no-referrer" className="h-24 w-full object-cover" />
               ) : (
-                <div className="h-24 flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 40%, ${palette.secondary}, ${palette.primary})` }}>
-                  <span className="w-12 h-12 rounded-full border-2 flex items-center justify-center font-black text-lg" style={{ borderColor: palette.accent, color: palette.accent }}>
+                <div className="h-24 flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 40%, ${previewPalette.secondary}, ${previewPalette.primary})` }}>
+                  <span className="w-12 h-12 rounded-full border-2 flex items-center justify-center font-black text-lg" style={{ borderColor: previewPalette.accent, color: previewPalette.accent }}>
                     {(sampleProduct?.name ?? name).trim().slice(0, 1) || 'م'}
                   </span>
                 </div>
@@ -1017,10 +936,10 @@ export const StoreProfileSection: React.FC<{
               <div className="p-3 text-[#171512]">
                 <div className="text-sm font-black truncate">{sampleProduct?.name ?? t(language, 'منتجك المميز', 'Your featured product')}</div>
                 <div className="mt-1 flex items-center justify-between">
-                  <span className="text-sm font-black" style={{ color: palette.accent }}>
+                  <span className="text-sm font-black" style={{ color: previewPalette.accent }}>
                     {sampleProduct ? formatCurrency(sampleProduct.basePrice, org.currency, language) : '—'}
                   </span>
-                  <span className="px-3 py-1 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: palette.primary }}>
+                  <span className="px-3 py-1 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: previewPalette.primary }}>
                     {t(language, 'اطلب الآن', 'Order now')}
                   </span>
                 </div>
