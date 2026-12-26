@@ -34,12 +34,17 @@ import {
   SUBSCRIPTION_PLANS,
   isPlatformAdminInvitation,
   resolveOrganizationManager,
+  activateTemplateRequest,
+  subscribeAllServiceRequests,
   subscribeOrganizationApplications,
   updateOrganizationApplicationStatus,
+  updateServiceRequestStatus,
+  type ServiceRequest,
   type OrganizationApplication,
   type OrganizationApplicationStatus,
 } from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
+import { paidTemplateById, templateIdFromDetails } from '../../services/storeTemplates';
 import { OrganizationDetail } from './OrganizationDetail';
 
 interface PlatformAdminDashboardProps {
@@ -113,6 +118,51 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     }
   };
 
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequest[]>([]);
+  const [serviceRequestsError, setServiceRequestsError] = useState<string | null>(null);
+  const [activatingRequestId, setActivatingRequestId] = useState<string | null>(null);
+  useEffect(() => {
+    if (session?.role !== 'platform_admin') return;
+    try {
+      return subscribeAllServiceRequests(
+        (items) => { setServiceRequests(items); setServiceRequestsError(null); },
+        () => setServiceRequestsError('تعذر تحميل طلبات الخدمات المدفوعة؛ قد تحتاج قواعد Firestore للنشر.')
+      );
+    } catch {
+      setServiceRequestsError('تعذر تحميل طلبات الخدمات المدفوعة.');
+      return undefined;
+    }
+  }, [session?.role]);
+
+  const handleServiceRequestStatus = async (req: ServiceRequest, status: ServiceRequest['status']) => {
+    try {
+      await updateServiceRequestStatus(req.id, status);
+      showToast(t(language, 'تم تحديث حالة الطلب.', 'Request status updated.'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    }
+  };
+
+  // Activation is the only moment a paid template reaches customers:
+  // confirm payment manually first (approved), then activate applies it.
+  const handleActivateTemplate = async (req: ServiceRequest) => {
+    const template = paidTemplateById(templateIdFromDetails(req.details));
+    const store = db.stores.find((st) => st.orgId === req.orgId);
+    if (!template || !store) {
+      showToast(t(language, 'تعذر العثور على القالب أو متجر المؤسسة.', 'Template or store not found.'), 'error');
+      return;
+    }
+    setActivatingRequestId(req.id);
+    try {
+      await activateTemplateRequest(req, store, template.palette);
+      showToast(t(language, `فُعّل قالب «${template.nameAr}» وصار يراه عميل المؤسسة.`, `Template "${template.nameEn}" activated for customers.`), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setActivatingRequestId(null);
+    }
+  };
+
   useEffect(() => {
     if (selectedOrgId && activeSection === 'organizations') {
       detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -155,6 +205,13 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       labelEn: 'Organization Applications',
       icon: Inbox,
       badgeCount: applications.filter((a) => a.status === 'pending').length,
+    },
+    {
+      id: 'serviceRequests',
+      labelAr: 'طلبات القوالب والخدمات',
+      labelEn: 'Template & Service Requests',
+      icon: CreditCard,
+      badgeCount: serviceRequests.filter((r) => r.status === 'pending' || r.status === 'approved').length,
     },
     {
       id: 'managers',
@@ -790,6 +847,67 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSection === 'serviceRequests' && (
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#171512] dark:text-white">
+            {t(language, 'طلبات القوالب والخدمات المدفوعة', 'Paid template & service requests')}
+          </h2>
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {t(language, 'المؤسسة تختار القالب، ولا يتفعّل ولا يراه عميلها إلا بعد تأكيدك الدفع يدوياً ثم ضغط «تفعيل القالب». «اعتماد الدفع» تعني بانتظار التفعيل، و«تفعيل القالب» يطبّقه على المتجر فوراً.', 'The organization picks a template; it is not activated and customers do not see it until you confirm payment manually and press Activate. Approving means awaiting activation; activating applies it to the store immediately.')}
+          </p>
+          {serviceRequestsError && (
+            <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-4 text-sm text-rose-700 dark:text-rose-300">{serviceRequestsError}</div>
+          )}
+          {!serviceRequestsError && serviceRequests.length === 0 ? (
+            <EmptyState icon={Inbox}
+              title={t(language, 'لا توجد طلبات بعد', 'No requests yet')}
+              description={t(language, 'عندما تختار مؤسسة قالباً مدفوعاً من قسم بيانات متجرك وشكله سيظهر طلبها هنا.', 'When an organization picks a paid template, its request will appear here.')}
+            />
+          ) : (
+            <div className="space-y-3">
+              {serviceRequests.map((req) => {
+                const org = db.organizations.find((o) => o.id === req.orgId);
+                const template = paidTemplateById(templateIdFromDetails(req.details));
+                const isTemplate = req.kind === 'premium_template' || req.kind === 'custom_template';
+                const statusAr = req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : 'مرفوض';
+                return (
+                  <div key={req.id} className="rounded-xl border border-stone-200 dark:border-stone-800 p-4 flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm">
+                        {template ? t(language, template.nameAr, template.nameEn) : req.kind}
+                        {' · '}{org?.name ?? req.orgId}
+                      </div>
+                      <div className="text-xs text-stone-500 mt-0.5 break-words">{req.details}</div>
+                      <div className="text-xs text-stone-500">{req.createdAt ? formatDateTime(req.createdAt, language) : ''} · {t(language, 'الحالة:', 'Status:')} <span className="font-black">{statusAr}</span></div>
+                    </div>
+                    {req.status === 'pending' && (
+                      <>
+                        <button type="button" onClick={() => void handleServiceRequestStatus(req, 'approved')} className="px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]">
+                          {t(language, 'اعتماد الدفع', 'Confirm payment')}
+                        </button>
+                        <button type="button" onClick={() => void handleServiceRequestStatus(req, 'rejected')} className="px-4 py-2 rounded-lg border border-rose-300 text-rose-600 text-sm font-bold">
+                          {t(language, 'رفض', 'Reject')}
+                        </button>
+                      </>
+                    )}
+                    {req.status === 'approved' && isTemplate && (
+                      <button type="button" disabled={activatingRequestId === req.id} onClick={() => void handleActivateTemplate(req)} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A] disabled:opacity-50">
+                        {activatingRequestId === req.id ? t(language, 'جارٍ التفعيل...', 'Activating...') : t(language, 'تفعيل القالب للعميل', 'Activate template for customers')}
+                      </button>
+                    )}
+                    {req.status === 'approved' && !isTemplate && (
+                      <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
+                        {t(language, 'تفعيل الخدمة', 'Activate service')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

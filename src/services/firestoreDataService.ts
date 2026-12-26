@@ -2668,3 +2668,144 @@ export async function updateOrganizationApplicationStatus(
     );
   }
 }
+
+// ------------------------------------------------ paid service requests
+// Prepared rules (serviceRequests) let an org manager create a pending
+// request for their own org and the platform admin review/activate it
+// after manual payment. No real payment is implemented.
+
+export type ServiceRequestKind =
+  | 'extra_branch'
+  | 'auto_images'
+  | 'premium_template'
+  | 'custom_template';
+export type ServiceRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated';
+
+export interface ServiceRequest {
+  id: string;
+  orgId: string;
+  kind: ServiceRequestKind;
+  amountSar: number | null;
+  details: string;
+  status: ServiceRequestStatus;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function serviceRequestFromFirestore(id: string, data: DocumentData): ServiceRequest {
+  const d = data as Raw;
+  return {
+    id,
+    orgId: asString(d.orgId),
+    kind: (['extra_branch', 'auto_images', 'premium_template', 'custom_template'].includes(
+      d.kind as string
+    )
+      ? d.kind
+      : 'premium_template') as ServiceRequestKind,
+    amountSar: typeof d.amountSar === 'number' ? d.amountSar : null,
+    details: asString(d.details),
+    status: (['pending', 'approved', 'rejected', 'activated'].includes(d.status as string)
+      ? d.status
+      : 'pending') as ServiceRequestStatus,
+    createdByUid: asString(d.createdByUid),
+    createdAt: timestampToIso(d.createdAt),
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
+export async function createServiceRequest(input: {
+  orgId: string;
+  kind: ServiceRequestKind;
+  amountSar: number | null;
+  details: string;
+  createdByUid: string;
+}): Promise<string> {
+  const db = requireDb();
+  const ref = doc(collection(db, 'serviceRequests'));
+  try {
+    await setDoc(ref, {
+      id: ref.id,
+      orgId: input.orgId,
+      kind: input.kind,
+      amountSar: input.amountSar,
+      details: input.details.slice(0, 1000),
+      status: 'pending',
+      createdByUid: input.createdByUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(
+      mapFirebaseErrorToArabic(
+        error,
+        'تعذر تسجيل الطلب في المنصة. أرسله واتساب لصاحب مِتجار وسيُفعَّل بعد الدفع.'
+      )
+    );
+  }
+  return ref.id;
+}
+
+export function subscribeOrgServiceRequests(
+  orgId: string,
+  onData: (items: ServiceRequest[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const db = requireDb();
+  const q = query(collection(db, 'serviceRequests'), where('orgId', '==', orgId));
+  return onSnapshot(
+    q,
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => serviceRequestFromFirestore(d.id, d.data()))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      ),
+    (err) => onError(err instanceof Error ? err : new Error(String(err)))
+  );
+}
+
+export function subscribeAllServiceRequests(
+  onData: (items: ServiceRequest[]) => void,
+  onError: (error: Error) => void
+): () => void {
+  const db = requireDb();
+  const q = query(collection(db, 'serviceRequests'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => serviceRequestFromFirestore(d.id, d.data()))),
+    (err) => onError(err instanceof Error ? err : new Error(String(err)))
+  );
+}
+
+export async function updateServiceRequestStatus(
+  id: string,
+  status: ServiceRequestStatus
+): Promise<void> {
+  const db = requireDb();
+  try {
+    await updateDoc(doc(db, 'serviceRequests', id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    throw new Error(mapFirebaseErrorToArabic(error, 'تعذر تحديث حالة الطلب. حاول مجدداً.'));
+  }
+}
+
+/**
+ * Owner activation of a paid template: this is the only moment the
+ * template reaches the customer storefront — the palette is applied
+ * to the store document, then the request is marked activated. If
+ * applying fails, the request stays un-activated (no false success).
+ */
+export async function activateTemplateRequest(
+  request: ServiceRequest,
+  store: StoreProfile,
+  palette: StoreThemePalette | null
+): Promise<void> {
+  if (palette) {
+    await saveStoreDoc({ ...store, palette, updatedAt: new Date().toISOString() });
+  }
+  await updateServiceRequestStatus(request.id, 'activated');
+}

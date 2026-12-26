@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   ExternalLink,
@@ -12,7 +12,6 @@ import {
   Plus,
   RefreshCw,
   ShoppingBag,
-  SlidersHorizontal,
   Sparkles,
   Link2,
   Trash2,
@@ -37,8 +36,20 @@ import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
 import {
   SUBSCRIPTION_PLANS,
+  createServiceRequest,
+  subscribeOrgServiceRequests,
+  type ServiceRequest,
   type SubscriptionPlanId,
 } from '../../../services/firestoreDataService';
+import {
+  PAID_STORE_TEMPLATES,
+  TEMPLATE_PRICE_LABEL_AR,
+  TEMPLATE_PRICE_LABEL_EN,
+  TEMPLATE_STATE_LABELS,
+  templateRequestDetails,
+  templateStateFor,
+  type PaidStoreTemplate,
+} from '../../../services/storeTemplates';
 import {
   branchRequestUrl,
   extraBranchFeeLabelAr,
@@ -347,7 +358,7 @@ export const StoreProfileSection: React.FC<{
   onOpenStorefront: (slug: string) => void;
 }> = ({ org, store, onOpenStorefront }) => {
   const { language } = useTheme();
-  const { db, updateStoreProfile } = usePlatform();
+  const { db, session, updateStoreProfile } = usePlatform();
   const { showToast } = useToast();
 
   const [name, setName] = useState(store.name);
@@ -359,6 +370,40 @@ export const StoreProfileSection: React.FC<{
   const [suggestionIdx, setSuggestionIdx] = useState<number>(store.activeSuggestionIndex);
   const [extracting, setExtracting] = useState(false);
   const [templateNotes, setTemplateNotes] = useState('');
+  const [templateRequests, setTemplateRequests] = useState<ServiceRequest[]>([]);
+  const [requestingTemplateId, setRequestingTemplateId] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      return subscribeOrgServiceRequests(org.id, setTemplateRequests, () => setTemplateRequests([]));
+    } catch {
+      setTemplateRequests([]);
+      return undefined;
+    }
+  }, [org.id]);
+  const requestPaidTemplate = async (template: PaidStoreTemplate) => {
+    if (!session?.userId) {
+      showToast(t(language, 'سجّل الدخول أولاً لإرسال طلب القالب.', 'Sign in first to request a template.'), 'error');
+      return;
+    }
+    setRequestingTemplateId(template.id);
+    try {
+      await createServiceRequest({
+        orgId: org.id,
+        kind: template.kind,
+        amountSar: null,
+        details: templateRequestDetails(template, templateNotes),
+        createdByUid: session.userId,
+      });
+      showToast(
+        t(language, 'سُجّل طلب القالب: بانتظار الدفع، ولن يظهر لعميلك إلا بعد تفعيل صاحب مِتجار. أكمل الدفع معه واتساب.', 'Template request recorded: awaiting payment. Customers will not see it until the METJAR owner activates it. Complete payment with him on WhatsApp.'),
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error', 'error');
+    } finally {
+      setRequestingTemplateId(null);
+    }
+  };
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -657,13 +702,14 @@ export const StoreProfileSection: React.FC<{
           </details>
         </fieldset>
 
-        {/* Paid design requests (محمد 2026-12-26): price by design,
-            agreed with the owner on WhatsApp — no invented price. */}
+        {/* Paid template gallery (محمد 2026-12-26): the org picks a
+            template, but it reaches customers only after payment and
+            platform-owner activation. Standard above is free/immediate. */}
         <div className="space-y-3">
           <div>
-            <h3 className="text-sm font-bold">{t(language, 'تصميم أرقى من العادي؟', 'Want a finer design?')}</h3>
+            <h3 className="text-sm font-bold">{t(language, 'معرض القوالب الممتازة', 'Premium template gallery')}</h3>
             <p className={fieldHelp}>
-              {t(language, 'القالب العادي أعلاه مجاني ويعمل كما هو. التصميم الممتاز وتخصيص القالب خدمتان بطلب مدفوع، والسعر حسب التصميم المطلوب يُتفق عليه مع صاحب مِتجار قبل التنفيذ.', 'The standard template above is free. Premium design and template customization are paid requests; the price depends on the design and is agreed with the METJAR owner before work starts.')}
+              {t(language, 'اختر القالب المناسب لمؤسستك. القالب العادي أعلاه مجاني ويعمل مباشرة. القالب المدفوع لا يتفعّل ولا يراه عميلك إلا بعد الدفع وتفعيل صاحب مِتجار له من لوحته. السعر حسب القالب/التصميم يُتفق عليه معه قبل التنفيذ.', 'Pick the template that suits your organization. The standard template above is free and immediate. A paid template is not activated and customers do not see it until payment and activation by the METJAR owner. Price by template/design, agreed with him first.')}
             </p>
           </div>
           <div>
@@ -680,51 +726,59 @@ export const StoreProfileSection: React.FC<{
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(
-              [
-                {
-                  kind: 'premium' as const,
-                  icon: Sparkles,
-                  titleAr: 'تصميم ممتاز',
-                  titleEn: 'Premium design',
-                  descAr: 'قالب أرقى من العادي بتصميم خاص لمتجرك. السعر حسب التصميم.',
-                  descEn: 'A finer template designed for your store. Price by design.',
-                },
-                {
-                  kind: 'custom' as const,
-                  icon: SlidersHorizontal,
-                  titleAr: 'تخصيص قالب',
-                  titleEn: 'Template customization',
-                  descAr: 'تعديلات خاصة على قالبك الحالي كما تطلبها. السعر حسب التصميم.',
-                  descEn: 'Custom changes to your current template. Price by design.',
-                },
-              ]
-            ).map((card) => (
-              <div key={card.kind} className="p-4 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 space-y-2">
-                <div className="flex items-center gap-2">
-                  <card.icon className="w-5 h-5 text-[#8A6508] dark:text-[#C9A227]" />
-                  <span className="text-sm font-black">{t(language, card.titleAr, card.titleEn)}</span>
-                  <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
-                    {t(language, 'بطلب مدفوع', 'Paid request')}
-                  </span>
+            {PAID_STORE_TEMPLATES.map((template) => {
+              const state = templateStateFor(templateRequests, template.id);
+              const stateLabel = TEMPLATE_STATE_LABELS[state];
+              const canRequest = state === 'available' || state === 'rejected';
+              return (
+                <div key={template.id} className={`p-4 rounded-2xl border-2 space-y-2 ${state === 'active' ? 'border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950'}`}>
+                  {template.palette && (
+                    <span className="flex items-center gap-1.5" aria-hidden="true">
+                      {[template.palette.primary, template.palette.secondary, template.palette.accent, template.palette.surface].map((c) => (
+                        <span key={c} className="w-6 h-6 rounded-full border border-stone-300/70" style={{ backgroundColor: c }} />
+                      ))}
+                      <Sparkles className="w-4 h-4 ms-auto text-[#8A6508] dark:text-[#C9A227]" />
+                    </span>
+                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-black">{t(language, template.nameAr, template.nameEn)}</span>
+                    <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
+                      {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-500 leading-relaxed">{t(language, template.descAr, template.descEn)}</p>
+                  <p className="text-xs font-black">
+                    {t(language, 'الحالة: ', 'Status: ')}
+                    <span className={state === 'active' ? 'text-emerald-700 dark:text-emerald-400' : state === 'rejected' ? 'text-rose-600' : 'text-amber-700 dark:text-amber-400'}>
+                      {t(language, stateLabel.ar, stateLabel.en)}
+                    </span>
+                  </p>
+                  {canRequest ? (
+                    <button
+                      type="button"
+                      disabled={requestingTemplateId === template.id}
+                      onClick={() => void requestPaidTemplate(template)}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508] disabled:opacity-50"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      {requestingTemplateId === template.id
+                        ? t(language, 'جارٍ تسجيل الطلب...', 'Recording request...')
+                        : t(language, 'اختر هذا القالب واطلبه', 'Choose & request this template')}
+                    </button>
+                  ) : (
+                    <a
+                      href={premiumTemplateRequestUrl({ orgName: org.name, storeName: store.name, kind: template.kind === 'custom_template' ? 'custom' : 'premium', notes: `${template.nameAr}${templateNotes.trim() ? ` — ${templateNotes.trim()}` : ''}` })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#C9A227] text-sm font-bold hover:bg-[#C9A227]/10"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      {t(language, 'إكمال الدفع واتساب مع صاحب مِتجار', 'Complete payment on WhatsApp')}
+                    </a>
+                  )}
                 </div>
-                <p className="text-xs text-stone-500 leading-relaxed">{t(language, card.descAr, card.descEn)}</p>
-                <a
-                  href={premiumTemplateRequestUrl({
-                    orgName: org.name,
-                    storeName: store.name,
-                    kind: card.kind,
-                    notes: templateNotes,
-                  })}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  {t(language, 'اطلب واتساب', 'Request on WhatsApp')}
-                </a>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
