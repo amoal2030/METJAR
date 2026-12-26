@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Barcode,
+  CakeSlice,
+  Check,
   CheckCircle2,
   History,
   Languages,
   LogOut,
   MapPin,
+  MessageCircle,
   Minus,
   Moon,
   Package,
@@ -18,6 +22,7 @@ import {
   User,
   UtensilsCrossed,
   ShoppingBag,
+  Stethoscope,
   Sun,
   Tag,
   Trash2,
@@ -57,6 +62,12 @@ import {
   addCartLine,
 } from '../../services/storefrontLogic';
 import { checkoutEligibility } from '../../services/checkoutGuard';
+import {
+  bannerAppliesToBranch,
+  productBarcode,
+  resolveBusinessType,
+  stripBarcodeMarker,
+} from '../../services/businessTypes';
 import { mapFirebaseErrorToArabic } from '../../services/firebaseErrors';
 
 interface CartLineItem {
@@ -133,6 +144,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const store = dbStore ?? resolved?.store;
   const org = dbOrg ?? resolved?.org;
+  // Business-type profile drives terminology and sections: a buffet has
+  // no barcode, a grocery/pharmacy does, a bakery takes custom orders,
+  // and a hospital books appointments instead of selling products.
+  const profile = resolveBusinessType(org?.businessType);
 
   const branches = useMemo(() => {
     if (!org) return [];
@@ -180,6 +195,24 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
+  // Bakery custom-order and hospital appointment forms. Both only open
+  // the branch's WhatsApp (or a call) with a prepared message — nothing
+  // is saved as an order/booking in the platform. Declared with the
+  // other hooks, above the early returns (React #310).
+  const [customOrder, setCustomOrder] = useState({
+    occasion: '',
+    cakeText: '',
+    date: '',
+    name: '',
+    phone: '',
+  });
+  const [appointment, setAppointment] = useState({
+    name: '',
+    phone: '',
+    clinic: '',
+    date: '',
+    note: '',
+  });
   // The customer's own orders, live from Firestore (rules only allow
   // listing orders whose customerUid is the signed-in user), so
   // tracking survives refresh and reflects manager status changes.
@@ -316,6 +349,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const activeBanners = org
     ? banners.filter((b) => {
         if (b.orgId !== org.id || !b.isActive) return false;
+        // Branch-scoped announcements only show at their own branch;
+        // unscoped ones apply to every branch.
+        if (!bannerAppliesToBranch(b, activeBranch?.id)) return false;
         const now = new Date();
         if (b.startDate && new Date(b.startDate) > now) return false;
         if (b.endDate) {
@@ -387,7 +423,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       return (
-        product.name.toLowerCase().includes(q) || product.description.toLowerCase().includes(q)
+        product.name.toLowerCase().includes(q) ||
+        stripBarcodeMarker(product.description).toLowerCase().includes(q) ||
+        // Grocery/pharmacy shelves are searched by barcode too; other
+        // types (a buffet above all) never match on a barcode.
+        (profile.barcode && productBarcode(product.description).toLowerCase().includes(q))
       );
     }
     return true;
@@ -471,6 +511,126 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     );
   }
 
+  // Switching branch clears the cart (prices/availability are per
+  // branch) and re-resolves pickup/delivery for the new branch.
+  const switchBranch = (branchId: string) => {
+    const nextBranch = branches.find((b) => b.id === branchId);
+    if (!nextBranch || nextBranch.id === activeBranch?.id) return;
+    setSelectedBranchId(nextBranch.id);
+    setFulfillmentType((current) => resolveFulfillmentType(nextBranch, current));
+    setCart([]);
+  };
+
+  // Scope badge for announcements/offers: «كل الفروع» or the branch name.
+  const bannerScopeLabel = (banner: Banner): string => {
+    if (banner.targetType === 'branch' && banner.targetId) {
+      const branch = branches.find((b) => b.id === banner.targetId);
+      return branch
+        ? t(language, `فرع ${branch.name}`, `${branch.name} branch`)
+        : t(language, 'فرع محدد', 'Specific branch');
+    }
+    return t(language, 'كل الفروع', 'All branches');
+  };
+  const offerScopeLabel = (offer: (typeof activeOffers)[number]): string => {
+    if (offer.branchIds.length === 0) return t(language, 'كل الفروع', 'All branches');
+    const names = offer.branchIds
+      .map((id) => branches.find((b) => b.id === id)?.name)
+      .filter(Boolean);
+    return names.length > 0
+      ? t(language, `فرع ${names.join('، ')}`, `${names.join(', ')} branch`)
+      : t(language, 'فروع محددة', 'Specific branches');
+  };
+  const offerValueLabel = (offer: (typeof activeOffers)[number]): string => {
+    if (offer.discountType === 'percentage') {
+      return t(language, `خصم ${offer.discountValue}%`, `${offer.discountValue}% off`);
+    }
+    if (offer.discountType === 'fixed') {
+      return t(
+        language,
+        `خصم ${formatCurrency(offer.discountValue, org.currency, language)}`,
+        `${formatCurrency(offer.discountValue, org.currency, language)} off`
+      );
+    }
+    return t(
+      language,
+      `سعر خاص ${formatCurrency(offer.discountValue, org.currency, language)}`,
+      `Special price ${formatCurrency(offer.discountValue, org.currency, language)}`
+    );
+  };
+
+  // Branch WhatsApp number, cleaned for wa.me: digits only, Saudi local
+  // 05xxxxxxxx / 5xxxxxxxx normalized to 9665xxxxxxxx, 00-prefix dropped.
+  const branchWhatsappNumber = ((): string => {
+    let digits = (activeBranch?.phone ?? '').replace(/\D/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.startsWith('0') && digits.length === 10) digits = `966${digits.slice(1)}`;
+    else if (digits.startsWith('5') && digits.length === 9) digits = `966${digits}`;
+    // A Saudi landline (9661…) has no WhatsApp: fall back to a call.
+    if (digits.startsWith('966')) return /^9665\d{8}$/.test(digits) ? digits : '';
+    return digits.length >= 10 ? digits : '';
+  })();
+  // Opens the branch WhatsApp with a prepared message; with no usable
+  // WhatsApp number it falls back to a plain call to the branch.
+  const openBranchContact = (lines: string[]) => {
+    if (branchWhatsappNumber) {
+      window.open(
+        `https://wa.me/${branchWhatsappNumber}?text=${encodeURIComponent(lines.join('\n'))}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    } else if (activeBranch?.phone) {
+      window.location.href = `tel:${activeBranch.phone}`;
+    }
+  };
+  const contactButtonLabel = branchWhatsappNumber
+    ? t(language, 'إرسال عبر واتساب الفرع', 'Send via branch WhatsApp')
+    : t(language, 'اتصال بالفرع', 'Call the branch');
+  const formInputClass =
+    'w-full rounded-xl border border-store-accent/25 bg-white px-4 py-3 text-sm outline-none transition focus:border-store-accent focus:ring-4 focus:ring-store-accent/15 dark:border-stone-700 dark:bg-stone-950';
+  const formLabelClass = 'mb-1.5 block text-xs font-black text-store-primary dark:text-stone-100';
+
+  const handleCustomOrderSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    openBranchContact([
+      t(language, `طلب خاص من ${store.name}`, `Custom order from ${store.name}`),
+      ...(activeBranch
+        ? [t(language, `الفرع: ${activeBranch.name}`, `Branch: ${activeBranch.name}`)]
+        : []),
+      ...(customOrder.occasion.trim()
+        ? [t(language, `المناسبة: ${customOrder.occasion.trim()}`, `Occasion: ${customOrder.occasion.trim()}`)]
+        : []),
+      ...(customOrder.cakeText.trim()
+        ? [t(language, `النص على الكيكة: ${customOrder.cakeText.trim()}`, `Text on the cake: ${customOrder.cakeText.trim()}`)]
+        : []),
+      ...(customOrder.date
+        ? [t(language, `التاريخ المطلوب: ${customOrder.date}`, `Requested date: ${customOrder.date}`)]
+        : []),
+      t(language, `الاسم: ${customOrder.name.trim()}`, `Name: ${customOrder.name.trim()}`),
+      t(language, `الجوال: ${customOrder.phone.trim()}`, `Phone: ${customOrder.phone.trim()}`),
+    ]);
+  };
+
+  const handleAppointmentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    openBranchContact([
+      t(language, `طلب حجز موعد في ${store.name}`, `Appointment request at ${store.name}`),
+      ...(activeBranch
+        ? [t(language, `الفرع: ${activeBranch.name}`, `Branch: ${activeBranch.name}`)]
+        : []),
+      t(language, `الاسم: ${appointment.name.trim()}`, `Name: ${appointment.name.trim()}`),
+      t(language, `الجوال: ${appointment.phone.trim()}`, `Phone: ${appointment.phone.trim()}`),
+      ...(appointment.clinic.trim()
+        ? [t(language, `العيادة/الطبيب: ${appointment.clinic.trim()}`, `Clinic/doctor: ${appointment.clinic.trim()}`)]
+        : []),
+      ...(appointment.date
+        ? [t(language, `التاريخ المفضل: ${appointment.date}`, `Preferred date: ${appointment.date}`)]
+        : []),
+      ...(appointment.note.trim()
+        ? [t(language, `ملاحظة: ${appointment.note.trim()}`, `Note: ${appointment.note.trim()}`)]
+        : []),
+    ]);
+  };
+
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
     setModalQty(1);
@@ -489,6 +649,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
 
   const handleBannerClick = (banner: Banner) => {
+    // A hospital has no catalog/cart: announcement clicks lead to the
+    // appointment section instead of product/offer targets.
+    if (profile.appointments) {
+      document
+        .getElementById('store-appointments')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     if (banner.targetType === 'category' && banner.targetId) {
       setSelectedCategoryId(banner.targetId);
       setSearchQuery('');
@@ -496,12 +664,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         .getElementById('store-menu')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (banner.targetType === 'branch' && banner.targetId) {
-      const targetBranch = branches.find((b) => b.id === banner.targetId);
-      if (targetBranch) {
-        setSelectedBranchId(targetBranch.id);
-        setFulfillmentType((current) => resolveFulfillmentType(targetBranch, current));
-        setCart([]);
-      }
+      switchBranch(banner.targetId);
     } else if (banner.targetType === 'product' && banner.targetId) {
       // Search the branch catalog BEFORE the category/search filter: a
       // banner product outside the current filter must still open.
@@ -549,9 +712,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           );
           return;
         }
-        setSelectedBranchId(targetBranch.id);
-        setFulfillmentType((current) => resolveFulfillmentType(targetBranch, current));
-        setCart([]);
+        switchBranch(targetBranch.id);
       }
       setSelectedCategoryId('all');
       setSearchQuery('');
@@ -753,13 +914,25 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const navItems = [
-    { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
-    { id: 'store-featured', ar: 'الوجبات المميزة', en: 'Featured' },
-    { id: 'store-menu', ar: 'المنيو', en: 'Menu' },
-    { id: 'store-about', ar: 'من نحن', en: 'About' },
-    { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
-  ];
+  const navItems = profile.appointments
+    ? [
+        { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
+        { id: 'store-branches', ar: 'فروعنا', en: 'Branches' },
+        { id: 'store-appointments', ar: profile.featuredAr, en: profile.featuredEn },
+        { id: 'store-about', ar: 'من نحن', en: 'About' },
+        { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
+      ]
+    : [
+        { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
+        { id: 'store-branches', ar: 'فروعنا', en: 'Branches' },
+        { id: 'store-featured', ar: profile.featuredAr, en: profile.featuredEn },
+        { id: 'store-menu', ar: profile.catalogAr, en: profile.catalogEn },
+        ...(profile.customOrder
+          ? [{ id: 'store-custom-order', ar: 'طلب خاص', en: 'Custom order' }]
+          : []),
+        { id: 'store-about', ar: 'من نحن', en: 'About' },
+        { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
+      ];
 
   const renderProductCard = (
     { product, pricing }: (typeof visibleBranchProducts)[number],
@@ -789,7 +962,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-store-surface text-3xl font-black text-store-accent-ink shadow-xl">
               {product.name.trim().slice(0, 1) || 'م'}
             </div>
-            <UtensilsCrossed className="absolute bottom-4 end-4 h-5 w-5 text-store-accent/80" />
+            {profile.barcode ? (
+              <Package className="absolute bottom-4 end-4 h-5 w-5 text-store-accent/80" />
+            ) : (
+              <UtensilsCrossed className="absolute bottom-4 end-4 h-5 w-5 text-store-accent/80" />
+            )}
           </div>
         )}
         {pricing.appliedOffer && (
@@ -801,14 +978,26 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <div className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex-1">
           <h3 className="text-base font-black leading-7 text-store-primary dark:text-white">{product.name}</h3>
-          {product.description ? (
+          {stripBarcodeMarker(product.description) ? (
             <p className="mt-1 line-clamp-2 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
-              {product.description}
+              {stripBarcodeMarker(product.description)}
             </p>
           ) : (
             <p className="mt-1 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
-              {t(language, 'محضّر بعناية في فرعنا، ويصلك طازجاً.', 'Prepared with care at our branch and served fresh.')}
+              {profile.barcode
+                ? t(
+                    language,
+                    `متاح الآن في ${activeBranch?.name ?? store.name}.`,
+                    `Available now at ${activeBranch?.name ?? store.name}.`
+                  )
+                : t(language, 'محضّر بعناية في فرعنا، ويصلك طازجاً.', 'Prepared with care at our branch and served fresh.')}
             </p>
+          )}
+          {profile.barcode && productBarcode(product.description) && (
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-store-surface px-2.5 py-1 text-[11px] font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
+              <Barcode className="h-3.5 w-3.5" />
+              <span dir="ltr" className="font-mono-num">{productBarcode(product.description)}</span>
+            </span>
           )}
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-store-accent/20 pt-4 dark:border-stone-800">
@@ -899,24 +1088,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                scrollToSection('store-menu');
-                window.setTimeout(() => document.getElementById('store-search')?.focus(), 450);
-              }}
-              className="rounded-full p-2.5 transition hover:bg-store-surface hover:text-store-accent-ink dark:hover:bg-stone-800"
-              aria-label={t(language, 'بحث', 'Search')}
-            >
-              <Search className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setTrackingOpen(true)}
-              className="hidden rounded-full px-3 py-2 text-xs font-black transition hover:bg-store-surface hover:text-store-accent-ink dark:hover:bg-stone-800 sm:block"
-            >
-              {t(language, 'تتبع الطلب', 'Track order')}
-            </button>
+            {!profile.appointments && (
+              <button
+                type="button"
+                onClick={() => {
+                  scrollToSection('store-menu');
+                  window.setTimeout(() => document.getElementById('store-search')?.focus(), 450);
+                }}
+                className="rounded-full p-2.5 transition hover:bg-store-surface hover:text-store-accent-ink dark:hover:bg-stone-800"
+                aria-label={t(language, 'بحث', 'Search')}
+              >
+                <Search className="h-5 w-5" />
+              </button>
+            )}
+            {!profile.appointments && (
+              <button
+                type="button"
+                onClick={() => setTrackingOpen(true)}
+                className="hidden rounded-full px-3 py-2 text-xs font-black transition hover:bg-store-surface hover:text-store-accent-ink dark:hover:bg-stone-800 sm:block"
+              >
+                {t(language, 'تتبع الطلب', 'Track order')}
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleLanguage}
@@ -943,19 +1136,21 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             >
               <User className="h-5 w-5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="relative rounded-full bg-store-accent p-2.5 text-store-on-accent shadow-sm transition hover:bg-store-accent-ink"
-              aria-label={t(language, 'سلة المشتريات', 'Cart')}
-            >
-              <ShoppingBag className="h-5 w-5" />
-              {cartCount > 0 && (
-                <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-store-primary px-1 text-[10px] font-black text-store-on-primary">
-                  {cartCount}
-                </span>
-              )}
-            </button>
+            {!profile.appointments && (
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="relative rounded-full bg-store-accent p-2.5 text-store-on-accent shadow-sm transition hover:bg-store-accent-ink"
+                aria-label={t(language, 'سلة المشتريات', 'Cart')}
+              >
+                <ShoppingBag className="h-5 w-5" />
+                {cartCount > 0 && (
+                  <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-store-primary px-1 text-[10px] font-black text-store-on-primary">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
         <nav
@@ -972,13 +1167,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {t(language, item.ar, item.en)}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setTrackingOpen(true)}
-            className="whitespace-nowrap text-xs font-black text-store-accent-ink dark:text-store-accent"
-          >
-            {t(language, 'تتبع الطلب', 'Track order')}
-          </button>
+          {!profile.appointments && (
+            <button
+              type="button"
+              onClick={() => setTrackingOpen(true)}
+              className="whitespace-nowrap text-xs font-black text-store-accent-ink dark:text-store-accent"
+            >
+              {t(language, 'تتبع الطلب', 'Track order')}
+            </button>
+          )}
         </nav>
       </header>
 
@@ -995,30 +1192,52 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <h1 className="max-w-2xl text-4xl font-black leading-[1.25] tracking-tight sm:text-5xl lg:text-6xl">
               {store.description?.trim()
                 ? store.name
-                : t(language, 'وجبات رئيسية بنكهة فاخرة، تصلك ساخنة', 'Signature dishes with a luxurious taste, served hot')}
+                : profile.id === 'restaurant' || profile.id === 'buffet'
+                  ? t(language, 'وجبات رئيسية بنكهة فاخرة، تصلك ساخنة', 'Signature dishes with a luxurious taste, served hot')
+                  : t(language, profile.catalogAr, profile.catalogEn)}
             </h1>
             <p className="mt-5 max-w-xl text-base leading-8 text-stone-300">
               {store.description?.trim() ||
-                t(
-                  language,
-                  `في ${store.name} تُعدّ أطباقنا بعناية وبأجود المكونات، لتستمتع بمائدة راقية في بيتك.`,
-                  `At ${store.name}, our dishes are prepared with care and the finest ingredients for a refined table at home.`
-                )}
+                (profile.appointments
+                  ? t(
+                      language,
+                      `في ${store.name} اختر فرعك واطلب حجز موعدك في العيادة أو لدى الطبيب الذي تريده.`,
+                      `At ${store.name}, choose your branch and request an appointment with the clinic or doctor you need.`
+                    )
+                  : profile.id === 'restaurant' || profile.id === 'buffet'
+                    ? t(
+                        language,
+                        `في ${store.name} تُعدّ أطباقنا بعناية وبأجود المكونات، لتستمتع بمائدة راقية في بيتك.`,
+                        `At ${store.name}, our dishes are prepared with care and the finest ingredients for a refined table at home.`
+                      )
+                    : t(
+                        language,
+                        `تصفح ${profile.catalogAr} في ${store.name} واختر فرعك الأقرب.`,
+                        `Browse ${profile.catalogEn.toLowerCase()} at ${store.name} and choose your nearest branch.`
+                      ))}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() => scrollToSection('store-menu')}
+                onClick={() =>
+                  scrollToSection(profile.appointments ? 'store-appointments' : 'store-menu')
+                }
                 className="rounded-full bg-store-accent px-7 py-3 text-sm font-black text-store-on-accent shadow-lg shadow-store-accent/20 transition hover:bg-store-accent-ink"
               >
-                {t(language, 'اطلب الآن', 'Order now')}
+                {profile.appointments
+                  ? t(language, profile.featuredAr, profile.featuredEn)
+                  : t(language, 'اطلب الآن', 'Order now')}
               </button>
               <button
                 type="button"
-                onClick={() => scrollToSection('store-featured')}
+                onClick={() =>
+                  scrollToSection(profile.appointments ? 'store-branches' : 'store-featured')
+                }
                 className="rounded-full border border-white/25 bg-white/5 px-7 py-3 text-sm font-black text-store-on-primary transition hover:border-store-accent hover:text-store-accent-on-primary"
               >
-                {t(language, 'الوجبات المميزة', 'Featured dishes')}
+                {profile.appointments
+                  ? t(language, 'اختر فرعك', 'Choose your branch')
+                  : t(language, profile.featuredAr, profile.featuredEn)}
               </button>
             </div>
             {activeBranch && (
@@ -1062,9 +1281,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 </div>
               )}
             </div>
-            {activeOffers[0] && (
+            {!profile.appointments && activeOffers[0] && (
               <div className="absolute -bottom-5 start-6 rounded-2xl bg-store-accent px-5 py-3 text-store-on-accent shadow-xl">
-                <div className="text-[11px] font-bold">{t(language, 'عرض الفرع', 'Branch offer')}</div>
+                <div className="text-[11px] font-bold">
+                  {offerValueLabel(activeOffers[0])} · {offerScopeLabel(activeOffers[0])}
+                </div>
                 <div className="text-sm font-black">{activeOffers[0].title}</div>
               </div>
             )}
@@ -1072,179 +1293,474 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </section>
 
-      {/* Branch information strip */}
-      <section className="border-b border-store-accent/20 bg-white dark:border-stone-800 dark:bg-stone-900">
-        <div className="mx-auto grid max-w-[1280px] gap-4 px-4 py-5 sm:px-6 md:grid-cols-2 xl:grid-cols-4">
-          <label className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-store-surface text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
-              <MapPin className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
-                {t(language, 'الفرع المختار', 'Selected branch')}
+      {/* Branch picker: prominent cards before the catalog, never a
+          small buried select. One branch is a fixed fact, several are
+          tappable cards; switching clears the cart. */}
+      <section
+        id="store-branches"
+        className="scroll-mt-32 border-b border-store-accent/20 bg-white dark:border-stone-800 dark:bg-stone-900"
+      >
+        <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-2xl font-black tracking-tight text-store-accent-ink dark:text-store-accent sm:text-3xl">
+                {branches.length > 1
+                  ? t(language, 'اختر فرعك', 'Choose your branch')
+                  : t(language, 'فرعنا', 'Our branch')}
+              </h2>
+              <p className="mt-1 text-sm leading-7 text-[#6B6252] dark:text-stone-400">
+                {branches.length > 1
+                  ? profile.appointments
+                    ? t(
+                        language,
+                        'اختر الفرع الذي تريد الحجز فيه، وسيُرسل طلبك إلى واتساب ذلك الفرع.',
+                        'Pick the branch you want to book at; your request goes to that branch on WhatsApp.'
+                      )
+                    : t(
+                        language,
+                        'الأسعار والتوفر والعروض تتبع الفرع المختار. تبديل الفرع يفرّغ السلة.',
+                        'Prices, availability and offers follow the selected branch. Switching branches clears the cart.'
+                      )
+                  : t(language, 'معلومات الفرع وساعات العمل وطرق الاستلام.', 'Branch details, hours and fulfillment options.')}
+              </p>
+            </div>
+            {activeBranch && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-4 py-2 text-xs font-black text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
+                <MapPin className="h-4 w-4" />
+                {t(language, `الفرع الحالي: ${activeBranch.name}`, `Current branch: ${activeBranch.name}`)}
               </span>
-              {branches.length === 0 ? (
-                <span className="block text-sm font-black text-amber-700 dark:text-amber-300">
-                  {t(language, 'لا توجد فروع مفتوحة حالياً', 'No open branches right now')}
-                </span>
-              ) : (
-                <select
-                  value={activeBranch?.id ?? ''}
-                  onChange={(e) => {
-                    const nextBranch = branches.find((b) => b.id === e.target.value);
-                    setSelectedBranchId(e.target.value);
-                    if (nextBranch) {
-                      setFulfillmentType((current) =>
-                        resolveFulfillmentType(nextBranch, current)
-                      );
-                    }
-                    setCart([]);
-                  }}
-                  className="mt-0.5 w-full bg-transparent text-sm font-black outline-none"
-                  aria-label={t(language, 'اختيار الفرع', 'Select branch')}
-                >
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </span>
-          </label>
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-store-surface text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
-              <Clock className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
-                {t(language, 'ساعات العمل والحالة', 'Hours & status')}
-              </span>
-              <span className="block text-sm font-black">
-                {activeBranch
-                  ? `${activeBranch.workingHours} · ${t(language, 'مفتوح الآن', 'Open now')}`
-                  : t(language, 'غير متاح', 'Unavailable')}
-              </span>
-            </span>
+            )}
           </div>
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-store-surface text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
-              <Truck className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
-                {t(language, 'التوصيل والاستلام', 'Delivery & pickup')}
+
+          {branches.length === 0 ? (
+            <div className="rounded-[1.4rem] border border-dashed border-amber-300 bg-amber-50 px-6 py-10 text-center dark:border-amber-800 dark:bg-amber-950/30">
+              <Clock className="mx-auto h-9 w-9 text-amber-600 dark:text-amber-300" />
+              <p className="mt-3 text-base font-black text-amber-800 dark:text-amber-200">
+                {t(language, 'لا توجد فروع مفتوحة حالياً', 'No open branches right now')}
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-sm leading-7 text-amber-700 dark:text-amber-300">
+                {t(
+                  language,
+                  'يمكنك تصفح الصفحة الآن، ويبدأ الطلب عند فتح أحد الفروع.',
+                  'You can browse for now; ordering starts once a branch opens.'
+                )}
+              </p>
+            </div>
+          ) : (
+            <div
+              className={`grid grid-cols-1 gap-4 ${branches.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}
+              role={branches.length > 1 ? 'group' : undefined}
+              aria-label={branches.length > 1 ? t(language, 'اختيار الفرع', 'Select branch') : undefined}
+            >
+              {branches.map((branch) => {
+                const selected = branch.id === activeBranch?.id;
+                const cardClass = `relative w-full rounded-[1.4rem] border-2 p-5 text-start transition ${
+                  selected
+                    ? 'border-store-accent bg-store-accent/5 shadow-[0_14px_40px_rgb(23_21_18/0.10)] ring-4 ring-store-accent/15 dark:bg-store-accent/10'
+                    : 'border-store-accent/20 bg-white hover:-translate-y-0.5 hover:border-store-accent/70 dark:border-stone-800 dark:bg-stone-950'
+                }`;
+                const cardBody = (
+                  <>
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${
+                            selected
+                              ? 'bg-store-accent text-store-on-accent'
+                              : 'bg-store-surface text-store-accent-ink dark:bg-stone-800 dark:text-store-accent'
+                          }`}
+                        >
+                          <MapPin className="h-5 w-5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-lg font-black text-store-primary dark:text-white">
+                            {branch.name}
+                          </span>
+                          {branch.address && (
+                            <span className="block truncate text-xs font-semibold text-[#6B6252] dark:text-stone-400">
+                              {branch.address}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                      {branches.length > 1 && selected ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-store-accent px-3 py-1 text-[11px] font-black text-store-on-accent">
+                          <Check className="h-3.5 w-3.5" />
+                          {t(language, 'الفرع المختار', 'Selected')}
+                        </span>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-black text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                          <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                          {t(language, 'مفتوح', 'Open')}
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-4 flex flex-wrap gap-2 text-[11px] font-black">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                        <Clock className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
+                        {branch.workingHours || t(language, 'مفتوح الآن', 'Open now')}
+                      </span>
+                      {!profile.appointments && branch.supportsPickup && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                          <ShoppingBag className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
+                          {t(language, 'استلام من الفرع', 'Branch pickup')}
+                        </span>
+                      )}
+                      {!profile.appointments && branch.supportsDelivery && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100">
+                          <Truck className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
+                          {t(language, 'توصيل', 'Delivery')} ·{' '}
+                          {formatCurrency(branch.deliveryFee, org.currency, language)}
+                        </span>
+                      )}
+                      {!profile.appointments && !branch.supportsPickup && !branch.supportsDelivery && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                          {t(language, 'الاستلام والتوصيل غير متاحين حالياً', 'Pickup and delivery unavailable')}
+                        </span>
+                      )}
+                      {branch.phone && (
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-store-primary dark:bg-stone-800 dark:text-stone-100"
+                          dir="ltr"
+                        >
+                          <Phone className="h-3.5 w-3.5 text-store-accent-ink dark:text-store-accent" />
+                          {branch.phone}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                );
+                return branches.length > 1 ? (
+                  <button
+                    key={branch.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => switchBranch(branch.id)}
+                    className={cardClass}
+                  >
+                    {cardBody}
+                  </button>
+                ) : (
+                  <div key={branch.id} className={cardClass}>
+                    {cardBody}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeBranch && (
+            <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-xs font-bold text-[#6B6252] dark:text-stone-400">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-4 w-4 text-store-accent-ink dark:text-store-accent" />
+                {activeBranch.workingHours} · {t(language, 'مفتوح الآن', 'Open now')}
               </span>
-              <span className="block text-sm font-black">
-                {!activeBranch
-                  ? t(language, 'لا يوجد فرع مفتوح حالياً', 'No open branch right now')
-                  : activeBranch.supportsDelivery
-                    ? `${t(language, 'رسم التوصيل', 'Delivery fee')} ${formatCurrency(activeBranch.deliveryFee, org.currency, language)}`
+              {!profile.appointments && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Truck className="h-4 w-4 text-store-accent-ink dark:text-store-accent" />
+                  {activeBranch.supportsDelivery
+                    ? `${t(language, 'رسم التوصيل', 'Delivery fee')} ${formatCurrency(activeBranch.deliveryFee, org.currency, language)}${activeBranch.supportsPickup ? ` · ${t(language, 'استلام متاح', 'Pickup available')}` : ''}`
                     : activeBranch.supportsPickup
                       ? t(language, 'استلام من الفرع', 'Branch pickup')
                       : t(language, 'التوصيل والاستلام غير متاحين حالياً', 'Delivery and pickup unavailable')}
-                {activeBranch?.supportsPickup && activeBranch?.supportsDelivery
-                  ? ` · ${t(language, 'استلام متاح', 'Pickup available')}`
-                  : ''}
-              </span>
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-store-surface text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
-              <Phone className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block text-[11px] font-bold text-[#6B6252] dark:text-stone-400">
-                {t(language, 'تواصل مع الفرع', 'Branch contact')}
-              </span>
-              {activeBranch?.phone ? (
-                <a href={`tel:${activeBranch.phone}`} className="block text-sm font-black hover:text-store-accent-ink" dir="ltr">
+                </span>
+              )}
+              {activeBranch.phone && (
+                <a
+                  href={`tel:${activeBranch.phone}`}
+                  className="inline-flex items-center gap-1.5 hover:text-store-accent-ink dark:hover:text-store-accent"
+                  dir="ltr"
+                >
+                  <Phone className="h-4 w-4 text-store-accent-ink dark:text-store-accent" />
                   {activeBranch.phone}
                 </a>
-              ) : (
-                <span className="block text-sm font-black">{activeBranch?.address || store.name}</span>
               )}
-            </span>
-          </div>
+            </div>
+          )}
         </div>
       </section>
 
       <main className="mx-auto max-w-[1280px] space-y-16 px-4 py-12 sm:px-6">
-        {/* Banners */}
+        {/* Announcements, already filtered to the selected branch */}
         {activeBanners.length > 0 && (
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {activeBanners.map((banner) => (
-              <button
-                key={banner.id}
-                type="button"
-                onClick={() => handleBannerClick(banner)}
-                className="group relative flex min-h-[170px] items-end overflow-hidden rounded-[1.4rem] bg-store-primary text-start shadow-lg"
-              >
-                {banner.imageDataUrl && (
-                  <img
-                    src={banner.imageDataUrl}
-                    alt={banner.title}
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                  />
-                )}
-                <div className="relative z-10 w-full bg-gradient-to-t from-black/85 via-black/40 to-transparent p-6 text-white">
-                  <h2 className="text-xl font-black">{banner.title}</h2>
-                  {banner.description && <p className="mt-1 text-sm text-stone-200">{banner.description}</p>}
-                </div>
-              </button>
-            ))}
+          <section aria-label={t(language, 'الإعلانات', 'Announcements')}>
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+              <h2 className="text-2xl font-black tracking-tight text-store-accent-ink dark:text-store-accent">
+                {t(language, 'الإعلانات', 'Announcements')}
+              </h2>
+              {activeBranch && (
+                <span className="text-xs font-bold text-[#6B6252] dark:text-stone-400">
+                  {t(
+                    language,
+                    `إعلانات كل الفروع وفرع ${activeBranch.name}`,
+                    `All-branch and ${activeBranch.name} announcements`
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {activeBanners.map((banner) => (
+                <button
+                  key={banner.id}
+                  type="button"
+                  onClick={() => handleBannerClick(banner)}
+                  className="group relative flex min-h-[190px] items-end overflow-hidden rounded-[1.4rem] bg-store-primary text-start shadow-lg"
+                >
+                  {banner.imageDataUrl && (
+                    <img
+                      src={banner.imageDataUrl}
+                      alt={banner.title}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                    />
+                  )}
+                  <span className="absolute start-4 top-4 z-10 inline-flex items-center gap-1.5 rounded-full bg-store-accent px-3 py-1 text-[11px] font-black text-store-on-accent shadow">
+                    <MapPin className="h-3.5 w-3.5" />
+                    {bannerScopeLabel(banner)}
+                  </span>
+                  <div className="relative z-10 w-full bg-gradient-to-t from-black/85 via-black/40 to-transparent p-6 text-white">
+                    <h3 className="text-xl font-black">{banner.title}</h3>
+                    {banner.description && <p className="mt-1 text-sm text-stone-200">{banner.description}</p>}
+                  </div>
+                </button>
+              ))}
+            </div>
           </section>
         )}
 
-        {/* Offers */}
-        {activeOffers.length > 0 && (
+        {/* Offers: big cards, discount value and branch scope up front */}
+        {!profile.appointments && activeOffers.length > 0 && (
           <section id="store-offers" className="scroll-mt-32">
             {sectionHeading(
-              t(language, 'عروض الفرع', 'Branch offers'),
-              t(language, 'عروض مختارة متاحة الآن في فرعك.', 'Selected offers available now at your branch.')
+              t(language, 'العروض والخصومات', 'Offers & discounts'),
+              activeBranch
+                ? t(
+                    language,
+                    `عروض سارية الآن في فرع ${activeBranch.name}، وقيمة كل خصم ونطاقه موضّحان على بطاقته.`,
+                    `Offers live now at ${activeBranch.name}; each card shows its discount value and scope.`
+                  )
+                : t(language, 'عروض مختارة متاحة الآن.', 'Selected offers available now.')
             )}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {activeOffers.map((offer) => (
                 <div
                   key={offer.id}
                   id={`store-offer-${offer.id}`}
-                  className={`rounded-[1.3rem] border bg-store-primary p-6 text-store-on-primary shadow-lg ${
+                  className={`relative overflow-hidden rounded-[1.5rem] border-2 bg-store-primary p-7 text-store-on-primary shadow-xl ${
                     highlightedOfferId === offer.id
                       ? 'border-store-accent ring-4 ring-store-accent/50'
                       : 'border-store-accent/40'
                   }`}
                 >
-                  <Tag className="mb-4 h-6 w-6 text-store-accent" />
-                  <div className="text-lg font-black">{offer.title}</div>
-                  {offer.description && <p className="mt-2 text-sm leading-7 text-stone-300">{offer.description}</p>}
+                  <div className="pointer-events-none absolute -end-10 -top-10 h-32 w-32 rounded-full bg-store-accent/15 blur-2xl" />
+                  <div className="relative flex items-start justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-black text-store-accent-on-primary">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {offerScopeLabel(offer)}
+                    </span>
+                    <Tag className="h-7 w-7 shrink-0 text-store-accent" />
+                  </div>
+                  <div className="relative mt-5 text-4xl font-black leading-tight text-store-accent-on-primary">
+                    {offerValueLabel(offer)}
+                  </div>
+                  <div className="relative mt-2 text-xl font-black">{offer.title}</div>
+                  {offer.description && (
+                    <p className="relative mt-2 text-sm leading-7 text-stone-300">{offer.description}</p>
+                  )}
+                  <div className="relative mt-4 flex flex-wrap gap-2 text-[11px] font-bold text-stone-300">
+                    <span className="rounded-full bg-white/10 px-3 py-1">
+                      {offer.scopeType === 'all_products'
+                        ? t(language, `على كل ${profile.catalogAr}`, 'On the whole catalog')
+                        : t(language, 'على منتجات محددة', 'On selected products')}
+                    </span>
+                    {offer.endDate && (
+                      <span className="rounded-full bg-white/10 px-3 py-1">
+                        {t(language, `حتى ${offer.endDate}`, `Until ${offer.endDate}`)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           </section>
         )}
 
-        {/* Featured */}
+        {/* Hospital: doctors/appointment booking instead of a product
+            catalog and cart. The form only opens the branch WhatsApp;
+            confirmation is the hospital's, never claimed here. */}
+        {profile.appointments && (
+          <section id="store-appointments" className="scroll-mt-32">
+            {sectionHeading(
+              t(language, profile.catalogAr, profile.catalogEn),
+              t(
+                language,
+                'اكتب العيادة أو الطبيب الذي تريده واطلب حجز موعدك، وسيؤكد المستشفى الموعد بنفسه.',
+                'Name the clinic or doctor you need and request an appointment; the hospital itself confirms it.'
+              )
+            )}
+            <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+              <div className="rounded-[1.5rem] bg-store-primary p-7 text-store-on-primary shadow-xl">
+                <Stethoscope className="h-10 w-10 text-store-accent" />
+                <h3 className="mt-4 text-2xl font-black">
+                  {t(language, profile.featuredAr, profile.featuredEn)}
+                </h3>
+                <p className="mt-3 text-sm leading-8 text-stone-300">
+                  {t(
+                    language,
+                    'اختر فرعك من الأعلى أولاً، ثم املأ النموذج. يُرسل طلبك إلى واتساب الفرع المختار، ولا يُعدّ الموعد محجوزاً إلا بعد رد المستشفى وتأكيده.',
+                    'Choose your branch above first, then fill the form. Your request goes to that branch on WhatsApp, and the appointment is only booked once the hospital replies and confirms.'
+                  )}
+                </p>
+                {activeBranch && (
+                  <div className="mt-6 space-y-2 text-sm font-bold">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-store-accent" />
+                      {activeBranch.name}
+                      {activeBranch.address ? ` · ${activeBranch.address}` : ''}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-store-accent" />
+                      {activeBranch.workingHours}
+                    </div>
+                    {activeBranch.phone && (
+                      <a href={`tel:${activeBranch.phone}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
+                        <Phone className="h-4 w-4 text-store-accent" />
+                        {activeBranch.phone}
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+              <form
+                onSubmit={handleAppointmentSubmit}
+                className="rounded-[1.5rem] border border-store-accent/25 bg-white p-7 shadow-lg dark:border-stone-800 dark:bg-stone-900"
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="appt-name" className={formLabelClass}>
+                      {t(language, 'الاسم *', 'Name *')}
+                    </label>
+                    <input
+                      id="appt-name"
+                      type="text"
+                      required
+                      value={appointment.name}
+                      onChange={(e) => setAppointment({ ...appointment, name: e.target.value })}
+                      placeholder={t(language, 'اسم المريض', 'Patient name')}
+                      className={formInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="appt-phone" className={formLabelClass}>
+                      {t(language, 'الجوال *', 'Phone *')}
+                    </label>
+                    <input
+                      id="appt-phone"
+                      type="tel"
+                      required
+                      value={appointment.phone}
+                      onChange={(e) => setAppointment({ ...appointment, phone: e.target.value })}
+                      placeholder="05xxxxxxxx"
+                      className={`${formInputClass} font-mono-num`}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="appt-clinic" className={formLabelClass}>
+                      {t(language, 'العيادة / الطبيب', 'Clinic / doctor')}
+                    </label>
+                    <input
+                      id="appt-clinic"
+                      type="text"
+                      value={appointment.clinic}
+                      onChange={(e) => setAppointment({ ...appointment, clinic: e.target.value })}
+                      placeholder={t(language, 'مثال: عيادة الأسنان أو اسم الطبيب', 'e.g. Dental clinic or a doctor’s name')}
+                      className={formInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="appt-date" className={formLabelClass}>
+                      {t(language, 'التاريخ المفضل', 'Preferred date')}
+                    </label>
+                    <input
+                      id="appt-date"
+                      type="date"
+                      value={appointment.date}
+                      onChange={(e) => setAppointment({ ...appointment, date: e.target.value })}
+                      className={`${formInputClass} font-mono-num`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="appt-note" className={formLabelClass}>
+                      {t(language, 'ملاحظة', 'Note')}
+                    </label>
+                    <input
+                      id="appt-note"
+                      type="text"
+                      value={appointment.note}
+                      onChange={(e) => setAppointment({ ...appointment, note: e.target.value })}
+                      placeholder={t(language, 'أي تفاصيل تساعد المستشفى', 'Anything that helps the hospital')}
+                      className={formInputClass}
+                    />
+                  </div>
+                </div>
+                <p role="note" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold leading-6 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  {t(
+                    language,
+                    'تنبيه: إرسال النموذج يفتح واتساب الفرع برسالة جاهزة فقط، ولا يحجز موعداً في المنصة. التأكيد النهائي من المستشفى.',
+                    'Note: submitting only opens the branch WhatsApp with a prepared message; it does not book an appointment in the platform. Final confirmation comes from the hospital.'
+                  )}
+                </p>
+                <button
+                  type="submit"
+                  disabled={!branchWhatsappNumber && !activeBranch?.phone}
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-store-accent px-7 py-3.5 text-sm font-black text-store-on-accent shadow transition hover:bg-store-accent-ink disabled:opacity-50"
+                >
+                  {branchWhatsappNumber ? <MessageCircle className="h-5 w-5" /> : <Phone className="h-5 w-5" />}
+                  {contactButtonLabel}
+                </button>
+                {!branchWhatsappNumber && !activeBranch?.phone && (
+                  <p className="mt-3 text-center text-xs font-bold text-amber-700 dark:text-amber-300">
+                    {t(language, 'لا يوجد رقم تواصل لهذا الفرع حالياً.', 'No contact number for this branch yet.')}
+                  </p>
+                )}
+              </form>
+            </div>
+          </section>
+        )}
+
+        {/* Featured + catalog (not for appointment businesses) */}
+        {!profile.appointments && (
+          <>
         <section id="store-featured" className="scroll-mt-32">
           {sectionHeading(
-            t(language, 'الوجبات المميزة', 'Featured dishes'),
-            t(
-              language,
-              'أطباقنا الرئيسية الأكثر طلباً، محضّرة طازجة كل يوم.',
-              'Our most loved signature dishes, prepared fresh every day.'
-            )
+            t(language, profile.featuredAr, profile.featuredEn),
+            profile.id === 'restaurant' || profile.id === 'buffet'
+              ? t(
+                  language,
+                  'أطباقنا الرئيسية الأكثر طلباً، محضّرة طازجة كل يوم.',
+                  'Our most loved signature dishes, prepared fresh every day.'
+                )
+              : t(
+                  language,
+                  `مختارات مميزة من ${profile.catalogAr} في فرعك.`,
+                  `Featured picks from ${profile.catalogEn.toLowerCase()} at your branch.`
+                )
           )}
           {featuredProducts.length === 0 ? (
             <div className="rounded-[1.4rem] border border-dashed border-store-accent/50 bg-white px-6 py-14 text-center dark:bg-stone-900">
-              <UtensilsCrossed className="mx-auto h-10 w-10 text-store-accent" />
+              {profile.barcode ? (
+                <Package className="mx-auto h-10 w-10 text-store-accent" />
+              ) : (
+                <UtensilsCrossed className="mx-auto h-10 w-10 text-store-accent" />
+              )}
               <h3 className="mt-4 text-lg font-black">
-                {t(language, 'المنيو يُجهّز الآن', 'The menu is being prepared')}
+                {t(language, `${profile.catalogAr} يُجهّز الآن`, `${profile.catalogEn} is being prepared`)}
               </h3>
               <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#6B6252] dark:text-stone-400">
                 {t(
                   language,
-                  'لا توجد منتجات متاحة في هذا الفرع بعد. تابعنا قريباً لتجربة أطباقنا المميزة.',
-                  'No products are available at this branch yet. Check back soon for our featured dishes.'
+                  `لا توجد عناصر متاحة في هذا الفرع بعد ضمن ${profile.catalogAr}. تابعنا قريباً.`,
+                  `Nothing is available at this branch yet in ${profile.catalogEn.toLowerCase()}. Check back soon.`
                 )}
               </p>
             </div>
@@ -1259,7 +1775,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   onClick={() => scrollToSection('store-menu')}
                   className="rounded-full bg-store-accent px-7 py-3 text-sm font-black text-store-on-accent shadow transition hover:bg-store-accent-ink"
                 >
-                  {t(language, 'عرض جميع الوجبات', 'View all dishes')}
+                  {t(language, `عرض ${profile.catalogAr}`, `View ${profile.catalogEn.toLowerCase()}`)}
                 </button>
               </div>
             </>
@@ -1269,13 +1785,23 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         {/* Full menu */}
         <section id="store-menu" className="scroll-mt-32">
           {sectionHeading(
-            t(language, 'منيو المتجر', 'Store menu'),
-            t(language, 'اختر تصنيفك المفضل أو ابحث عن طبقك.', 'Choose a category or search for your dish.')
+            t(language, profile.catalogAr, profile.catalogEn),
+            profile.barcode
+              ? t(
+                  language,
+                  'اختر تصنيفاً أو ابحث بالاسم أو رقم الباركود.',
+                  'Choose a category, or search by name or barcode.'
+                )
+              : t(
+                  language,
+                  `اختر تصنيفك المفضل أو ابحث في ${profile.catalogAr}.`,
+                  `Choose a category or search ${profile.catalogEn.toLowerCase()}.`
+                )
           )}
 
           <div className="sticky top-[104px] z-30 -mx-4 border-y border-store-accent/20 bg-store-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:top-[73px] dark:border-stone-800 dark:bg-[#0C0A09]/95">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="flex gap-2 overflow-x-auto pb-1 md:pb-0" role="tablist" aria-label={t(language, 'تصنيفات المنيو', 'Menu categories')}>
+              <div className="flex gap-2 overflow-x-auto pb-1 md:pb-0" role="tablist" aria-label={t(language, `تصنيفات ${profile.catalogAr}`, `${profile.catalogEn} categories`)}>
                 <button
                   type="button"
                   role="tab"
@@ -1313,7 +1839,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t(language, 'ابحث عن منتج...', 'Search products...')}
+                  placeholder={
+                    profile.barcode
+                      ? t(language, 'ابحث بالاسم أو رقم الباركود...', 'Search by name or barcode...')
+                      : t(language, `ابحث عن ${profile.itemAr}...`, `Search ${profile.catalogEn.toLowerCase()}...`)
+                  }
                   className="w-full rounded-full border border-store-accent/20 bg-white py-2.5 pe-4 ps-10 text-sm outline-none transition focus:border-store-accent focus:ring-4 focus:ring-store-accent/15 dark:border-stone-700 dark:bg-stone-900"
                 />
               </div>
@@ -1327,15 +1857,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <h3 className="mt-4 text-lg font-black">
                   {searchQuery.trim() || selectedCategoryId !== 'all'
                     ? t(language, 'لا نتائج مطابقة', 'No matching results')
-                    : t(language, 'لا منتجات بعد', 'No products yet')}
+                    : t(language, `لا عناصر بعد في ${profile.catalogAr}`, `Nothing yet in ${profile.catalogEn.toLowerCase()}`)}
                 </h3>
                 <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#6B6252] dark:text-stone-400">
                   {searchQuery.trim() || selectedCategoryId !== 'all'
-                    ? t(language, 'جرّب كلمة بحث أخرى أو اعرض كل التصنيفات.', 'Try another search or view all categories.')
+                    ? profile.barcode
+                      ? t(language, 'جرّب اسماً أو رقم باركود آخر، أو اعرض كل التصنيفات.', 'Try another name or barcode, or view all categories.')
+                      : t(language, 'جرّب كلمة بحث أخرى أو اعرض كل التصنيفات.', 'Try another search or view all categories.')
                     : t(
                         language,
-                        'يظهر المنيو هنا فور إضافة المنتجات وتفعيلها لهذا الفرع.',
-                        'The menu appears here once products are added and enabled for this branch.'
+                        `يظهر ${profile.catalogAr} هنا فور إضافة العناصر وتفعيلها لهذا الفرع.`,
+                        `${profile.catalogEn} appears here once items are added and enabled for this branch.`
                       )}
                 </p>
                 {(searchQuery.trim() || selectedCategoryId !== 'all') && (
@@ -1347,7 +1879,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     }}
                     className="mt-5 rounded-full bg-store-primary px-6 py-2.5 text-xs font-black text-store-accent-on-primary"
                   >
-                    {t(language, 'عرض كل المنيو', 'View full menu')}
+                    {t(language, `عرض كل ${profile.catalogAr}`, `View all ${profile.catalogEn.toLowerCase()}`)}
                   </button>
                 )}
               </div>
@@ -1358,6 +1890,148 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </div>
         </section>
+
+          </>
+        )}
+
+        {/* Bakery custom order: occasion cake with a written name etc.
+            Opens the branch WhatsApp with a prepared message; no order
+            is claimed to be saved in the platform. */}
+        {profile.customOrder && (
+          <section id="store-custom-order" className="scroll-mt-32">
+            {sectionHeading(
+              t(language, 'طلب خاص', 'Custom order'),
+              t(
+                language,
+                'كيكة مناسبة باسم مكتوب عليها أو طلب يُجهّز خصيصاً لك؟ املأ التفاصيل وأرسلها إلى فرعك.',
+                'An occasion cake with a name written on it, or something made just for you? Fill in the details and send them to your branch.'
+              )
+            )}
+            <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+              <div className="rounded-[1.5rem] bg-store-primary p-7 text-store-on-primary shadow-xl">
+                <CakeSlice className="h-10 w-10 text-store-accent" />
+                <h3 className="mt-4 text-2xl font-black">
+                  {t(language, 'كيكة مناسبتك كما تريدها', 'Your occasion cake, your way')}
+                </h3>
+                <p className="mt-3 text-sm leading-8 text-stone-300">
+                  {t(
+                    language,
+                    'اختر فرعك من الأعلى، واكتب المناسبة والنص الذي تريده على الكيكة والتاريخ. يصلك التأكيد والسعر من الفرع نفسه.',
+                    'Choose your branch above, then write the occasion, the text for the cake, and the date. Confirmation and price come from the branch itself.'
+                  )}
+                </p>
+                {activeBranch && (
+                  <div className="mt-6 space-y-2 text-sm font-bold">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-store-accent" />
+                      {activeBranch.name}
+                      {activeBranch.address ? ` · ${activeBranch.address}` : ''}
+                    </div>
+                    {activeBranch.phone && (
+                      <a href={`tel:${activeBranch.phone}`} className="flex items-center gap-2 hover:text-store-accent-on-primary" dir="ltr">
+                        <Phone className="h-4 w-4 text-store-accent" />
+                        {activeBranch.phone}
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+              <form
+                onSubmit={handleCustomOrderSubmit}
+                className="rounded-[1.5rem] border border-store-accent/25 bg-white p-7 shadow-lg dark:border-stone-800 dark:bg-stone-900"
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="custom-occasion" className={formLabelClass}>
+                      {t(language, 'المناسبة', 'Occasion')}
+                    </label>
+                    <input
+                      id="custom-occasion"
+                      type="text"
+                      value={customOrder.occasion}
+                      onChange={(e) => setCustomOrder({ ...customOrder, occasion: e.target.value })}
+                      placeholder={t(language, 'مثال: زفاف، عيد ميلاد، تخرج', 'e.g. Wedding, birthday, graduation')}
+                      className={formInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="custom-date" className={formLabelClass}>
+                      {t(language, 'التاريخ المطلوب', 'Requested date')}
+                    </label>
+                    <input
+                      id="custom-date"
+                      type="date"
+                      value={customOrder.date}
+                      onChange={(e) => setCustomOrder({ ...customOrder, date: e.target.value })}
+                      className={`${formInputClass} font-mono-num`}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="custom-cake-text" className={formLabelClass}>
+                      {t(language, 'النص المكتوب على الكيكة', 'Text written on the cake')}
+                    </label>
+                    <input
+                      id="custom-cake-text"
+                      type="text"
+                      value={customOrder.cakeText}
+                      onChange={(e) => setCustomOrder({ ...customOrder, cakeText: e.target.value })}
+                      placeholder={t(language, 'مثال: مبروك يا محمد', 'e.g. Congratulations')}
+                      className={formInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="custom-name" className={formLabelClass}>
+                      {t(language, 'الاسم *', 'Name *')}
+                    </label>
+                    <input
+                      id="custom-name"
+                      type="text"
+                      required
+                      value={customOrder.name}
+                      onChange={(e) => setCustomOrder({ ...customOrder, name: e.target.value })}
+                      placeholder={t(language, 'اسمك', 'Your name')}
+                      className={formInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="custom-phone" className={formLabelClass}>
+                      {t(language, 'الجوال *', 'Phone *')}
+                    </label>
+                    <input
+                      id="custom-phone"
+                      type="tel"
+                      required
+                      value={customOrder.phone}
+                      onChange={(e) => setCustomOrder({ ...customOrder, phone: e.target.value })}
+                      placeholder="05xxxxxxxx"
+                      className={`${formInputClass} font-mono-num`}
+                    />
+                  </div>
+                </div>
+                <p role="note" className="mt-5 rounded-xl border border-store-accent/25 bg-store-surface px-4 py-3 text-xs font-semibold leading-6 text-[#6B6252] dark:border-stone-700 dark:bg-stone-950 dark:text-stone-300">
+                  {t(
+                    language,
+                    'إرسال النموذج يفتح واتساب الفرع برسالة جاهزة فقط، ولا يحفظ طلباً في المنصة. التأكيد والسعر من الفرع.',
+                    'Submitting only opens the branch WhatsApp with a prepared message; it does not save an order in the platform. Confirmation and price come from the branch.'
+                  )}
+                </p>
+                <button
+                  type="submit"
+                  disabled={!branchWhatsappNumber && !activeBranch?.phone}
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-store-accent px-7 py-3.5 text-sm font-black text-store-on-accent shadow transition hover:bg-store-accent-ink disabled:opacity-50"
+                >
+                  {branchWhatsappNumber ? <MessageCircle className="h-5 w-5" /> : <Phone className="h-5 w-5" />}
+                  {contactButtonLabel}
+                </button>
+                {!branchWhatsappNumber && !activeBranch?.phone && (
+                  <p className="mt-3 text-center text-xs font-bold text-amber-700 dark:text-amber-300">
+                    {t(language, 'لا يوجد رقم تواصل لهذا الفرع حالياً.', 'No contact number for this branch yet.')}
+                  </p>
+                )}
+              </form>
+            </div>
+          </section>
+        )}
 
         {/* About */}
         <section id="store-about" className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
@@ -1381,11 +2055,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               <h2 className="mt-2 text-3xl font-black">{store.name}</h2>
               <p className="mt-4 max-w-3xl text-sm leading-8 text-stone-300">
                 {store.description?.trim() ||
-                  t(
-                    language,
-                    `${store.name} وجهتك لمائدة راقية تجمع النكهة الأصيلة والتحضير الطازج وخدمة تليق بضيوفنا في ${activeBranch?.name ?? org.name}.`,
-                    `${store.name} is your destination for a refined table of authentic flavor, fresh preparation, and service worthy of our guests.`
-                  )}
+                  (profile.id === 'restaurant' || profile.id === 'buffet'
+                    ? t(
+                        language,
+                        `${store.name} وجهتك لمائدة راقية تجمع النكهة الأصيلة والتحضير الطازج وخدمة تليق بضيوفنا في ${activeBranch?.name ?? org.name}.`,
+                        `${store.name} is your destination for a refined table of authentic flavor, fresh preparation, and service worthy of our guests.`
+                      )
+                    : t(
+                        language,
+                        `${store.name} — ${profile.labelAr} يخدمك في ${activeBranch?.name ?? org.name}.`,
+                        `${store.name} — ${profile.labelEn} serving you at ${activeBranch?.name ?? org.name}.`
+                      ))}
               </p>
             </div>
           </div>
@@ -1413,11 +2093,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
             <p className="mt-4 text-sm leading-7 text-[#6B6252] dark:text-stone-400">
               {store.description?.trim() ||
-                t(
-                  language,
-                  'وجبات رئيسية تُحضّر بعناية وتُقدّم بنكهة فاخرة.',
-                  'Signature dishes prepared with care and served with a luxurious taste.'
-                )}
+                (profile.id === 'restaurant' || profile.id === 'buffet'
+                  ? t(
+                      language,
+                      'وجبات رئيسية تُحضّر بعناية وتُقدّم بنكهة فاخرة.',
+                      'Signature dishes prepared with care and served with a luxurious taste.'
+                    )
+                  : t(language, `${profile.labelAr} — ${profile.catalogAr}.`, `${profile.labelEn} — ${profile.catalogEn}.`))}
             </p>
           </div>
           <nav aria-label={t(language, 'روابط سريعة', 'Quick links')}>
@@ -1430,11 +2112,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   </button>
                 </li>
               ))}
-              <li>
-                <button type="button" onClick={() => setTrackingOpen(true)} className="transition hover:text-store-accent-ink dark:hover:text-store-accent">
-                  {t(language, 'تتبع الطلب', 'Track order')}
-                </button>
-              </li>
+              {!profile.appointments && (
+                <li>
+                  <button type="button" onClick={() => setTrackingOpen(true)} className="transition hover:text-store-accent-ink dark:hover:text-store-accent">
+                    {t(language, 'تتبع الطلب', 'Track order')}
+                  </button>
+                </li>
+              )}
             </ul>
           </nav>
           <div>
@@ -1442,7 +2126,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <ul className="mt-4 space-y-2.5 text-sm text-[#6B6252] dark:text-stone-400">
               <li>{t(language, 'سياسة الخصوصية', 'Privacy policy')}</li>
               <li>{t(language, 'شروط الخدمة', 'Terms of service')}</li>
-              <li>{t(language, 'الدفع عند الاستلام', 'Cash on delivery')}</li>
+              {!profile.appointments && (
+                <li>{t(language, 'الدفع عند الاستلام', 'Cash on delivery')}</li>
+              )}
             </ul>
           </div>
           <div>
@@ -1480,10 +2166,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
       {/* Product Detail & Options Modal */}
       <Modal
-        isOpen={Boolean(activeProductModal)}
+        isOpen={!profile.appointments && Boolean(activeProductModal)}
         onClose={() => setActiveProductModal(null)}
         title={activeProductModal?.name ?? ''}
-        subtitle={activeProductModal?.description}
+        subtitle={
+          activeProductModal ? stripBarcodeMarker(activeProductModal.description) || undefined : undefined
+        }
       >
         {activeProductModal && !activeBranch && (
           <div className="space-y-4 text-center py-4">
@@ -1494,8 +2182,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <p className="mx-auto max-w-sm text-xs leading-6 text-stone-500 dark:text-stone-400">
               {t(
                 language,
-                'لا يمكن إضافة المنتجات إلى السلة أو إرسال طلب حتى يفتح أحد فروع المتجر. يمكنك تصفح المنيو الآن والعودة وقت العمل.',
-                'Products cannot be added to the cart or ordered until a branch opens. You can browse the menu now and come back during working hours.'
+                `لا يمكن إضافة العناصر إلى السلة أو إرسال طلب حتى يفتح أحد الفروع. يمكنك تصفح ${profile.catalogAr} الآن والعودة وقت العمل.`,
+                `Items cannot be added to the cart or ordered until a branch opens. You can browse ${profile.catalogEn.toLowerCase()} now and come back during working hours.`
               )}
             </p>
             <button
@@ -1503,7 +2191,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               onClick={() => setActiveProductModal(null)}
               className="rounded-lg bg-store-primary px-5 py-2.5 text-sm font-semibold text-store-on-primary"
             >
-              {t(language, 'تصفح المنيو', 'Browse the menu')}
+              {t(language, `تصفح ${profile.catalogAr}`, `Browse ${profile.catalogEn.toLowerCase()}`)}
             </button>
           </div>
         )}
@@ -1516,6 +2204,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-full h-52 object-cover rounded-xl"
               />
+            )}
+            {profile.barcode && productBarcode(activeProductModal.description) && (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-xs font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
+                <Barcode className="h-4 w-4" />
+                {t(language, 'الباركود', 'Barcode')}:
+                <span dir="ltr" className="font-mono-num">
+                  {productBarcode(activeProductModal.description)}
+                </span>
+              </div>
             )}
 
             {/* Linked Option Groups: radio for single-choice
@@ -1704,8 +2401,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
       </Modal>
 
-      {/* Cart & Checkout Drawer */}
-      {cartOpen && (
+      {/* Cart & Checkout Drawer (never for appointment businesses) */}
+      {!profile.appointments && cartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
           <div className="w-full max-w-md bg-white dark:bg-stone-900 h-full flex flex-col shadow-2xl">
             <div className="px-5 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
@@ -1944,7 +2641,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
       {/* Order Tracking & My Orders Modal */}
       <Modal
-        isOpen={trackingOpen}
+        isOpen={!profile.appointments && trackingOpen}
         onClose={() => setTrackingOpen(false)}
         title={t(language, 'متابعة الطلبات وسجل العميل', 'Order Tracking & My Orders')}
       >

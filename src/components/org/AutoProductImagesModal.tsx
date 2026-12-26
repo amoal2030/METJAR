@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Square } from 'lucide-react';
+import { ImagePlus, MessageCircle, Square } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import type { Category, Product } from '../../types/metjar';
 import { t } from '../../utils/i18n';
@@ -8,6 +8,7 @@ import {
   searchProductImages,
   type ProductImageResult,
 } from '../../services/productImageSearch';
+import { AUTO_IMAGES_FEE_SAR, autoImagesRequestUrl } from '../../services/serviceRequests';
 
 /**
  * «إضافة صور للمنتجات تلقائياً» (2026-12-21): one press searches an
@@ -38,6 +39,9 @@ interface Props {
   language: 'ar' | 'en';
   /** Persist the photo URL onto the product (lightweight field update). */
   onSaveImage: (product: Product, imageUrl: string) => Promise<void>;
+  /** Names for the paid-request WhatsApp message (optional). */
+  orgName?: string;
+  storeName?: string;
 }
 
 /**
@@ -70,7 +74,13 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   categories,
   language,
   onSaveImage,
+  orgName = '',
+  storeName = '',
 }) => {
+  // Paid gate (محمد 2026-12-26): each run costs AUTO_IMAGES_FEE_SAR
+  // because it consumes the daily database read quota. Activation is
+  // manual today — request on WhatsApp, pay, then confirm here.
+  const [activated, setActivated] = useState(false);
   const [scope, setScope] = useState<Scope>('missing');
   const [phase, setPhase] = useState<Phase>('idle');
   const [done, setDone] = useState(0);
@@ -83,6 +93,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setActivated(false);
       setPhase('idle');
       setReport(null);
       setDone(0);
@@ -96,6 +107,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
   }, [isOpen]);
 
   const run = async () => {
+    if (!activated) return; // paid gate: no free run
     // Snapshot: saving photos updates the products prop mid-run.
     const targets = products.filter(
       (p) => scope === 'all' || productImageNeedsReplacement(p.imageDataUrl)
@@ -186,7 +198,64 @@ export const AutoProductImagesModal: React.FC<Props> = ({
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-4">
-        {phase === 'idle' && (
+        {phase === 'idle' && !activated && (
+          <>
+            <div className="rounded-xl border border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-800/50 p-4 space-y-2 text-sm leading-relaxed">
+              <p className="font-black">
+                {t(
+                  language,
+                  `هذه الخدمة بطلب مدفوع: ${AUTO_IMAGES_FEE_SAR} ر.س للتشغيل الواحد`,
+                  `Paid service: ${AUTO_IMAGES_FEE_SAR} SAR per run`
+                )}
+              </p>
+              <p className="text-stone-600 dark:text-stone-400">
+                {t(
+                  language,
+                  'لأن التشغيل يبحث ويحفظ صورة لكل منتج، فيستهلك من حصة قراءات قاعدة البيانات اليومية للمنصة. أرسل الطلب واتساب لصاحب مِتجار، وبعد الدفع يفعّل طلبك يدوياً — التفعيل يدوي حالياً وليس فورياً داخل النظام.',
+                  'Each run searches and saves a photo per product, consuming the platform daily database read quota. Send the WhatsApp request to the METJAR owner; after payment he activates it manually — activation is manual for now, not instant in-system.'
+                )}
+              </p>
+              <p className="text-xs text-stone-500">
+                {t(
+                  language,
+                  `منتجاتك الحالية: ${products.length} منتجاً، منها ${withoutImage} بلا صورة أو بصورة ثقيلة.`,
+                  `Your products: ${products.length}, of which ${withoutImage} lack a light photo.`
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg border border-stone-200 dark:border-stone-700 text-sm"
+              >
+                {t(language, 'إلغاء', 'Cancel')}
+              </button>
+              <a
+                href={autoImagesRequestUrl({
+                  orgName: orgName || storeName || '—',
+                  storeName: storeName || undefined,
+                  productCount: products.length,
+                })}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#171512] text-white text-sm font-semibold hover:bg-[#8A6508]"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {t(language, 'اطلب التفعيل واتساب', 'Request on WhatsApp')}
+              </a>
+              <button
+                type="button"
+                onClick={() => setActivated(true)}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
+              >
+                {t(language, 'تم تفعيل طلبي من صاحب مِتجار', 'The owner activated my request')}
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === 'idle' && activated && (
           <>
             <div className="space-y-2">
               <label className="flex items-start gap-2 text-sm cursor-pointer">

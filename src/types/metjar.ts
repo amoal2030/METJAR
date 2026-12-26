@@ -56,6 +56,12 @@ export interface Organization {
   currency: string;
   defaultDeliveryFee: number;
   taxPercent: number;
+  /** Plan + manual limit overrides, set by platform owner only.
+   * Persisting needs prepared rules published (org shape). */
+  planId?: 'starter' | 'business' | 'professional' | 'enterprise';
+  productLimit?: number | null;
+  branchLimit?: number | null;
+  employeeLimit?: number | null;
 }
 
 export interface StoreProfile {

@@ -47,6 +47,10 @@ import {
   ConfirmDeleteModal,
   PendingDelete,
 } from '../../../components/common/ConfirmDeleteModal';
+import {
+  BUSINESS_TYPE_PROFILES,
+  resolveBusinessType,
+} from '../../../services/businessTypes';
 
 const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'orders.view',
@@ -1148,7 +1152,12 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
   const { showToast } = useToast();
 
   const [name, setName] = useState(org.name);
-  const [businessType, setBusinessType] = useState(org.businessType);
+  // Stored as the profile label (labelAr); legacy free text resolves to
+  // its profile so the list shows the matching activity.
+  const [businessType, setBusinessType] = useState(
+    () => resolveBusinessType(org.businessType).labelAr
+  );
+  const businessProfile = resolveBusinessType(businessType);
   const [currency, setCurrency] = useState(org.currency);
   const [defaultDeliveryFee, setDefaultDeliveryFee] = useState(String(org.defaultDeliveryFee));
 
@@ -1183,8 +1192,47 @@ export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => 
           <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">{t(language, 'النشاط التجاري', 'Business Type')}</label>
-          <input type="text" value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+          <label className="block text-xs font-medium mb-1">{t(language, 'نوع النشاط', 'Business Type')}</label>
+          <select
+            value={businessType}
+            onChange={(e) => setBusinessType(e.target.value)}
+            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+          >
+            {BUSINESS_TYPE_PROFILES.map((profile) => (
+              <option key={profile.id} value={profile.labelAr}>
+                {t(language, profile.labelAr, profile.labelEn)}
+              </option>
+            ))}
+          </select>
+          <div className="mt-2 rounded-lg bg-[#FAF7F0] dark:bg-stone-800 border border-[#E5D9B8] dark:border-stone-700 px-3 py-2 text-[11px] leading-5 text-stone-600 dark:text-stone-300">
+            <p>
+              {t(
+                language,
+                `بهذا النوع يظهر قسمك للعميل باسم «${businessProfile.catalogAr}»، وكل عنصر فيه «${businessProfile.itemAr}».`,
+                `With this type your catalog shows to customers as "${businessProfile.catalogEn}", and each entry is a "${businessProfile.itemEn}".`
+              )}
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              <li>
+                {businessProfile.barcode
+                  ? t(language, '✓ حقل باركود في نموذج المنتج للبحث السريع.', '✓ Barcode field on the product form for quick lookup.')
+                  : t(language, '— لا حقل باركود (لا تحتاجه الأصناف المحضّرة).', '— No barcode field (prepared items do not need one).')}
+              </li>
+              <li>
+                {businessProfile.customOrder
+                  ? t(language, '✓ طلب خاص: يكتب العميل نص الكيكة والمناسبة وتاريخ الاستلام.', '✓ Custom orders: customers add cake text, occasion, and pickup date.')
+                  : t(language, '— لا نموذج طلب خاص.', '— No custom-order form.')}
+              </li>
+              <li>
+                {businessProfile.appointments
+                  ? t(language, '✓ حجز مواعيد الأطباء بدل بيع المنتجات.', '✓ Doctor appointment booking instead of selling products.')
+                  : t(language, '— لا حجز مواعيد؛ البيع من القائمة كالمعتاد.', '— No appointment booking; selling from the catalog as usual.')}
+              </li>
+            </ul>
+            <p className="mt-1 text-stone-500">
+              {t(language, 'تغيير النوع لا يحذف منتجاتك أو طلباتك؛ يغيّر فقط ما يظهر في اللوحة والمتجر.', 'Changing the type deletes nothing; it only changes what the dashboard and store show.')}
+            </p>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>

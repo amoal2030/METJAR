@@ -180,7 +180,7 @@ service cloud.firestore {
 
     function isValidOrganizationShape(data, orgId) {
       return data.keys().hasAll(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'createdAt', 'updatedAt']) &&
         data.id == orgId &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
         data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
@@ -189,7 +189,11 @@ service cloud.firestore {
         isValidId(data.managerId) &&
         data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
         data.defaultDeliveryFee is number && data.defaultDeliveryFee >= 0 &&
-        data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 100;
+        data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 100 &&
+        (!('planId' in data) || data.planId in ['starter', 'business', 'professional', 'enterprise']) &&
+        (!('productLimit' in data) || data.productLimit == null || (data.productLimit is number && data.productLimit >= 0)) &&
+        (!('branchLimit' in data) || data.branchLimit == null || (data.branchLimit is number && data.branchLimit >= 0)) &&
+        (!('employeeLimit' in data) || data.employeeLimit == null || (data.employeeLimit is number && data.employeeLimit >= 0));
     }
 
     function isValidStoreProfile(data, orgId, storeId) {
@@ -274,12 +278,13 @@ service cloud.firestore {
 
     function isValidProduct(data, orgId, productId) {
       return data.keys().hasAll(['id', 'orgId', 'name', 'description', 'basePrice', 'categoryId', 'isAvailable', 'isVisibleInStore', 'optionGroupIds', 'addonGroupIds', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'orgId', 'name', 'description', 'imageDataUrl', 'basePrice', 'categoryId', 'isAvailable', 'isVisibleInStore', 'optionGroupIds', 'addonGroupIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'name', 'description', 'imageDataUrl', 'barcode', 'basePrice', 'categoryId', 'isAvailable', 'isVisibleInStore', 'optionGroupIds', 'addonGroupIds', 'createdAt']) &&
         data.id == productId &&
         data.orgId == orgId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
         data.description is string && data.description.size() <= 1000 &&
         (!('imageDataUrl' in data) || data.imageDataUrl == null || (data.imageDataUrl is string && data.imageDataUrl.size() <= 500000)) &&
+        (!('barcode' in data) || data.barcode == null || (data.barcode is string && data.barcode.size() <= 32)) &&
         data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 1000000 &&
         isValidId(data.categoryId) &&
         data.isAvailable is bool &&
@@ -340,7 +345,7 @@ service cloud.firestore {
 
     function isValidBanner(data, orgId, bannerId) {
       return data.keys().hasAll(['id', 'orgId', 'title', 'description', 'targetType', 'targetId', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'imageDataUrl', 'targetType', 'targetId', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orgId', 'title', 'description', 'imageDataUrl', 'targetType', 'targetId', 'branchIds', 'startDate', 'endDate', 'isActive', 'createdAt']) &&
         data.id == bannerId &&
         data.orgId == orgId &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
@@ -348,6 +353,7 @@ service cloud.firestore {
         (!('imageDataUrl' in data) || data.imageDataUrl == null || (data.imageDataUrl is string && data.imageDataUrl.size() <= 500000)) &&
         data.targetType in ['product', 'category', 'offer', 'branch', 'none'] &&
         data.targetId is string && data.targetId.size() <= 128 &&
+        (!('branchIds' in data) || (data.branchIds is list && data.branchIds.size() <= 50)) &&
         data.startDate is string && data.startDate.size() <= 64 &&
         data.endDate is string && data.endDate.size() <= 64 &&
         data.isActive is bool &&
@@ -724,6 +730,38 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- Paid service requests (extra branch / auto photos / premium
+    // template), prepared 2026-12-26, NOT yet published. Org manager
+    // creates a pending request for their own org; platform admin
+    // reviews/activates after manual payment. No real payment here.
+    function isValidServiceRequestCreate(data, reqId) {
+      return data.keys().hasOnly(['id', 'orgId', 'kind', 'amountSar', 'details', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'orgId', 'kind', 'amountSar', 'details', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.id == reqId &&
+        isValidId(data.orgId) &&
+        data.kind in ['extra_branch', 'auto_images', 'premium_template', 'custom_template'] &&
+        (data.amountSar == null || (data.amountSar is number && data.amountSar >= 0 && data.amountSar <= 100000)) &&
+        data.details is string && data.details.size() <= 1000 &&
+        data.status == 'pending' &&
+        data.createdByUid == request.auth.uid &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    match /serviceRequests/{reqId} {
+      allow get, list: if isPlatformAdmin() ||
+        (isSignedIn() && isOrgManager(existing().orgId));
+      allow create: if isValidId(reqId) &&
+        isValidServiceRequestCreate(incoming(), reqId) &&
+        isOrgManager(incoming().orgId);
+      allow update: if isPlatformAdmin() &&
+        isValidId(reqId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status in ['pending', 'approved', 'rejected', 'activated'] &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /organizations/{orgId} {
       allow get: if isValidId(orgId) && (
         existing().status == 'active' ||
@@ -745,7 +783,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           (
             isPlatformAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'status', 'businessType', 'managerId', 'currency', 'defaultDeliveryFee', 'taxPercent', 'planId', 'productLimit', 'branchLimit', 'employeeLimit', 'updatedAt'])
           ) ||
           (
             isOrgManager(orgId) &&
@@ -784,7 +822,7 @@ service cloud.firestore {
           isOrgManager(orgId) ||
           employeeAssignedToBranch(orgId, existing().id);
         allow create: if isValidId(branchId) &&
-          isOrgManager(orgId) &&
+          (isPlatformAdmin() || isOrgManager(orgId)) &&
           isOrgActive(orgId) &&
           isValidBranch(incoming(), orgId, branchId);
         allow update: if isValidId(branchId) &&

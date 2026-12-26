@@ -22,6 +22,8 @@ import {
   resolveOrganizationManager,
   summarizeOrganizationDetail,
 } from '../../services/firestoreDataService';
+import { SUBSCRIPTION_PLANS, type SubscriptionPlanId } from '../../services/firestoreDataService';
+import { PLAN_LIMITS, orgPlanId } from '../../services/planLimits';
 import type { Language, Organization, RoleInvitation } from '../../types/metjar';
 
 interface OrganizationDetailProps {
@@ -123,6 +125,10 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
     currency: org.currency,
     defaultDeliveryFee: String(org.defaultDeliveryFee),
     taxPercent: String(org.taxPercent),
+    planId: orgPlanId(org) as SubscriptionPlanId,
+    productLimit: org.productLimit != null ? String(org.productLimit) : '',
+    branchLimit: org.branchLimit != null ? String(org.branchLimit) : '',
+    employeeLimit: org.employeeLimit != null ? String(org.employeeLimit) : '',
   });
   const [storeDraft, setStoreDraft] = useState({
     name: store?.name ?? '',
@@ -139,6 +145,10 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
       currency: org.currency,
       defaultDeliveryFee: String(org.defaultDeliveryFee),
       taxPercent: String(org.taxPercent),
+      planId: orgPlanId(org) as SubscriptionPlanId,
+      productLimit: org.productLimit != null ? String(org.productLimit) : '',
+      branchLimit: org.branchLimit != null ? String(org.branchLimit) : '',
+      employeeLimit: org.employeeLimit != null ? String(org.employeeLimit) : '',
     });
     setStoreDraft({ name: store?.name ?? '', description: store?.description ?? '' });
     setManagerNameDraft(managerLink.kind === 'account' ? managerLink.account.name : '');
@@ -169,6 +179,10 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
           currency: orgDraft.currency.trim().toUpperCase(),
           defaultDeliveryFee: Number(orgDraft.defaultDeliveryFee),
           taxPercent: Number(orgDraft.taxPercent),
+          planId: orgDraft.planId,
+          productLimit: orgDraft.productLimit.trim() === '' ? null : Number(orgDraft.productLimit),
+          branchLimit: orgDraft.branchLimit.trim() === '' ? null : Number(orgDraft.branchLimit),
+          employeeLimit: orgDraft.employeeLimit.trim() === '' ? null : Number(orgDraft.employeeLimit),
         }),
       `تم حفظ بيانات مؤسسة "${orgDraft.name.trim()}" في Firestore.`,
       'Organization details saved to Firestore.'
@@ -216,7 +230,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
       value: `${summary.staffAccounts} (${summary.managerAccounts} ${t(language, 'مدير', 'manager')} · ${summary.employeeAccounts} ${t(language, 'موظف', 'employee')})`,
     },
     { label: t(language, 'دعوات معلقة', 'Pending invitations'), value: summary.pendingInvitations },
-    { label: t(language, 'الاشتراك', 'Subscription'), value: t(language, 'لا اشتراك مسجل بعد', 'None recorded yet') },
+    { label: t(language, 'الباقة', 'Plan'), value: SUBSCRIPTION_PLANS.find((pl) => pl.id === orgPlanId(org))?.[language === 'ar' ? 'nameAr' : 'nameEn'] ?? orgPlanId(org) },
   ];
 
   return (
@@ -304,6 +318,38 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
             <input required type="number" min="0" max="100" step="0.01" className={inputClass}
               value={orgDraft.taxPercent}
               onChange={(e) => setOrgDraft({ ...orgDraft, taxPercent: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'باقة المؤسسة (صاحب مِتجار)', 'Organization plan (platform owner)')}</label>
+            <select className={inputClass} value={orgDraft.planId}
+              onChange={(e) => setOrgDraft({ ...orgDraft, planId: e.target.value as SubscriptionPlanId })}>
+              {SUBSCRIPTION_PLANS.map((pl) => (
+                <option key={pl.id} value={pl.id}>
+                  {(language === 'ar' ? pl.nameAr : pl.nameEn)} — {pl.monthlyPriceSar === null ? t(language, 'سعر مخصص', 'Custom') : `${pl.monthlyPriceSar} ${t(language, 'ر.س/شهر', 'SAR/mo')}`}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-stone-500">
+              {t(language, `حدود الباقة: منتجات نشطة ${PLAN_LIMITS[orgDraft.planId].products ?? 'بالاتفاق'} · فروع ${PLAN_LIMITS[orgDraft.planId].branches ?? 'بالاتفاق'} · موظفون ${PLAN_LIMITS[orgDraft.planId].employees ?? 'بالاتفاق'}`, 'Plan limits apply unless overridden below.')}
+            </p>
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'حد منتجات مخصص (فارغ = حد الباقة)', 'Custom product limit (empty = plan)')}</label>
+            <input type="number" min="0" step="1" className={inputClass} value={orgDraft.productLimit}
+              onChange={(e) => setOrgDraft({ ...orgDraft, productLimit: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'حد فروع مخصص (فارغ = حد الباقة)', 'Custom branch limit (empty = plan)')}</label>
+            <input type="number" min="0" step="1" className={inputClass} value={orgDraft.branchLimit}
+              onChange={(e) => setOrgDraft({ ...orgDraft, branchLimit: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'حد موظفين مخصص (فارغ = حد الباقة)', 'Custom employee limit (empty = plan)')}</label>
+            <input type="number" min="0" step="1" className={inputClass} value={orgDraft.employeeLimit}
+              onChange={(e) => setOrgDraft({ ...orgDraft, employeeLimit: e.target.value })} />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3 text-[11px] text-amber-700 dark:text-amber-300">
+            {t(language, 'حفظ الباقة والحدود يحتاج نشر قواعد مِتجار المجهزة بموافقتك؛ قبل نشرها قد يرفض الحفظ.', 'Saving plan/limits needs the prepared METJAR rules published with your approval; before that the save may be rejected.')}
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
             <button type="submit" disabled={saving === 'org'} className={goldButton}>

@@ -38,6 +38,14 @@ import {
   ConfirmDeleteModal,
   PendingDelete,
 } from '../../../components/common/ConfirmDeleteModal';
+import {
+  productBarcode,
+  resolveBusinessType,
+  stripBarcodeMarker,
+  withBarcodeMarker,
+} from '../../../services/businessTypes';
+import { activeProductCount, orgLimits, orgPlanId, planUpgradeRequestUrl } from '../../../services/planLimits';
+import { SUBSCRIPTION_PLANS } from '../../../services/firestoreDataService';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
@@ -596,6 +604,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const canManage =
     session?.role === 'organization_manager' || hasPermission('products.manage');
 
+  // Activity shape: barcode only for grocery/pharmacy, catalog wording
+  // per type (buffet menu vs grocery products vs doctors...).
+  const profile = resolveBusinessType(org.businessType);
   const products = db.products.filter((p) => p.orgId === org.id);
   const categories = db.categories.filter((c) => c.orgId === org.id);
   const optionGroups = db.optionGroups.filter((g) => g.orgId === org.id);
@@ -605,6 +616,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [editing, setEditing] = useState<Product | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [barcode, setBarcode] = useState('');
   const [basePrice, setBasePrice] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -616,7 +628,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const openModal = (prod?: Product) => {
     setEditing(prod ?? null);
     setName(prod?.name ?? '');
-    setDescription(prod?.description ?? '');
+    // The barcode marker never shows in the description field.
+    setDescription(stripBarcodeMarker(prod?.description));
+    setBarcode(productBarcode(prod?.description));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
     setImageDataUrl(prod?.imageDataUrl ?? null);
@@ -645,7 +659,11 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
       await saveProduct(org.id, {
         id: editing?.id,
         name,
-        description,
+        // Barcode rides in the description marker within current rules.
+        // Types without a barcode field keep any existing marker intact.
+        description: profile.barcode
+          ? withBarcodeMarker(description, barcode)
+          : withBarcodeMarker(description, productBarcode(editing?.description)),
         imageDataUrl,
         basePrice: Number(basePrice) || 0,
         categoryId,
@@ -665,7 +683,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">{t(language, 'المنتجات', 'Products')}</h2>
+          <h2 className="text-lg font-bold">{t(language, profile.catalogAr, profile.catalogEn)}</h2>
           <p className="text-xs text-stone-500">
             {t(language, 'كل ما تبيعه في متجرك: أضفه هنا مع سعره وصورته وتصنيفه.', 'Everything you sell in your store: add it here with its price, photo, and category.')}
           </p>
@@ -742,11 +760,33 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
             >
               <Plus className="w-4 h-4" />
-              <span>{t(language, 'إضافة منتج', 'Add Product')}</span>
+              <span>{t(language, `إضافة ${profile.itemAr}`, `Add ${profile.itemEn}`)}</span>
             </button>
           </div>
         )}
       </div>
+
+      {(() => {
+        const limit = orgLimits(org).products;
+        const active = activeProductCount(db.products, org.id);
+        const plan = SUBSCRIPTION_PLANS.find((pl) => pl.id === orgPlanId(org));
+        const atLimit = limit !== null && active >= limit;
+        return (
+          <div className={`rounded-xl border p-4 text-sm ${atLimit ? 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30' : 'border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                {t(language, `باقتك: ${plan?.nameAr ?? ''} · المنتجات النشطة ${active}${limit !== null ? ` من ${limit}` : ' (بالاتفاق)'}`, `Plan: ${plan?.nameEn ?? ''} · Active products ${active}${limit !== null ? ` of ${limit}` : ' (by agreement)'}`)}
+                {atLimit && t(language, ' — بلغت الحد، إضافة/تفعيل منتج نشط جديد متوقف حتى الترقية أو تعطيل منتج.', ' — limit reached; adding/activating new active products is paused until upgrade or deactivation.')}
+              </span>
+              {atLimit && (
+                <a href={planUpgradeRequestUrl({ orgName: org.name, currentPlanId: orgPlanId(org), activeProducts: active, limit })} target="_blank" rel="noreferrer" className="rounded-lg bg-[#C9A227] px-4 py-2 text-xs font-bold text-[#171512]">
+                  {t(language, 'طلب ترقية باقة / زيادة منتجات', 'Request plan upgrade / more products')}
+                </a>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {canManage && <MenuPdfImport org={org} />}
 
@@ -783,7 +823,12 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                       {prod.isAvailable ? t(language, 'متوفر', 'Available') : t(language, 'غير متوفر', 'Unavailable')}
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
-                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{prod.description}</p>
+                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{stripBarcodeMarker(prod.description)}</p>
+                    {profile.barcode && productBarcode(prod.description) && (
+                      <span className="mt-1.5 inline-block rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-0.5 text-[11px] font-mono-num" dir="ltr">
+                        {t(language, 'باركود', 'Barcode')}: {productBarcode(prod.description)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center justify-between pt-3 border-t border-stone-100 dark:border-stone-800">
                     <span className="font-mono-num font-bold text-[#8A6508] dark:text-[#C9A227]">
@@ -893,6 +938,24 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
             />
           </div>
 
+          {profile.barcode && (
+            <div>
+              <label className="block text-xs font-medium mb-1">{t(language, 'الباركود', 'Barcode')}</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 32))}
+                placeholder="6280000000000"
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num text-left"
+              />
+              <p className="text-[11px] text-stone-500 mt-1">
+                {t(language, 'رقم الباركود المطبوع على المنتج، للبحث السريع عنه. اتركه فارغاً إن لم يوجد.', 'The barcode printed on the product, for quick lookup. Leave empty if there is none.')}
+              </p>
+            </div>
+          )}
+
           <div className="flex items-center gap-4">
             {imageDataUrl && (
               <img
@@ -980,6 +1043,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         products={products}
         categories={categories}
         language={language}
+        orgName={org.name}
         onSaveImage={async (product, imageUrl) => {
           await saveProductImage(org.id, product, imageUrl);
         }}
@@ -1012,11 +1076,26 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [scopeType, setScopeType] = useState<OfferScopeType>('all_products');
   const [productIds, setProductIds] = useState<string[]>([]);
   const [branchIds, setBranchIds] = useState<string[]>([]);
+  // Explicit scope choice; 'all' is stored as branchIds: [] (model meaning).
+  const [branchScope, setBranchScope] = useState<'all' | 'specific'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
+  const openCreate = () => {
+    setBranchScope('all');
+    setBranchIds([]);
+    setModalOpen(true);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (branchScope === 'specific' && branchIds.length === 0) {
+      showToast(
+        t(language, 'اختر فرعاً واحداً على الأقل، أو اختر «جميع الفروع».', 'Pick at least one branch, or choose "All branches".'),
+        'error'
+      );
+      return;
+    }
     try {
       await saveOffer(org.id, {
         title,
@@ -1026,7 +1105,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
         discountScope,
         scopeType,
         productIds,
-        branchIds,
+        branchIds: branchScope === 'all' ? [] : branchIds,
         startDate,
         endDate,
         isActive: true,
@@ -1036,6 +1115,8 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
       setTitle('');
       setDescription('');
       setDiscountScope('base_only');
+      setBranchScope('all');
+      setBranchIds([]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
     }
@@ -1052,7 +1133,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openCreate}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
@@ -1066,7 +1147,7 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
           title={t(language, 'لا توجد عروض بعد', 'No offers yet')}
           description={t(language, 'ستظهر عروضك هنا بعد إنشائها. جرّب خصماً على منتج أو فرع معين لزيادة مبيعاتك.', 'Your offers will appear here once created. Try a discount on a product or branch to boost sales.')}
           actionLabel={t(language, 'إضافة عرض', 'Create Offer')}
-          onAction={() => setModalOpen(true)}
+          onAction={openCreate}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1088,8 +1169,15 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                     : offer.discountType === 'fixed'
                       ? `-${formatCurrency(offer.discountValue, org.currency, language)}`
                       : `${t(language, 'سعر خاص:', 'Special Price:')} ${formatCurrency(offer.discountValue, org.currency, language)}`}
-                  {' · '}
-                  {offer.branchIds.length === 0 ? t(language, 'كل الفروع', 'All Branches') : `${offer.branchIds.length} ${t(language, 'فروع', 'branches')}`}
+                </div>
+                <div>
+                  <span className="inline-block rounded-full bg-[#FAF7F0] dark:bg-stone-800 border border-[#E5D9B8] dark:border-stone-700 px-2 py-0.5 text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
+                    {offer.branchIds.length === 0
+                      ? t(language, 'النطاق: جميع الفروع', 'Scope: All branches')
+                      : `${t(language, 'النطاق', 'Scope')}: ${offer.branchIds
+                          .map((id) => branches.find((b) => b.id === id)?.name ?? t(language, 'فرع محذوف', 'Deleted branch'))
+                          .join('، ')}`}
+                  </span>
                 </div>
                 <div>
                   {offer.discountScope === 'base_and_options'
@@ -1224,10 +1312,26 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
               ))}
             </div>
           )}
-          {branches.length > 0 && (
-            <div>
-              <label className="block text-xs font-medium mb-1">{t(language, 'الفروع (اتركه فارغاً لكل الفروع)', 'Branches (empty = all)')}</label>
-              <div className="flex flex-wrap gap-2">
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق العرض — أين يسري الخصم؟', 'Offer scope — where does the discount apply?')}</label>
+            <div className="space-y-2">
+              <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
+                <input type="radio" name="offer-branch-scope" checked={branchScope === 'all'} onChange={() => setBranchScope('all')} className="mt-0.5" />
+                <span>
+                  <span className="font-semibold">{t(language, 'جميع الفروع', 'All branches')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'يسري الخصم على عملاء كل فروعك.', 'The discount applies to customers of every branch.')}</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
+                <input type="radio" name="offer-branch-scope" checked={branchScope === 'specific'} onChange={() => setBranchScope('specific')} className="mt-0.5" disabled={branches.length === 0} />
+                <span>
+                  <span className="font-semibold">{t(language, 'فروع محددة', 'Specific branches')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'يسري الخصم فقط على الفروع التي تختارها بالأسفل.', 'The discount applies only to the branches you pick below.')}</span>
+                </span>
+              </label>
+            </div>
+            {branchScope === 'specific' && (
+              <div className="flex flex-wrap gap-2 mt-2">
                 {branches.map((b) => (
                   <label key={b.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-stone-200 dark:border-stone-700 cursor-pointer">
                     <input
@@ -1241,8 +1345,8 @@ export const OffersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </label>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1">{t(language, 'تاريخ البداية', 'Start Date')}</label>
@@ -1353,14 +1457,38 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const branches = db.branches.filter((b) => b.orgId === org.id);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Banner | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  // Destination when the banner is tapped (all-branches scope only).
   const [targetType, setTargetType] = useState<BannerTargetType>('none');
   const [targetId, setTargetId] = useState('');
+  // Scope: '' = all branches; otherwise the one branch that sees it.
+  // Stored within current rules as targetType 'branch' + targetId.
+  const [scopeBranchId, setScopeBranchId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const openModal = (banner?: Banner) => {
+    setEditing(banner ?? null);
+    setTitle(banner?.title ?? '');
+    setDescription(banner?.description ?? '');
+    setImageDataUrl(banner?.imageDataUrl ?? null);
+    if (banner?.targetType === 'branch') {
+      setScopeBranchId(banner.targetId);
+      setTargetType('none');
+      setTargetId('');
+    } else {
+      setScopeBranchId('');
+      setTargetType(banner?.targetType ?? 'none');
+      setTargetId(banner?.targetId ?? '');
+    }
+    setStartDate(banner?.startDate ?? '');
+    setEndDate(banner?.endDate ?? '');
+    setModalOpen(true);
+  };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1376,29 +1504,34 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!scopeBranchId && targetType !== 'none' && !targetId) {
+      showToast(
+        t(language, 'اختر وجهة الإعلان، أو اجعلها «بدون رابط».', 'Pick the banner destination, or set it to "No link".'),
+        'error'
+      );
+      return;
+    }
     setSaving(true);
     try {
       // Saved to Firestore first; only then is success reported, so the
       // banner really reaches customers and survives a refresh.
+      // Scope within current rules: a specific branch is stored as
+      // targetType 'branch'; all branches keeps the chosen destination
+      // ('none' when no link was chosen).
       await saveBanner(org.id, {
+        id: editing?.id,
         title,
         description,
         imageDataUrl,
-        targetType,
-        targetId,
+        targetType: scopeBranchId ? 'branch' : targetType,
+        targetId: scopeBranchId ? scopeBranchId : targetType === 'none' ? '' : targetId,
         startDate,
         endDate,
-        isActive: true,
+        isActive: editing?.isActive ?? true,
       });
-      showToast(t(language, 'تم حفظ البنر الإعلاني.', 'Banner saved.'), 'success');
+      showToast(t(language, 'تم حفظ الإعلان.', 'Banner saved.'), 'success');
       setModalOpen(false);
-      setTitle('');
-      setDescription('');
-      setImageDataUrl(null);
-      setTargetType('none');
-      setTargetId('');
-      setStartDate('');
-      setEndDate('');
+      setEditing(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
     } finally {
@@ -1413,9 +1546,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
         ? categories.map((c) => ({ id: c.id, label: c.name }))
         : targetType === 'offer'
           ? offers.map((o) => ({ id: o.id, label: o.title }))
-          : targetType === 'branch'
-            ? branches.map((b) => ({ id: b.id, label: b.name }))
-            : [];
+          : [];
 
   return (
     <div className="space-y-4">
@@ -1423,12 +1554,12 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
         <div>
           <h2 className="text-lg font-bold">{t(language, 'الإعلانات', 'Banners')}</h2>
           <p className="text-xs text-stone-500">
-            {t(language, 'صور إعلانية تظهر أعلى متجرك، ويمكن أن تنقل العميل لمنتج أو عرض عند الضغط عليها.', 'Promotional images shown at the top of your store; tapping one can take customers to a product or offer.')}
+            {t(language, 'إعلانات تظهر للعميل أعلى صفحة متجرك قبل المنتجات. لكل إعلان نطاق: يراه عملاء جميع الفروع، أو عملاء فرع واحد تحدده.', 'Banners your customers see at the top of your store page, above the products. Each banner has a scope: customers of all branches, or of one branch you choose.')}
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => openModal()}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold"
         >
           <Plus className="w-4 h-4" />
@@ -1442,7 +1573,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
           title={t(language, 'لا توجد إعلانات بعد', 'No banners yet')}
           description={t(language, 'ستظهر إعلاناتك هنا، ويراها عملاؤك أعلى المتجر. أضف أول إعلان للبدء.', 'Your banners will appear here, and customers will see them at the top of your store. Add your first one to get started.')}
           actionLabel={t(language, 'إضافة إعلان', 'Add Banner')}
-          onAction={() => setModalOpen(true)}
+          onAction={() => openModal()}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1463,7 +1594,32 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </span>
                 </div>
                 {b.description && <p className="text-xs text-stone-500">{b.description}</p>}
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="inline-block rounded-full bg-[#FAF7F0] dark:bg-stone-800 border border-[#E5D9B8] dark:border-stone-700 px-2 py-0.5 text-[11px] font-semibold text-[#8A6508] dark:text-[#C9A227]">
+                    {b.targetType === 'branch' && b.targetId
+                      ? `${t(language, 'النطاق: فرع', 'Scope: branch')} ${branches.find((br) => br.id === b.targetId)?.name ?? t(language, 'محذوف', '(deleted)')}`
+                      : t(language, 'النطاق: جميع الفروع', 'Scope: All branches')}
+                  </span>
+                  {b.targetType !== 'branch' && b.targetType !== 'none' && (
+                    <span className="inline-block rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-0.5 text-[11px] text-stone-600 dark:text-stone-300">
+                      {t(language, 'يفتح عند الضغط', 'Opens on tap')}:{' '}
+                      {(b.targetType === 'product'
+                        ? products.find((pr) => pr.id === b.targetId)?.name
+                        : b.targetType === 'category'
+                          ? categories.find((c) => c.id === b.targetId)?.name
+                          : offers.find((o) => o.id === b.targetId)?.title) ??
+                        t(language, 'محذوف', '(deleted)')}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                  <button
+                    type="button"
+                    onClick={() => openModal(b)}
+                    className="px-3 py-1 rounded border border-stone-200 dark:border-stone-700 text-xs font-semibold"
+                  >
+                    {t(language, 'تعديل', 'Edit')}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1513,7 +1669,7 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
         </div>
       )}
 
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={t(language, 'إضافة بنر إعلاني', 'Add Promotional Banner')}>
+      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editing ? t(language, 'تعديل الإعلان', 'Edit Banner') : t(language, 'إضافة إعلان', 'Add Banner')}>
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, 'عنوان الإعلان *', 'Banner Title *')}</label>
@@ -1534,42 +1690,89 @@ export const BannersSection: React.FC<{ org: Organization }> = ({ org }) => {
               className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium mb-1">{t(language, 'نوع الوجهة', 'Target Type')}</label>
-              <select
-                value={targetType}
-                onChange={(e) => {
-                  setTargetType(e.target.value as BannerTargetType);
-                  setTargetId('');
-                }}
-                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-              >
-                <option value="none">{t(language, 'بدون رابط', 'None')}</option>
-                <option value="product">{t(language, 'منتج', 'Product')}</option>
-                <option value="category">{t(language, 'تصنيف', 'Category')}</option>
-                <option value="offer">{t(language, 'عرض', 'Offer')}</option>
-                <option value="branch">{t(language, 'فرع', 'Branch')}</option>
-              </select>
+          <div>
+            <label className="block text-xs font-medium mb-1">{t(language, 'نطاق الإعلان — من يراه أعلى المتجر؟', 'Banner scope — who sees it at the top of the store?')}</label>
+            <div className="space-y-2">
+              <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
+                <input type="radio" name="banner-scope" checked={scopeBranchId === ''} onChange={() => setScopeBranchId('')} className="mt-0.5" />
+                <span>
+                  <span className="font-semibold">{t(language, 'جميع الفروع', 'All branches')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'يراه كل عميل يدخل متجرك، أياً كان الفرع الذي اختاره.', 'Every customer entering your store sees it, whichever branch they picked.')}</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm cursor-pointer rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-2">
+                <input
+                  type="radio"
+                  name="banner-scope"
+                  checked={scopeBranchId !== ''}
+                  onChange={() => setScopeBranchId(branches[0]?.id ?? '')}
+                  className="mt-0.5"
+                  disabled={branches.length === 0}
+                />
+                <span className="flex-1">
+                  <span className="font-semibold">{t(language, 'فرع محدد', 'One specific branch')}</span>
+                  <span className="block text-[11px] text-stone-500">{t(language, 'يراه فقط العميل الذي اختار هذا الفرع، ولا يظهر لبقية الفروع.', 'Only customers who picked this branch see it; other branches do not.')}</span>
+                </span>
+              </label>
             </div>
-            {targetType !== 'none' && (
-              <div>
-                <label className="block text-xs font-medium mb-1">{t(language, 'الوجهة', 'Target Item')}</label>
-                <select
-                  value={targetId}
-                  onChange={(e) => setTargetId(e.target.value)}
-                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
-                >
-                  <option value="">{t(language, 'اختر...', 'Select...')}</option>
-                  {targetChoices.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      {ch.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {scopeBranchId !== '' && (
+              <select
+                value={scopeBranchId}
+                onChange={(e) => setScopeBranchId(e.target.value)}
+                className="mt-2 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+              >
+                {!branches.some((b) => b.id === scopeBranchId) && (
+                  <option value={scopeBranchId}>{t(language, 'فرع محذوف — اختر فرعاً آخر', 'Deleted branch — pick another')}</option>
+                )}
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
+          {scopeBranchId ? (
+            <p className="text-[11px] text-stone-500">
+              {t(language, 'ملاحظة: إعلان الفرع المحدد يظهر لعملاء ذلك الفرع فقط، ولا يُربط بمنتج أو قسم عند الضغط عليه. لربطه بمنتج أو عرض اختر «جميع الفروع».', 'Note: a single-branch banner shows only to that branch and does not link to a product or section when tapped. To link it, choose "All branches".')}
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium mb-1">{t(language, 'عند الضغط على الإعلان يفتح', 'Tapping the banner opens')}</label>
+                <select
+                  value={targetType}
+                  onChange={(e) => {
+                    setTargetType(e.target.value as BannerTargetType);
+                    setTargetId('');
+                  }}
+                  className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                >
+                  <option value="none">{t(language, 'بدون رابط', 'No link')}</option>
+                  <option value="product">{t(language, 'منتج', 'Product')}</option>
+                  <option value="category">{t(language, 'قسم', 'Category')}</option>
+                  <option value="offer">{t(language, 'عرض', 'Offer')}</option>
+                </select>
+              </div>
+              {targetType !== 'none' && (
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'الوجهة', 'Destination')}</label>
+                  <select
+                    value={targetId}
+                    onChange={(e) => setTargetId(e.target.value)}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                  >
+                    <option value="">{t(language, 'اختر...', 'Select...')}</option>
+                    {targetChoices.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
           <div>
             <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer">
               <Upload className="w-4 h-4" />

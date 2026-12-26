@@ -112,6 +112,7 @@ import {
   updateOrderStatusInFirestore,
   upsertCustomerRecordForOrder,
 } from '../services/firestoreDataService';
+import { exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import {
   CartSelectionInput,
   addonGroupBounds,
@@ -198,13 +199,20 @@ interface PlatformContextValue {
 
   // Organization & Store Profile Actions
   updateStoreProfile: (orgId: string, updates: Partial<Pick<StoreProfile, 'name' | 'slug' | 'description' | 'logoDataUrl' | 'palette' | 'suggestedPalettes' | 'activeSuggestionIndex'>>) => Promise<void>;
-  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>) => Promise<void>;
+  updateOrganizationSettings: (orgId: string, updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit'>>) => Promise<void>;
   setMoyasarDeferredStatus: (orgId: string, accountLabel: string) => Promise<void>;
 
   // Branches & Branch Sync
   saveBranch: (orgId: string, branch: Omit<Branch, 'id' | 'orgId' | 'createdAt'> & { id?: string }) => Promise<Branch>;
   deleteBranch: (orgId: string, branchId: string) => Promise<void>;
   syncAllProductsToBranch: (orgId: string, branchId: string) => Promise<number>;
+  /**
+   * Initialize a NEW branch's products (محمد 2026-12-26): empty by
+   * default (every current product unavailable there), or copy
+   * availability/prices from an existing branch when sourceBranchId
+   * is given. Returns how many product overrides were written.
+   */
+  initializeNewBranchProducts: (orgId: string, branchId: string, sourceBranchId?: string) => Promise<number>;
   syncAllProductsToAllBranches: (orgId: string) => Promise<number>;
   upsertBranchOverride: (
     orgId: string,
@@ -1096,11 +1104,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
 
   const updateOrganizationSettings = async (
     orgId: string,
-    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent'>>
+    updates: Partial<Pick<Organization, 'name' | 'businessType' | 'status' | 'currency' | 'defaultDeliveryFee' | 'taxPercent' | 'planId' | 'productLimit' | 'branchLimit' | 'employeeLimit'>>
   ) => {
     requireRole(['organization_manager', 'platform_admin'], orgId);
     if (session?.role !== 'platform_admin' && updates.status !== undefined) {
       throw new Error('حالة المؤسسة يديرها مدير المنصة فقط.');
+    }
+    if (
+      session?.role !== 'platform_admin' &&
+      (updates.planId !== undefined || updates.productLimit !== undefined ||
+        updates.branchLimit !== undefined || updates.employeeLimit !== undefined)
+    ) {
+      throw new Error('الباقة وحدودها يديرها صاحب مِتجار فقط.');
     }
     if (updates.name !== undefined && !updates.name.trim()) {
       throw new Error('اسم المؤسسة لا يمكن أن يكون فارغاً.');
@@ -1204,6 +1219,54 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
   // An existing override keeps its current id (legacy random ids included).
   const branchOverrideId = (branchId: string, productId: string) =>
     `${branchId}__${productId}`;
+
+  // A new branch starts EMPTY (محمد 2026-12-26): without overrides the
+  // storefront would fall back to each product's own availability, so
+  // every current product gets an explicit isAvailable=false override.
+  // With a source branch, its effective availability/custom price per
+  // product is copied instead. One batched write, existing rules.
+  const initializeNewBranchProducts = async (
+    orgId: string,
+    branchId: string,
+    sourceBranchId?: string
+  ): Promise<number> => {
+    requireRole(['organization_manager'], orgId);
+    const orgProducts = db.products.filter((p) => p.orgId === orgId);
+    if (orgProducts.length === 0) return 0;
+    const now = new Date().toISOString();
+    const overrides: BranchProductOverride[] = orgProducts.map((product) => {
+      const source = sourceBranchId
+        ? db.branchOverrides.find(
+            (o) => o.orgId === orgId && o.branchId === sourceBranchId && o.productId === product.id
+          )
+        : undefined;
+      return {
+        id: branchOverrideId(branchId, product.id),
+        orgId,
+        branchId,
+        productId: product.id,
+        isAvailable: sourceBranchId
+          ? (source ? source.isAvailable : product.isAvailable)
+          : false,
+        customPrice: sourceBranchId ? (source?.customPrice ?? null) : null,
+        updatedAt: now,
+      };
+    });
+    await saveBranchOverrideDocs(overrides);
+    recordAudit(
+      orgId,
+      sourceBranchId ? 'org.branch_products_copied' : 'org.branch_started_empty',
+      branchId
+    );
+    setDb((prev) => ({
+      ...prev,
+      branchOverrides: [
+        ...overrides,
+        ...prev.branchOverrides.filter((o) => !(o.orgId === orgId && o.branchId === branchId)),
+      ],
+    }));
+    return overrides.length;
+  };
 
   const syncAllProductsToBranch = async (orgId: string, branchId: string): Promise<number> => {
     requireRole(['organization_manager', 'employee'], orgId);
@@ -1475,6 +1538,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     }
     if (!product.categoryId) {
       throw new Error('اختر تصنيفاً للمنتج أولاً.');
+    }
+    // Plan product limit (محمد 2026-12-26): active products only.
+    const orgForLimit = db.organizations.find((o) => o.id === orgId);
+    if (orgForLimit && exceedsProductLimit(orgForLimit, db.products, product)) {
+      const limit = orgLimits(orgForLimit).products;
+      throw new Error(
+        `بلغت حد باقة ${orgPlanId(orgForLimit)} للمنتجات النشطة (${limit}). عطّل منتجاً أو اطلب ترقية الباقة/زيادة منتجات من صاحب مِتجار.`
+      );
     }
     const existing = product.id
       ? db.products.find((pr) => pr.id === product.id && pr.orgId === orgId)
@@ -2285,6 +2356,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         saveBranch,
         deleteBranch,
         syncAllProductsToBranch,
+        initializeNewBranchProducts,
         syncAllProductsToAllBranches,
         upsertBranchOverride,
         saveCategory,

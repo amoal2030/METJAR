@@ -131,6 +131,12 @@ export function organizationFromFirestore(id: string, data: DocumentData): Organ
     currency: asString(d.currency, 'SAR'),
     defaultDeliveryFee: asNumber(d.defaultDeliveryFee),
     taxPercent: asNumber(d.taxPercent),
+    planId: (['starter', 'business', 'professional', 'enterprise'].includes(d.planId as string)
+      ? d.planId
+      : undefined) as Organization['planId'],
+    productLimit: typeof d.productLimit === 'number' ? d.productLimit : undefined,
+    branchLimit: typeof d.branchLimit === 'number' ? d.branchLimit : undefined,
+    employeeLimit: typeof d.employeeLimit === 'number' ? d.employeeLimit : undefined,
   };
 }
 
@@ -358,6 +364,12 @@ export function organizationToFirestore(
     currency: org.currency,
     defaultDeliveryFee: org.defaultDeliveryFee,
     taxPercent: org.taxPercent,
+    // Only sent when set: published rules reject unknown org keys
+    // until the prepared plan/limit rules are approved and published.
+    ...(org.planId ? { planId: org.planId } : {}),
+    ...(org.productLimit !== undefined ? { productLimit: org.productLimit } : {}),
+    ...(org.branchLimit !== undefined ? { branchLimit: org.branchLimit } : {}),
+    ...(org.employeeLimit !== undefined ? { employeeLimit: org.employeeLimit } : {}),
   };
   if (mode === 'create') {
     // Rules: incoming().createdAt == request.time

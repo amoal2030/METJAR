@@ -5,12 +5,15 @@ import {
   GitBranch,
   Layers,
   MapPin,
+  MessageCircle,
   Package,
   Palette,
   Phone,
   Plus,
   RefreshCw,
   ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
   Link2,
   Trash2,
   Upload,
@@ -32,6 +35,15 @@ import {
 } from '../../../components/common/ConfirmDeleteModal';
 import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
+import {
+  SUBSCRIPTION_PLANS,
+  type SubscriptionPlanId,
+} from '../../../services/firestoreDataService';
+import {
+  branchRequestUrl,
+  extraBranchFeeLabelAr,
+  premiumTemplateRequestUrl,
+} from '../../../services/serviceRequests';
 
 interface SectionCommonProps {
   org: Organization;
@@ -346,6 +358,7 @@ export const StoreProfileSection: React.FC<{
   const [suggestions, setSuggestions] = useState<StoreThemePalette[]>(store.suggestedPalettes);
   const [suggestionIdx, setSuggestionIdx] = useState<number>(store.activeSuggestionIndex);
   const [extracting, setExtracting] = useState(false);
+  const [templateNotes, setTemplateNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -542,8 +555,13 @@ export const StoreProfileSection: React.FC<{
         </div>
 
         <fieldset>
-          <legend className="text-sm font-bold">{t(language, 'ألوان متجرك', 'Your store colors')}</legend>
-          <p className={fieldHelp}>{t(language, 'اختر شكلاً جاهزاً بضغطة واحدة، وشاهد النتيجة في المعاينة مباشرة.', 'Pick a ready look in one tap and see it in the preview instantly.')}</p>
+          <legend className="text-sm font-bold">
+            {t(language, 'قالب متجرك وألوانه (العادي)', 'Your store template & colors (standard)')}
+            <span className="ms-2 inline-flex px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[11px] font-black align-middle">
+              {t(language, 'مجاني', 'Free')}
+            </span>
+          </legend>
+          <p className={fieldHelp}>{t(language, 'القوالب والألوان العادية مجانية: اختر شكلاً جاهزاً بضغطة واحدة، وشاهد النتيجة في المعاينة مباشرة.', 'Standard templates and colors are free: pick a ready look in one tap and see it in the preview instantly.')}</p>
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
             {IDENTITY_PRESETS.map((preset) => {
               const active = samePalette(palette, preset.palette);
@@ -638,6 +656,77 @@ export const StoreProfileSection: React.FC<{
             </div>
           </details>
         </fieldset>
+
+        {/* Paid design requests (محمد 2026-12-26): price by design,
+            agreed with the owner on WhatsApp — no invented price. */}
+        <div className="space-y-3">
+          <div>
+            <h3 className="text-sm font-bold">{t(language, 'تصميم أرقى من العادي؟', 'Want a finer design?')}</h3>
+            <p className={fieldHelp}>
+              {t(language, 'القالب العادي أعلاه مجاني ويعمل كما هو. التصميم الممتاز وتخصيص القالب خدمتان بطلب مدفوع، والسعر حسب التصميم المطلوب يُتفق عليه مع صاحب مِتجار قبل التنفيذ.', 'The standard template above is free. Premium design and template customization are paid requests; the price depends on the design and is agreed with the METJAR owner before work starts.')}
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-bold mb-1" htmlFor="template-notes">
+              {t(language, 'ملاحظات التصميم (اختياري)', 'Design notes (optional)')}
+            </label>
+            <textarea
+              id="template-notes"
+              rows={2}
+              value={templateNotes}
+              onChange={(e) => setTemplateNotes(e.target.value)}
+              placeholder={t(language, 'مثال: ألوان هويتي، شكل بطاقات المنتجات، مثال يعجبني...', 'Example: my brand colors, product card style, a reference I like...')}
+              className={inputCls}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(
+              [
+                {
+                  kind: 'premium' as const,
+                  icon: Sparkles,
+                  titleAr: 'تصميم ممتاز',
+                  titleEn: 'Premium design',
+                  descAr: 'قالب أرقى من العادي بتصميم خاص لمتجرك. السعر حسب التصميم.',
+                  descEn: 'A finer template designed for your store. Price by design.',
+                },
+                {
+                  kind: 'custom' as const,
+                  icon: SlidersHorizontal,
+                  titleAr: 'تخصيص قالب',
+                  titleEn: 'Template customization',
+                  descAr: 'تعديلات خاصة على قالبك الحالي كما تطلبها. السعر حسب التصميم.',
+                  descEn: 'Custom changes to your current template. Price by design.',
+                },
+              ]
+            ).map((card) => (
+              <div key={card.kind} className="p-4 rounded-2xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 space-y-2">
+                <div className="flex items-center gap-2">
+                  <card.icon className="w-5 h-5 text-[#8A6508] dark:text-[#C9A227]" />
+                  <span className="text-sm font-black">{t(language, card.titleAr, card.titleEn)}</span>
+                  <span className="ms-auto inline-flex px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6508] dark:text-[#C9A227] text-[11px] font-black">
+                    {t(language, 'بطلب مدفوع', 'Paid request')}
+                  </span>
+                </div>
+                <p className="text-xs text-stone-500 leading-relaxed">{t(language, card.descAr, card.descEn)}</p>
+                <a
+                  href={premiumTemplateRequestUrl({
+                    orgName: org.name,
+                    storeName: store.name,
+                    kind: card.kind,
+                    notes: templateNotes,
+                  })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {t(language, 'اطلب واتساب', 'Request on WhatsApp')}
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button
@@ -738,13 +827,26 @@ export const StoreProfileSection: React.FC<{
 
 export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
-  const { db, saveBranch, deleteBranch } = usePlatform();
+  const { db, saveBranch, deleteBranch, initializeNewBranchProducts } = usePlatform();
   const { showToast } = useToast();
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
+  const storeName = db.stores.find((s) => s.orgId === org.id)?.name;
+  const isFirstBranch = branches.length === 0;
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Branch | null>(null);
+  // Paid extra-branch request (محمد 2026-12-26): no free creation of
+  // an additional branch — request on WhatsApp, pay, owner approves,
+  // then the explicit approval option below opens direct creation.
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [reqBranchName, setReqBranchName] = useState('');
+  const [reqCity, setReqCity] = useState('');
+  const [reqPlanId, setReqPlanId] = useState<SubscriptionPlanId>('starter');
+  const [ownerApproved, setOwnerApproved] = useState(false);
+  // New branch starts empty; optionally copy from an existing branch.
+  const [syncSourceId, setSyncSourceId] = useState('');
+  const [savingBranch, setSavingBranch] = useState(false);
 
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -755,9 +857,10 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [supportsDelivery, setSupportsDelivery] = useState(true);
   const [deliveryFee, setDeliveryFee] = useState(String(org.defaultDeliveryFee || 0));
 
-  const openNew = () => {
+  const openNew = (prefillName = '') => {
     setEditing(null);
-    setName('');
+    setSyncSourceId('');
+    setName(prefillName);
     setAddress('');
     setPhone('');
     setWorkingHours('09:00 - 23:00');
@@ -783,22 +886,55 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Extra branches are paid: direct creation only for the first
+    // branch, or after the owner approved the paid request.
+    if (!editing && !isFirstBranch && !ownerApproved) {
+      showToast(
+        t(language, 'الفرع الإضافي بطلب مدفوع: أرسل الطلب واتساب أولاً، وبعد موافقة صاحب مِتجار فعّل خيار الموافقة.', 'Extra branches are paid: send the WhatsApp request first, then confirm owner approval.'),
+        'error'
+      );
+      return;
+    }
+    setSavingBranch(true);
     try {
-      await saveBranch(org.id, {
-      id: editing?.id,
-      name,
-      address,
-      phone,
-      workingHours,
-      status,
-      supportsPickup,
-      supportsDelivery,
-      deliveryFee: Number(deliveryFee) || 0,
+      const saved = await saveBranch(org.id, {
+        id: editing?.id,
+        name,
+        address,
+        phone,
+        workingHours,
+        status,
+        supportsPickup,
+        supportsDelivery,
+        deliveryFee: Number(deliveryFee) || 0,
       });
-      showToast(t(language, 'تم حفظ بيانات الفرع.', 'Branch saved.'), 'success');
+      if (!editing && isFirstBranch) {
+        // First branch keeps products as they are (no source branch
+        // to sync from; emptying it would break store setup).
+        showToast(t(language, 'تم إنشاء فرعك الأول، ومنتجاتك متاحة فيه كما هي.', 'First branch created; your products are available in it as set.'), 'success');
+      } else if (!editing) {
+        // Extra branch starts empty (all current products unavailable
+        // there) unless syncing availability/prices from a branch.
+        const count = await initializeNewBranchProducts(
+          org.id,
+          saved.id,
+          syncSourceId || undefined
+        );
+        showToast(
+          syncSourceId
+            ? t(language, `تم إنشاء الفرع ومزامنة توفر وأسعار ${count} منتج من الفرع المختار.`, `Branch created; availability/prices copied for ${count} products.`)
+            : t(language, `تم إنشاء الفرع فارغاً بلا منتجات (${count} منتج موقوف فيه). فعّل ما تريد من «مزامنة الفروع».`, `Branch created empty (${count} products unavailable there). Enable what you want in Branch Sync.`),
+          'success'
+        );
+        setOwnerApproved(false);
+      } else {
+        showToast(t(language, 'تم حفظ بيانات الفرع.', 'Branch saved.'), 'success');
+      }
       setModalOpen(false);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر الحفظ', 'error');
+    } finally {
+      setSavingBranch(false);
     }
   };
 
@@ -811,23 +947,40 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
             {t(language, 'أضف فروع المؤسسة وحدد ساعات العمل وخيارات الاستلام والتوصيل لكل فرع.', 'Add organization branches with hours and pickup/delivery rules.')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t(language, 'إضافة فرع', 'Add Branch')}</span>
-        </button>
+        {isFirstBranch ? (
+          <button
+            type="button"
+            onClick={() => openNew()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t(language, 'إضافة فرعك الأول', 'Add your first branch')}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setRequestOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t(language, 'طلب إضافة فرع', 'Request an extra branch')}</span>
+          </button>
+        )}
       </div>
+
+      {!isFirstBranch && (
+        <p className="text-xs text-stone-500 leading-relaxed">
+          {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم عند إنشائه بعد الموافقة.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), starting empty unless you sync it from an existing branch when creating it after approval.')}
+        </p>
+      )}
 
       {branches.length === 0 ? (
         <EmptyState
           icon={GitBranch}
           title={t(language, 'لا توجد فروع مضافة بعد', 'No branches added yet')}
           description={t(language, 'أضف فرعك الأول ليتمكن العملاء من اختياره وإرسال الطلبات.', 'Add your first branch so customers can select it and place orders.')}
-          actionLabel={t(language, 'إضافة فرع', 'Add Branch')}
-          onAction={openNew}
+          actionLabel={t(language, 'إضافة فرعك الأول', 'Add your first branch')}
+          onAction={() => openNew()}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -975,6 +1128,34 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
             </div>
           </div>
 
+          {!editing && !isFirstBranch && (
+            <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-[#FAF7F0] dark:bg-stone-950 p-3.5 space-y-2">
+              <label className="block text-xs font-bold" htmlFor="branch-sync-source">
+                {t(language, 'منتجات الفرع الجديد', 'New branch products')}
+              </label>
+              <select
+                id="branch-sync-source"
+                value={syncSourceId}
+                onChange={(e) => setSyncSourceId(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+              >
+                <option value="">
+                  {t(language, 'يبدأ فارغاً بلا منتجات (الافتراضي)', 'Start empty, no products (default)')}
+                </option>
+                {branches.map((br) => (
+                  <option key={br.id} value={br.id}>
+                    {t(language, `مزامنة من فرع: ${br.name}`, `Sync from branch: ${br.name}`)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-stone-500 leading-relaxed">
+                {syncSourceId
+                  ? t(language, 'سيُنسخ توفر المنتجات وأسعارها الخاصة من الفرع المختار إلى الفرع الجديد.', 'Product availability and branch prices will be copied from the chosen branch.')
+                  : t(language, 'كل منتجاتك الحالية ستكون موقوفة في هذا الفرع، وتفعّلها متى شئت من «مزامنة الفروع».', 'All current products will be unavailable in this branch until you enable them in Branch Sync.')}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-4 pt-1">
             <label className="flex items-center gap-2 text-sm cursor-pointer">
               <input
@@ -1002,12 +1183,121 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
             >
               {t(language, 'إلغاء', 'Cancel')}
             </button>
-            <button type="submit" className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold">
-              {t(language, 'حفظ الفرع', 'Save Branch')}
+            <button type="submit" disabled={savingBranch} className="px-5 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-semibold disabled:opacity-50">
+              {savingBranch ? t(language, 'جاري الحفظ...', 'Saving...') : t(language, 'حفظ الفرع', 'Save Branch')}
             </button>
           </div>
         </form>
       </Modal>
+
+      {/* Paid extra-branch request: WhatsApp to the owner, manual
+          activation after payment (no in-system payment yet). */}
+      <Modal
+        isOpen={requestOpen}
+        onClose={() => setRequestOpen(false)}
+        title={t(language, 'طلب إضافة فرع', 'Request an extra branch')}
+        subtitle={t(language, 'الفرع الإضافي بطلب مدفوع حسب باقتك. أرسل الطلب واتساب لصاحب مِتجار، وبعد الدفع والموافقة تنشئ الفرع من هنا، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم.', 'Extra branches are paid by plan. Send the WhatsApp request to the METJAR owner; after payment and approval you create the branch here, starting empty unless you sync it from an existing branch.')}
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium mb-1" htmlFor="req-branch-name">{t(language, 'اسم الفرع الجديد *', 'New branch name *')}</label>
+            <input
+              id="req-branch-name"
+              type="text"
+              value={reqBranchName}
+              onChange={(e) => setReqBranchName(e.target.value)}
+              placeholder={t(language, 'مثال: فرع حي النرجس', 'Example: Al Narjis branch')}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="req-city">{t(language, 'المدينة', 'City')}</label>
+              <input
+                id="req-city"
+                type="text"
+                value={reqCity}
+                onChange={(e) => setReqCity(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="req-plan">{t(language, 'باقتك', 'Your plan')}</label>
+              <select
+                id="req-plan"
+                value={reqPlanId}
+                onChange={(e) => setReqPlanId(e.target.value as SubscriptionPlanId)}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+              >
+                {SUBSCRIPTION_PLANS.map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {language === 'ar' ? plan.nameAr : plan.nameEn} — {extraBranchFeeLabelAr(plan.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-950 p-3.5 text-sm leading-relaxed">
+            {t(
+              language,
+              `رسوم الفرع الإضافي في باقتك: ${extraBranchFeeLabelAr(reqPlanId)} (قبل ضريبة القيمة المضافة إن انطبقت). فروعك الحالية: ${branches.length}. التفعيل يدوي بعد الدفع، ولا يُنشأ الفرع تلقائياً بإرسال الطلب.`,
+              `Extra-branch fee on your plan: ${extraBranchFeeLabelAr(reqPlanId)} (before VAT if applicable). Current branches: ${branches.length}. Activation is manual after payment; sending the request does not create the branch automatically.`
+            )}
+          </div>
+          <a
+            href={branchRequestUrl({
+              orgName: org.name,
+              storeName,
+              planId: reqPlanId,
+              branchName: reqBranchName.trim() || t(language, 'فرع جديد', 'New branch'),
+              city: reqCity.trim() || undefined,
+              currentBranches: branches.length,
+            })}
+            target="_blank"
+            rel="noreferrer"
+            aria-disabled={!reqBranchName.trim()}
+            onClick={(e) => {
+              if (!reqBranchName.trim()) {
+                e.preventDefault();
+                showToast(t(language, 'اكتب اسم الفرع الجديد أولاً.', 'Type the new branch name first.'), 'error');
+              }
+            }}
+            className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {t(language, 'إرسال الطلب واتساب لصاحب مِتجار', 'Send request on WhatsApp')}
+          </a>
+          <div className="border-t border-stone-200 dark:border-stone-800 pt-4 space-y-3">
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ownerApproved}
+                onChange={(e) => setOwnerApproved(e.target.checked)}
+                className="mt-1"
+              />
+              <span>
+                {t(language, 'وصلتني موافقة صاحب مِتجار بعد الدفع', 'I received the METJAR owner approval after payment')}
+                <span className="block text-xs text-stone-500 mt-0.5">
+                  {t(language, 'فعّل هذا فقط بعد موافقة فعلية، ثم أنشئ الفرع. لا تنشئ فرعاً إضافياً دون موافقة.', 'Enable only after real approval, then create the branch. Do not create an extra branch without approval.')}
+                </span>
+              </span>
+            </label>
+            <button
+              type="button"
+              disabled={!ownerApproved}
+              onClick={() => {
+                setRequestOpen(false);
+                openNew(reqBranchName.trim());
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black disabled:opacity-40"
+            >
+              <Plus className="w-4 h-4" />
+              {t(language, 'إنشاء الفرع الآن بعد الموافقة', 'Create the branch now (approved)')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
       <ConfirmDeleteModal
         pending={pendingDelete}
         onClose={() => setPendingDelete(null)}
