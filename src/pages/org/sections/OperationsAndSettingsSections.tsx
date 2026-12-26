@@ -1,11 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
-  BarChart3,
-  CheckCircle2,
   Clock,
   CreditCard,
-  Download,
   Globe,
   Lock,
   Plus,
@@ -23,7 +20,6 @@ import { useToast } from '../../../contexts/ToastContext';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
 import { Modal } from '../../../components/common/Modal';
-import { StatCard } from '../../../components/common/StatCard';
 import {
   OrderStatus,
   Organization,
@@ -38,13 +34,11 @@ import {
   formatDateTime,
   t,
 } from '../../../utils/i18n';
-import { downloadCsv } from '../../../utils/csvExport';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
 import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
 import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
-import { computeReportStats, filterReportOrders } from '../../../utils/reportLogic';
 import {
   ConfirmDeleteModal,
   PendingDelete,
@@ -1168,160 +1162,7 @@ export const DomainsSection: React.FC<{ org: Organization; store: StoreProfile }
   );
 };
 
-export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
-  const { language } = useTheme();
-  const { db } = usePlatform();
-  const { showToast } = useToast();
-
-  const [branchId, setBranchId] = useState('all');
-  const [status, setStatus] = useState('all');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-
-  const branches = db.branches.filter((b) => b.orgId === org.id);
-  // Date filter uses the order's local calendar day; the average
-  // excludes cancelled orders from numerator and denominator alike.
-  const filteredOrders = useMemo(
-    () => filterReportOrders(db.orders, org.id, { branchId, status, fromDate, toDate }),
-    [db.orders, org.id, branchId, status, fromDate, toDate]
-  );
-  const stats = computeReportStats(filteredOrders);
-  const totalRevenue = stats.totalRevenue;
-
-  const topProducts = useMemo(() => {
-    const map = new Map<string, { name: string; qty: number; revenue: number }>();
-    for (const ord of filteredOrders) {
-      if (ord.status === 'cancelled') continue;
-      for (const item of ord.items) {
-        const curr = map.get(item.productId) ?? { name: item.productName, qty: 0, revenue: 0 };
-        curr.qty += item.quantity;
-        curr.revenue += item.lineTotal;
-        map.set(item.productId, curr);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.qty - a.qty);
-  }, [filteredOrders]);
-
-  const handleExportCsv = () => {
-    if (filteredOrders.length === 0) {
-      showToast(t(language, 'لا توجد بيانات لتصديرها.', 'No data to export.'), 'info');
-      return;
-    }
-    downloadCsv(
-      `metjar-report-${org.slug}.csv`,
-      ['Order Number', 'Branch', 'Customer', 'Phone', 'Status', 'Total', 'Created At'],
-      filteredOrders.map((o) => [
-        o.orderNumber,
-        o.branchName,
-        o.customerName,
-        o.customerPhone,
-        o.status,
-        o.grandTotal,
-        o.createdAt,
-      ])
-    );
-    showToast(t(language, 'تم تصدير تقرير CSV بنجاح.', 'CSV report exported.'), 'success');
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold">{t(language, 'التقارير', 'Reports')}</h2>
-          <p className="text-xs text-stone-500">
-            {t(language, 'أرقام مبيعاتك ببساطة: كم طلباً وكم بعت، مع إمكانية التصفية بالفرع والتاريخ وتنزيلها ملفاً.', 'Your sales numbers in plain form: how many orders and how much you sold, filterable by branch and date and downloadable as a file.')}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#171512] hover:bg-[#8A6508] text-white text-xs font-semibold transition-colors"
-        >
-          <Download className="w-4 h-4" />
-          <span>{t(language, 'تصدير CSV', 'Export CSV')}</span>
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
-        <select
-          value={branchId}
-          onChange={(e) => setBranchId(e.target.value)}
-          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
-        >
-          <option value="all">{t(language, 'كل الفروع', 'All Branches')}</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </select>
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
-        >
-          <option value="all">{t(language, 'كل الحالات', 'All Statuses')}</option>
-          {ORDER_FLOW.map((st) => (
-            <option key={st} value={st}>{ORDER_STATUS_LABELS[st][language]}</option>
-          ))}
-        </select>
-        <input
-          type="date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
-        />
-        <input
-          type="date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-xs"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard
-          label={t(language, 'الطلبات المطابقة', 'Filtered Orders')}
-          value={filteredOrders.length}
-          icon={ShoppingBag}
-          tone="gold"
-        />
-        <StatCard
-          label={t(language, 'صافي المبيعات', 'Filtered Sales')}
-          value={formatCurrency(totalRevenue, org.currency, language)}
-          icon={BarChart3}
-          tone="charcoal"
-        />
-        <StatCard
-          label={t(language, 'متوسط قيمة الطلب', 'Average Order Value')}
-          value={formatCurrency(stats.averageOrderValue, org.currency, language)}
-          icon={CheckCircle2}
-          tone="ink"
-        />
-      </div>
-
-      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
-        <h3 className="text-base font-bold">{t(language, 'المنتجات الأكثر طلباً', 'Top Ordered Products')}</h3>
-        <p className="text-xs text-stone-500 mt-0.5 mb-3">
-          {t(language, 'أكثر منتجاتك مبيعاً ضمن الفترة والفرع المختارين بالأعلى.', 'Your best-selling products for the period and branch selected above.')}
-        </p>
-        {topProducts.length === 0 ? (
-          <p className="text-xs text-stone-500">{t(language, 'ستظهر منتجاتك الأكثر مبيعاً هنا بعد أول طلبات. إن غيّرت الفلاتر بالأعلى ولم يظهر شيء، جرّب فترة أوسع.', 'Your best-selling products will appear here after your first orders. If nothing shows with the filters above, try a wider date range.')}</p>
-        ) : (
-          <div className="space-y-2">
-            {topProducts.map((tp) => (
-              <div key={tp.name} className="flex items-center justify-between text-sm py-2 border-b border-stone-100 dark:border-stone-800 last:border-0">
-                <span className="font-medium">{tp.name}</span>
-                <span className="font-mono-num text-xs text-stone-600 dark:text-stone-300">
-                  {tp.qty} {t(language, 'وحدة', 'units')} · {formatCurrency(tp.revenue, org.currency, language)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
+export { ReportsSection } from './ReportsSection';
 
 export const OrgSettingsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
