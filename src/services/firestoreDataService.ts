@@ -2785,7 +2785,8 @@ export type ServiceRequestKind =
   | 'extra_branch'
   | 'auto_images'
   | 'premium_template'
-  | 'custom_template';
+  | 'custom_template'
+  | 'mobile_app';
 export type ServiceRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated' | 'used';
 
 export interface ServiceRequest {
@@ -2805,7 +2806,7 @@ function serviceRequestFromFirestore(id: string, data: DocumentData): ServiceReq
   return {
     id,
     orgId: asString(d.orgId),
-    kind: (['extra_branch', 'auto_images', 'premium_template', 'custom_template'].includes(
+    kind: (['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app'].includes(
       d.kind as string
     )
       ? d.kind

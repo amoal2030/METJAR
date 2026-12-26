@@ -772,7 +772,7 @@ service cloud.firestore {
         data.keys().hasAll(['id', 'orgId', 'kind', 'amountSar', 'details', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
         data.id == reqId &&
         isValidId(data.orgId) &&
-        data.kind in ['extra_branch', 'auto_images', 'premium_template', 'custom_template'] &&
+        data.kind in ['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app'] &&
         (data.amountSar == null || (data.amountSar is number && data.amountSar >= 0 && data.amountSar <= 100000)) &&
         data.details is string && data.details.size() <= 1000 &&
         data.status == 'pending' &&

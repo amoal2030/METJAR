@@ -15,6 +15,7 @@ import {
   Settings,
   Shield,
   ShoppingBag,
+  Smartphone,
   Store,
   Tag,
   Users,
@@ -45,6 +46,7 @@ import {
   ProductsSection,
 } from './sections/CatalogAndMarketingSections';
 import { SiteContentSection } from './sections/SiteContentSection';
+import { MobileAppSection } from './sections/MobileAppSection';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
   CustomersSection,
@@ -93,6 +95,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'home', labelAr: 'الرئيسية', labelEn: 'Home', icon: Home, groupAr: 'البداية', groupEn: 'Start', allowed: true },
       { id: 'store_profile', labelAr: 'بيانات المتجر وشكله', labelEn: 'Store & Look', icon: Store, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'site_content', labelAr: 'أقسام موقعك', labelEn: 'Website Sections', icon: Globe, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
+      { id: 'mobile_app', labelAr: 'طلب تطبيق جوال', labelEn: 'Mobile App', icon: Smartphone, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'branches', labelAr: 'الفروع', labelEn: 'Branches', icon: GitBranch, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin },
       { id: 'branch_sync', labelAr: 'أسعار الفروع', labelEn: 'Branch Prices', icon: RefreshCw, groupAr: 'متجرك', groupEn: 'Your Store', allowed: isOrgAdmin || hasPermission('inventory.manage') },
       { id: 'products', labelAr: terms.itemsAr, labelEn: terms.itemsEn, icon: Package, groupAr: terms.groupAr, groupEn: terms.groupEn, allowed: isOrgAdmin || hasPermission('products.manage') || hasPermission('products.view') },
@@ -288,6 +291,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       {currentSection === 'site_content' && (
         <SiteContentSection org={org} store={store} onOpenStorefront={onOpenStorefront} />
       )}
+      {currentSection === 'mobile_app' && <MobileAppSection org={org} store={store} />}
       {currentSection === 'branches' && <BranchesSection org={org} />}
       {currentSection === 'branch_sync' && <BranchSyncSection org={org} />}
       {currentSection === 'products' && <ProductsSection org={org} />}

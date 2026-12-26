@@ -104,3 +104,64 @@ export function parseExtraBranchRequestDetails(details: string): ExtraBranchRequ
 export function autoImagesRequestDetails(productCount: number): string {
   return `طلب تشغيل إضافة صور للمنتجات تلقائياً (${AUTO_IMAGES_FEE_SAR} ر.س) · المنتجات: ${productCount}`;
 }
+
+/** Mobile app request (محمد 2026-12-26): the organization asks for
+ * its storefront wrapped with Flutter and published under its own
+ * name. Store fees are shown exactly as محمد stated them; METJAR's
+ * wrapping/publishing service fee is agreed on WhatsApp — never
+ * invented here. */
+export type MobileAppPlatform = 'android' | 'ios' | 'both';
+export const GOOGLE_PLAY_FEE_LABEL_AR = '25 ريالاً لمدة سنة';
+export const APPLE_STORE_FEE_LABEL_AR = '99 دولاراً لمدة سنة';
+
+export function mobileAppPlatformLabelAr(platform: MobileAppPlatform): string {
+  return platform === 'android' ? 'أندرويد (Google Play)' : platform === 'ios' ? 'آيفون (App Store)' : 'أندرويد وآيفون معاً';
+}
+export function mobileAppStoreFeesAr(platform: MobileAppPlatform): string[] {
+  const fees: string[] = [];
+  if (platform === 'android' || platform === 'both') fees.push(`Google Play: ${GOOGLE_PLAY_FEE_LABEL_AR}`);
+  if (platform === 'ios' || platform === 'both') fees.push(`Apple App Store: ${APPLE_STORE_FEE_LABEL_AR}`);
+  return fees;
+}
+export interface MobileAppRequestInput {
+  orgName: string;
+  storeName?: string;
+  platform: MobileAppPlatform;
+  appName: string;
+  iconUrl?: string;
+  description?: string;
+  storeAccount?: string;
+  notes?: string;
+}
+export function mobileAppRequestDetails(input: MobileAppRequestInput): string {
+  return [
+    `طلب تطبيق جوال: ${input.appName}`,
+    `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
+    ...mobileAppStoreFeesAr(input.platform).map((f) => `رسم المتجر: ${f}`),
+    input.iconUrl?.trim() ? `الأيقونة: ${input.iconUrl.trim()}` : '',
+    input.description?.trim() ? `الوصف: ${input.description.trim()}` : '',
+    input.storeAccount?.trim() ? `حساب المتجر: ${input.storeAccount.trim()}` : 'حساب المتجر: لا يوجد بعد',
+    input.notes?.trim() ? `ملاحظات: ${input.notes.trim()}` : '',
+  ].filter(Boolean).join(' · ').slice(0, 1000);
+}
+export function mobileAppRequestUrl(input: MobileAppRequestInput): string {
+  return whatsappRequestUrl([
+    'طلب تطبيق جوال لمتجري في مِتجار',
+    `المؤسسة: ${input.orgName}`,
+    ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
+    `اسم التطبيق: ${input.appName}`,
+    `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
+    ...mobileAppStoreFeesAr(input.platform).map((f) => `رسم المتجر: ${f}`),
+    ...(input.iconUrl?.trim() ? [`رابط الأيقونة: ${input.iconUrl.trim()}`] : []),
+    ...(input.description?.trim() ? [`وصف التطبيق: ${input.description.trim()}`] : []),
+    input.storeAccount?.trim() ? `حساب المتجر: ${input.storeAccount.trim()}` : 'لا يوجد حساب متجر بعد',
+    ...(input.notes?.trim() ? [`ملاحظات: ${input.notes.trim()}`] : []),
+    'أرجو تغليف موقع متجري بفلاتر ونشر التطبيق باسمي، والاتفاق على رسم خدمة التغليف والنشر.',
+  ]);
+}
+export function mobileAppStatusLabelAr(status: string): string {
+  return status === 'pending' ? 'بانتظار الاتفاق والدفع'
+    : status === 'approved' ? 'قيد التغليف والنشر'
+    : status === 'activated' ? 'نُشر التطبيق'
+    : status === 'rejected' ? 'مرفوض' : status;
+}

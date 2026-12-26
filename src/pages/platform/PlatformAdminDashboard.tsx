@@ -965,8 +965,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 const org = db.organizations.find((o) => o.id === req.orgId);
                 const template = paidTemplateById(templateIdFromDetails(req.details));
                 const isTemplate = req.kind === 'premium_template' || req.kind === 'custom_template';
-                const statusAr = req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : req.status === 'used' ? 'استُخدم' : 'مرفوض';
-                const kindAr = req.kind === 'extra_branch' ? 'طلب إضافة فرع' : req.kind === 'auto_images' ? 'طلب صور تلقائية (5 ر.س)' : null;
+                const statusAr = req.kind === 'mobile_app' ? (req.status === 'pending' ? 'بانتظار الاتفاق والدفع' : req.status === 'approved' ? 'قيد التغليف والنشر' : req.status === 'activated' ? 'نُشر التطبيق' : 'مرفوض') : req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : req.status === 'used' ? 'استُخدم' : 'مرفوض';
+                const kindAr = req.kind === 'extra_branch' ? 'طلب إضافة فرع' : req.kind === 'auto_images' ? 'طلب صور تلقائية (5 ر.س)' : req.kind === 'mobile_app' ? 'طلب تطبيق جوال' : null;
                 return (
                   <div key={req.id} className="rounded-xl border border-stone-200 dark:border-stone-800 p-4 flex flex-wrap items-center gap-3">
                     <div className="min-w-0 flex-1">
@@ -980,7 +980,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                     {req.status === 'pending' && (
                       <>
                         <button type="button" onClick={() => void handleServiceRequestStatus(req, 'approved')} className="px-4 py-2 rounded-lg bg-[#171512] text-white text-sm font-bold hover:bg-[#8A6508]">
-                          {t(language, 'اعتماد الدفع', 'Confirm payment')}
+                          {req.kind === 'mobile_app' ? t(language, 'اعتماد وبدء التغليف', 'Approve & start wrapping') : t(language, 'اعتماد الدفع', 'Confirm payment')}
                         </button>
                         <button type="button" onClick={() => void handleServiceRequestStatus(req, 'rejected')} className="px-4 py-2 rounded-lg border border-rose-300 text-rose-600 text-sm font-bold">
                           {t(language, 'رفض', 'Reject')}
@@ -1000,6 +1000,11 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                     {req.status === 'approved' && req.kind === 'auto_images' && (
                       <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
                         {t(language, 'تفعيل تشغيل الصور مرة واحدة', 'Activate one photo run')}
+                      </button>
+                    )}
+                    {req.status === 'approved' && req.kind === 'mobile_app' && (
+                      <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
+                        {t(language, 'تم نشر التطبيق', 'App published')}
                       </button>
                     )}
                   </div>
