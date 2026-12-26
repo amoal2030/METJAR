@@ -48,6 +48,10 @@ export interface StoreThemePalette {
    * but do not yet allow templateConfig.layout, and the manager
    * cannot change templateConfig, so this cannot self-activate. */
   templateLayout?: 'classic' | 'royal' | 'pearl' | 'oasis' | 'modern';
+  /** Compact shape-editor design (encodeDesign). In templateConfig
+   * palette it is owner-activated paid design; in the store palette
+   * it is the free standard design the manager saves directly. */
+  designJson?: string;
 }
 
 export interface Organization {

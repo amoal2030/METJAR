@@ -212,6 +212,9 @@ export interface TemplateCustomConfig {
   font: TemplateFont;
   sectionOrder: TemplateSectionOrder;
   cardStyle: TemplateCardStyle;
+  /** Full shape editor (محمد 2026-12-26): the org picks shapes,
+   * edits and adds sections itself — not colors only. */
+  design?: StoreDesign;
 }
 
 export const TEMPLATE_FONT_LABELS: Record<TemplateFont, { ar: string; en: string; family: string }> = {
@@ -314,15 +317,23 @@ export function templateLayoutOf(
  */
 export function activatedTemplateConfigForRules(
   config: TemplateCustomConfig
-): Omit<TemplateCustomConfig, 'layout'> {
-  const { layout, palette, ...rest } = config;
-  return { ...rest, palette: { ...palette, templateLayout: layout } };
+): Omit<TemplateCustomConfig, 'layout' | 'design'> {
+  const { layout, palette, design, ...rest } = config;
+  return {
+    ...rest,
+    palette: {
+      ...palette,
+      templateLayout: layout,
+      ...(design ? { designJson: encodeDesign(design, layout) } : {}),
+    },
+  };
 }
 /** Ready-made shape defaults of a paid template; customization edits on top. */
 export function templateDefaultConfig(template: PaidStoreTemplate): TemplateCustomConfig | null {
   if (!template.palette) return null;
   return { layout: template.layout, palette: template.palette, font: template.font,
-    sectionOrder: template.sectionOrder, cardStyle: template.cardStyle };
+    sectionOrder: template.sectionOrder, cardStyle: template.cardStyle,
+    design: defaultDesignForLayout(template.layout, template.sectionOrder) };
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -340,7 +351,8 @@ export function isValidTemplateCustomConfig(v: unknown): v is TemplateCustomConf
       (p.templateLayout === undefined || TEMPLATE_LAYOUTS.includes(p.templateLayout as TemplateLayout)) &&
       ['plex', 'serif', 'rounded'].includes(String(c.font)) &&
       ['offers-first', 'featured-first', 'menu-first'].includes(String(c.sectionOrder)) &&
-      ['rounded', 'sharp', 'elevated'].includes(String(c.cardStyle))
+      ['rounded', 'sharp', 'elevated'].includes(String(c.cardStyle)) &&
+      (c.design === undefined || Boolean(normalizeDesign(c.design as Partial<StoreDesign>)))
   );
 }
 
@@ -352,6 +364,7 @@ export function customTemplateRequestDetails(config: TemplateCustomConfig, notes
     f: config.font,
     o: config.sectionOrder,
     c: config.cardStyle,
+    ...(config.design ? { d: encodeDesign(config.design, config.layout) } : {}),
   };
   const base = `templateId=${baseTemplateId}; templateName=تخصيص خاص; config=${JSON.stringify(compact)}`;
   const clean = notes?.trim();
@@ -362,7 +375,7 @@ export function customConfigFromDetails(details: string): TemplateCustomConfig |
   const match = /config=(\{[^;]*\})/.exec(details);
   if (!match) return null;
   try {
-    const raw = JSON.parse(match[1]) as { l?: string; p?: string[]; f?: string; o?: string; c?: string };
+    const raw = JSON.parse(match[1]) as { l?: string; p?: string[]; f?: string; o?: string; c?: string; d?: string };
     if (!Array.isArray(raw.p) || raw.p.length !== 4) return null;
     const config: TemplateCustomConfig = {
       layout: templateLayoutOf({ layout: raw.l }),
@@ -373,9 +386,264 @@ export function customConfigFromDetails(details: string): TemplateCustomConfig |
       font: raw.f as TemplateFont,
       sectionOrder: raw.o as TemplateSectionOrder,
       cardStyle: raw.c as TemplateCardStyle,
+      ...(raw.d ? { design: decodeDesign(raw.d, templateLayoutOf({ layout: raw.l })) } : {}),
     };
     return isValidTemplateCustomConfig(config) ? config : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Full shape editor (محمد 2026-12-26 «يختار الأشكال ويعدل ويضيف»):
+ * header/hero/card/button/image shapes, font size, spacing, logo
+ * position, hero texts, and add/hide/reorder sections including an
+ * org-added banner and a free-text section. The design travels
+ * compactly inside palette.designJson — palette is a map in the
+ * published rules, so no new rules are needed. Paid designs sit in
+ * owner-only templateConfig; the free standard design sits in the
+ * store palette and applies on save. A manager can never write
+ * templateConfig, so a paid design cannot self-activate.
+ */
+export type HeaderStyle = 'light' | 'dark' | 'accent' | 'minimal';
+export type HeroStyle = 'classic' | 'arch' | 'frame' | 'compact' | 'dark' | 'none';
+export type ProductCardShape = 'wide' | 'grid' | 'list';
+export type ButtonStyle = 'round' | 'sharp' | 'pill';
+export type ImageStyle = 'round' | 'sharp' | 'arch' | 'circle';
+export type FontSizeChoice = 'small' | 'normal' | 'large';
+export type SpacingChoice = 'tight' | 'normal' | 'roomy';
+export type LogoPosition = 'start' | 'center' | 'end';
+export type DesignSectionId =
+  | 'banners' | 'offers' | 'featured' | 'menu' | 'banner' | 'text' | 'about' | 'contact';
+
+export interface DesignSection { id: DesignSectionId; visible: boolean }
+
+export interface StoreDesign {
+  headerStyle: HeaderStyle;
+  heroStyle: HeroStyle;
+  productCard: ProductCardShape;
+  buttonStyle: ButtonStyle;
+  imageStyle: ImageStyle;
+  fontSize: FontSizeChoice;
+  spacing: SpacingChoice;
+  logoPosition: LogoPosition;
+  heroTitle: string;
+  heroButtonText: string;
+  sections: DesignSection[];
+  bannerTitle: string;
+  bannerText: string;
+  bannerImageUrl: string;
+  textTitle: string;
+  textBody: string;
+}
+
+export const DESIGN_SECTION_LABELS: Record<DesignSectionId, { ar: string; en: string }> = {
+  banners: { ar: 'الإعلانات', en: 'Announcements' },
+  offers: { ar: 'العروض', en: 'Offers' },
+  featured: { ar: 'الوجبات المميزة', en: 'Featured' },
+  menu: { ar: 'المنيو', en: 'Menu' },
+  banner: { ar: 'بانر أضيفه أنا', en: 'My banner' },
+  text: { ar: 'قسم نص حر', en: 'Free text section' },
+  about: { ar: 'من نحن', en: 'About us' },
+  contact: { ar: 'تواصل معنا', en: 'Contact us' },
+};
+
+export const HEADER_STYLE_LABELS: Record<HeaderStyle, { ar: string; en: string }> = {
+  light: { ar: 'ترويسة فاتحة', en: 'Light header' },
+  dark: { ar: 'ترويسة داكنة', en: 'Dark header' },
+  accent: { ar: 'ترويسة بلون الأزرار', en: 'Accent header' },
+  minimal: { ar: 'ترويسة بسيطة بلا خلفية', en: 'Minimal header' },
+};
+export const HERO_STYLE_LABELS: Record<HeroStyle, { ar: string; en: string }> = {
+  classic: { ar: 'واجهة عادية', en: 'Classic hero' },
+  arch: { ar: 'واجهة بقوس', en: 'Arch hero' },
+  frame: { ar: 'واجهة بإطار فاخر', en: 'Framed hero' },
+  compact: { ar: 'واجهة صغيرة', en: 'Compact hero' },
+  dark: { ar: 'واجهة داكنة', en: 'Dark hero' },
+  none: { ar: 'بلا واجهة كبيرة', en: 'No big hero' },
+};
+export const PRODUCT_CARD_LABELS: Record<ProductCardShape, { ar: string; en: string }> = {
+  wide: { ar: 'بطاقة عريضة', en: 'Wide card' },
+  grid: { ar: 'بطاقة شبكة', en: 'Grid card' },
+  list: { ar: 'قائمة سطرية', en: 'List rows' },
+};
+export const BUTTON_STYLE_LABELS: Record<ButtonStyle, { ar: string; en: string }> = {
+  round: { ar: 'أزرار دائرية', en: 'Rounded buttons' },
+  sharp: { ar: 'أزرار حادة', en: 'Sharp buttons' },
+  pill: { ar: 'أزرار كبسولة', en: 'Pill buttons' },
+};
+export const IMAGE_STYLE_LABELS: Record<ImageStyle, { ar: string; en: string }> = {
+  round: { ar: 'صورة دائرية الزوايا', en: 'Rounded image' },
+  sharp: { ar: 'صورة حادة', en: 'Sharp image' },
+  arch: { ar: 'صورة بقوس', en: 'Arch image' },
+  circle: { ar: 'صورة دائرية', en: 'Circle image' },
+};
+
+const SECTION_IDS: DesignSectionId[] = ['banners', 'offers', 'featured', 'menu', 'banner', 'text', 'about', 'contact'];
+
+export function defaultDesignSections(order: TemplateSectionOrder = 'offers-first'): DesignSection[] {
+  const head: DesignSectionId[] =
+    order === 'featured-first' ? ['banners', 'featured', 'offers', 'menu']
+    : order === 'menu-first' ? ['banners', 'menu', 'featured', 'offers']
+    : ['banners', 'offers', 'featured', 'menu'];
+  const all: DesignSectionId[] = [...head, 'banner', 'text', 'about', 'contact'];
+  return all.map((id) => ({
+    id, visible: id !== 'banner' && id !== 'text',
+  }));
+}
+
+export function defaultDesignForLayout(
+  layout: TemplateLayout,
+  order: TemplateSectionOrder = 'offers-first'
+): StoreDesign {
+  const base: StoreDesign = {
+    headerStyle: 'light', heroStyle: 'classic', productCard: 'grid',
+    buttonStyle: 'round', imageStyle: 'round', fontSize: 'normal',
+    spacing: 'normal', logoPosition: 'start', heroTitle: '', heroButtonText: '',
+    sections: defaultDesignSections(order),
+    bannerTitle: '', bannerText: '', bannerImageUrl: '', textTitle: '', textBody: '',
+  };
+  switch (layout) {
+    case 'royal': return { ...base, headerStyle: 'dark', heroStyle: 'frame', productCard: 'wide', buttonStyle: 'pill' };
+    case 'pearl': return { ...base, heroStyle: 'compact', spacing: 'tight' };
+    case 'oasis': return { ...base, headerStyle: 'dark', heroStyle: 'arch', imageStyle: 'arch' };
+    case 'modern': return { ...base, headerStyle: 'dark', heroStyle: 'dark', buttonStyle: 'sharp', imageStyle: 'sharp' };
+    default: return base;
+  }
+}
+
+const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
+const cleanText = (v: unknown, max: number) => String(v ?? '').slice(0, max);
+
+export function normalizeDesign(
+  raw: Partial<StoreDesign> | null | undefined,
+  layout: TemplateLayout = 'classic',
+  order: TemplateSectionOrder = 'offers-first'
+): StoreDesign {
+  const d = defaultDesignForLayout(layout, order);
+  if (!raw || typeof raw !== 'object') return d;
+  const seen = new Set<DesignSectionId>();
+  const sections: DesignSection[] = [];
+  if (Array.isArray(raw.sections)) {
+    for (const item of raw.sections) {
+      const id = (item as DesignSection)?.id;
+      if (SECTION_IDS.includes(id) && !seen.has(id)) {
+        seen.add(id);
+        sections.push({ id, visible: (item as DesignSection).visible !== false });
+      }
+    }
+  }
+  for (const fallback of d.sections) {
+    if (!seen.has(fallback.id)) sections.push(fallback);
+  }
+  return {
+    headerStyle: pick(raw.headerStyle, ['light', 'dark', 'accent', 'minimal'], d.headerStyle),
+    heroStyle: pick(raw.heroStyle, ['classic', 'arch', 'frame', 'compact', 'dark', 'none'], d.heroStyle),
+    productCard: pick(raw.productCard, ['wide', 'grid', 'list'], d.productCard),
+    buttonStyle: pick(raw.buttonStyle, ['round', 'sharp', 'pill'], d.buttonStyle),
+    imageStyle: pick(raw.imageStyle, ['round', 'sharp', 'arch', 'circle'], d.imageStyle),
+    fontSize: pick(raw.fontSize, ['small', 'normal', 'large'], d.fontSize),
+    spacing: pick(raw.spacing, ['tight', 'normal', 'roomy'], d.spacing),
+    logoPosition: pick(raw.logoPosition, ['start', 'center', 'end'], d.logoPosition),
+    heroTitle: cleanText(raw.heroTitle, 80),
+    heroButtonText: cleanText(raw.heroButtonText, 30),
+    sections,
+    bannerTitle: cleanText(raw.bannerTitle, 80),
+    bannerText: cleanText(raw.bannerText, 160),
+    bannerImageUrl: /^https?:\/\//.test(String(raw.bannerImageUrl ?? ''))
+      ? cleanText(raw.bannerImageUrl, 300) : '',
+    textTitle: cleanText(raw.textTitle, 80),
+    textBody: cleanText(raw.textBody, 300),
+  };
+}
+
+/** Compact codec: only non-defaults, short keys — fits the 1000-char
+ * serviceRequests.details limit and palette.designJson. */
+export function encodeDesign(design: StoreDesign, layout: TemplateLayout = 'classic'): string {
+  const d = normalizeDesign(design, layout);
+  const def = defaultDesignForLayout(layout);
+  const out: Record<string, unknown> = {};
+  const put = (k: string, v: unknown, dv: unknown) => { if (v !== dv) out[k] = v; };
+  put('h', d.headerStyle, def.headerStyle);
+  put('e', d.heroStyle, def.heroStyle);
+  put('c', d.productCard, def.productCard);
+  put('b', d.buttonStyle, def.buttonStyle);
+  put('i', d.imageStyle, def.imageStyle);
+  put('f', d.fontSize, def.fontSize);
+  put('s', d.spacing, def.spacing);
+  put('l', d.logoPosition, def.logoPosition);
+  if (d.heroTitle) out.t = d.heroTitle;
+  if (d.heroButtonText) out.u = d.heroButtonText;
+  const secCode = d.sections.map((x) => `${x.id[0]}${x.id === 'banners' ? 'n' : x.id === 'banner' ? 'r' : ''}${x.visible ? '' : '!'}`).join(',');
+  const defCode = def.sections.map((x) => `${x.id[0]}${x.id === 'banners' ? 'n' : x.id === 'banner' ? 'r' : ''}${x.visible ? '' : '!'}`).join(',');
+  if (secCode !== defCode) out.o = secCode;
+  if (d.bannerTitle) out.bt = d.bannerTitle;
+  if (d.bannerText) out.bx = d.bannerText;
+  if (d.bannerImageUrl) out.bi = d.bannerImageUrl;
+  if (d.textTitle) out.tt = d.textTitle;
+  if (d.textBody) out.tb = d.textBody;
+  return JSON.stringify(out);
+}
+
+const SECTION_CODES: Record<string, DesignSectionId> = {
+  bn: 'banners', o: 'offers', f: 'featured', m: 'menu',
+  br: 'banner', t: 'text', a: 'about', c: 'contact',
+};
+
+export function decodeDesign(
+  encoded: string | null | undefined,
+  layout: TemplateLayout = 'classic',
+  order: TemplateSectionOrder = 'offers-first'
+): StoreDesign {
+  const def = defaultDesignForLayout(layout, order);
+  if (!encoded) return def;
+  try {
+    const raw = JSON.parse(encoded) as Record<string, unknown>;
+    const sections = typeof raw.o === 'string'
+      ? raw.o.split(',').map((code) => {
+          const visible = !code.endsWith('!');
+          const id = SECTION_CODES[visible ? code : code.slice(0, -1)];
+          return id ? { id, visible } : null;
+        }).filter(Boolean) as DesignSection[]
+      : undefined;
+    return normalizeDesign({
+      headerStyle: raw.h as HeaderStyle, heroStyle: raw.e as HeroStyle,
+      productCard: raw.c as ProductCardShape, buttonStyle: raw.b as ButtonStyle,
+      imageStyle: raw.i as ImageStyle, fontSize: raw.f as FontSizeChoice,
+      spacing: raw.s as SpacingChoice, logoPosition: raw.l as LogoPosition,
+      heroTitle: raw.t as string, heroButtonText: raw.u as string,
+      ...(sections ? { sections } : {}),
+      bannerTitle: raw.bt as string, bannerText: raw.bx as string,
+      bannerImageUrl: raw.bi as string, textTitle: raw.tt as string,
+      textBody: raw.tb as string,
+    }, layout, order);
+  } catch {
+    return def;
+  }
+}
+
+/** Design customers actually see: owner-activated templateConfig
+ * first (paid), else the free standard design in the store palette. */
+export function effectiveDesign(
+  config: { layout?: string; sectionOrder?: string; palette?: StoreThemePalette; design?: StoreDesign } | null | undefined,
+  storePalette?: StoreThemePalette | null
+): StoreDesign {
+  if (config) {
+    const layout = templateLayoutOf(config);
+    if (config.design) return normalizeDesign(config.design, layout);
+    return decodeDesign(config.palette?.designJson, layout,
+      effectiveSectionOrder(config as { sectionOrder?: string; palette?: StoreThemePalette }));
+  }
+  return decodeDesign(storePalette?.designJson, 'classic');
+}
+
+export function designSectionOrder(design: StoreDesign): Record<DesignSectionId, number> {
+  const out = {} as Record<DesignSectionId, number>;
+  design.sections.forEach((section, index) => { out[section.id] = index + 1; });
+  return out;
+}
+
+export function designSectionVisible(design: StoreDesign, id: DesignSectionId): boolean {
+  return design.sections.find((s) => s.id === id)?.visible !== false;
 }

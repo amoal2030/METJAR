@@ -59,6 +59,17 @@ import {
   isValidTemplateCustomConfig,
   templateDefaultConfig,
   TEMPLATE_LAYOUT_LABELS,
+  HEADER_STYLE_LABELS,
+  HERO_STYLE_LABELS,
+  PRODUCT_CARD_LABELS,
+  BUTTON_STYLE_LABELS,
+  IMAGE_STYLE_LABELS,
+  DESIGN_SECTION_LABELS,
+  defaultDesignForLayout,
+  decodeDesign,
+  encodeDesign,
+  normalizeDesign,
+  type StoreDesign,
   type PaidStoreTemplate,
   type TemplateCardStyle,
   type TemplateCustomConfig,
@@ -461,15 +472,38 @@ export const StoreProfileSection: React.FC<{
   const [requestingTemplateId, setRequestingTemplateId] = useState<string | null>(null);
   const [customConfig, setCustomConfig] = useState<TemplateCustomConfig>(() =>
     isValidTemplateCustomConfig(store.templateConfig)
-      ? { ...store.templateConfig, layout: templateLayoutOf(store.templateConfig) }
+      ? {
+          ...store.templateConfig,
+          layout: templateLayoutOf(store.templateConfig),
+          design: decodeDesign(store.templateConfig.palette.designJson, templateLayoutOf(store.templateConfig)),
+        }
       : {
           layout: 'classic',
           palette: store.palette,
           font: 'plex',
           sectionOrder: 'offers-first',
           cardStyle: 'rounded',
+          design: decodeDesign(store.palette.designJson, 'classic'),
         }
   );
+  const design: StoreDesign = normalizeDesign(customConfig.design, customConfig.layout);
+  // Shape edits: on the free standard look they save directly; on a
+  // paid look they become the customization request draft.
+  const editDesign = (patch: Partial<StoreDesign>) => {
+    setCustomConfig((prev) => ({
+      ...prev,
+      design: normalizeDesign({ ...normalizeDesign(prev.design, prev.layout), ...patch }, prev.layout),
+    }));
+    if (look !== 'standard') setLook('custom');
+    markDirty();
+  };
+  const moveSection = (index: number, dir: -1 | 1) => {
+    const sections = [...design.sections];
+    const target = index + dir;
+    if (target < 0 || target >= sections.length) return;
+    [sections[index], sections[target]] = [sections[target], sections[index]];
+    editDesign({ sections });
+  };
   const [savingDraft, setSavingDraft] = useState(false);
   // One clean template flow (محمد 2026-12-26): look = what the live
   // preview shows. 'standard' free/immediate on save, a paid template
@@ -560,6 +594,7 @@ export const StoreProfileSection: React.FC<{
   const selectedPaid = PAID_STORE_TEMPLATES.find((tpl) => tpl.id === look) ?? null;
   const previewPalette: StoreThemePalette =
     look === 'custom' ? customConfig.palette : selectedPaid?.palette ?? palette;
+  const previewDesign = design;
   const previewLayout = look === 'standard'
     ? 'classic'
     : look === 'custom'
@@ -638,7 +673,12 @@ export const StoreProfileSection: React.FC<{
         slug: slug.trim(),
         description,
         logoDataUrl,
-        palette: paletteToSave,
+        // Free standard design saves directly in the palette map
+        // (rules-allowed); a paid design never touches the live
+        // palette — it waits in the request for owner activation.
+        palette: look === 'standard'
+          ? { ...paletteToSave, designJson: encodeDesign(design, 'classic') }
+          : paletteToSave,
         suggestedPalettes: suggestions,
         activeSuggestionIndex: suggestionIdx,
       });
@@ -783,12 +823,47 @@ export const StoreProfileSection: React.FC<{
           <details open={customOpen} onToggle={(e) => setCustomOpen((e.target as HTMLDetailsElement).open)}
             className="rounded-3xl border border-stone-200 dark:border-stone-800 p-4">
             <summary className="cursor-pointer text-base font-black">
-              {t(language, 'خصّصه بنفسك', 'Customize it yourself')}
+              {t(language, 'خصّصه بنفسك: اختر الأشكال وعدّل وأضف', 'Customize it yourself: pick shapes, edit, add')}
               <span className="ms-2 text-xs font-bold text-stone-500">{t(language, 'اختياري', 'Optional')}</span>
             </summary>
             <p className="mt-2 text-sm text-stone-500">
-              {t(language, 'بعد اختيار القالب: غيّر الألوان والخط وترتيب الأقسام وشكل البطاقات، وشاهد المعاينة فوراً. لا يراه العميل إلا بعد الدفع وتفعيل صاحب مِتجار.', 'After picking a template: change colors, font, section order and card style with an instant preview. Customers see it only after payment and owner activation.')}
+              {t(language, look === 'standard'
+                ? 'غيّر الشكل وشاهد المعاينة فوراً، ثم اضغط «حفظ» فيراه عميلك. العادي مجاناً.'
+                : 'غيّر الشكل وشاهد المعاينة فوراً. الممتاز لا يراه العميل إلا بعد الدفع وتفعيل صاحب مِتجار.',
+                look === 'standard'
+                  ? 'Change the shape, watch the preview, press Save and customers see it. Standard is free.'
+                  : 'Change the shape with an instant preview. Premium reaches customers only after payment and owner activation.')}
             </p>
+
+            {([
+              { titleAr: '١) اختر الأشكال', titleEn: '1) Pick the shapes', groups: [
+                { labelAr: 'شكل الترويسة', labelEn: 'Header', value: design.headerStyle, labels: HEADER_STYLE_LABELS, apply: (v: string) => editDesign({ headerStyle: v as StoreDesign['headerStyle'] }) },
+                { labelAr: 'شكل الواجهة الكبيرة', labelEn: 'Hero', value: design.heroStyle, labels: HERO_STYLE_LABELS, apply: (v: string) => editDesign({ heroStyle: v as StoreDesign['heroStyle'] }) },
+                { labelAr: 'شكل بطاقة المنتج', labelEn: 'Product card', value: design.productCard, labels: PRODUCT_CARD_LABELS, apply: (v: string) => editDesign({ productCard: v as StoreDesign['productCard'] }) },
+                { labelAr: 'شكل الأزرار', labelEn: 'Buttons', value: design.buttonStyle, labels: BUTTON_STYLE_LABELS, apply: (v: string) => editDesign({ buttonStyle: v as StoreDesign['buttonStyle'] }) },
+                { labelAr: 'شكل صورة المنتج', labelEn: 'Product image', value: design.imageStyle, labels: IMAGE_STYLE_LABELS, apply: (v: string) => editDesign({ imageStyle: v as StoreDesign['imageStyle'] }) },
+              ] },
+            ] as const).map((block) => (
+              <div key={block.titleAr} className="mt-4">
+                <p className="text-sm font-black">{t(language, block.titleAr, block.titleEn)}</p>
+                {block.groups.map((group) => (
+                  <div key={group.labelAr} className="mt-3">
+                    <p className="mb-1.5 text-xs font-bold text-stone-500">{t(language, group.labelAr, group.labelEn)}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(group.labels).map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={group.value === value}
+                          onClick={() => group.apply(value)}
+                          className={`rounded-full border-2 px-3.5 py-2 text-xs font-black ${group.value === value ? 'border-[#C9A227] bg-[#C9A227]/15' : 'border-stone-200 dark:border-stone-800'}`}>
+                          {t(language, label.ar, label.en)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+
+            <p className="mt-5 text-sm font-black">{t(language, '٢) عدّل', '2) Edit')}</p>
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
               {([
                 ['primary', t(language, 'اللون الداكن', 'Dark color')],
@@ -799,7 +874,13 @@ export const StoreProfileSection: React.FC<{
                 <div key={key} className="rounded-xl border border-stone-200 dark:border-stone-800 p-2.5">
                   <label className="mb-1.5 block text-[11px] text-stone-500">{label}</label>
                   <input type="color" aria-label={label} value={customConfig.palette[key]}
-                    onChange={(e) => { setCustomConfig({ ...customConfig, palette: { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false } }); setLook('custom'); }}
+                    onChange={(e) => {
+                      const next = { ...customConfig.palette, [key]: e.target.value, acceptedFromLogo: false };
+                      setCustomConfig({ ...customConfig, palette: next });
+                      if (look === 'standard') setPalette(next);
+                      else setLook('custom');
+                      markDirty();
+                    }}
                     className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent" />
                 </div>
               ))}
@@ -807,29 +888,91 @@ export const StoreProfileSection: React.FC<{
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="mb-1 block text-sm font-bold" htmlFor="custom-font">{t(language, 'الخط', 'Font')}</label>
-                <select id="custom-font" value={customConfig.font} onChange={(e) => { setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont }); setLook('custom'); }} className={inputCls}>
+                <select id="custom-font" value={customConfig.font} onChange={(e) => { setCustomConfig({ ...customConfig, font: e.target.value as TemplateFont }); if (look !== 'standard') setLook('custom'); markDirty(); }} className={inputCls}>
                   {(Object.keys(TEMPLATE_FONT_LABELS) as TemplateFont[]).map((f) => (
                     <option key={f} value={f}>{t(language, TEMPLATE_FONT_LABELS[f].ar, TEMPLATE_FONT_LABELS[f].en)}</option>
                   ))}
                 </select>
               </div>
+              {([
+                { id: 'font-size', labelAr: 'حجم الخط', labelEn: 'Font size', value: design.fontSize,
+                  options: [['small', 'صغير', 'Small'], ['normal', 'عادي', 'Normal'], ['large', 'كبير', 'Large']] as const,
+                  apply: (v: string) => editDesign({ fontSize: v as StoreDesign['fontSize'] }) },
+                { id: 'spacing', labelAr: 'المسافات', labelEn: 'Spacing', value: design.spacing,
+                  options: [['tight', 'ضيقة', 'Tight'], ['normal', 'عادية', 'Normal'], ['roomy', 'واسعة', 'Roomy']] as const,
+                  apply: (v: string) => editDesign({ spacing: v as StoreDesign['spacing'] }) },
+                { id: 'logo-pos', labelAr: 'موضع الشعار', labelEn: 'Logo position', value: design.logoPosition,
+                  options: [['start', 'في البداية', 'Start'], ['center', 'في الوسط', 'Center'], ['end', 'في النهاية', 'End']] as const,
+                  apply: (v: string) => editDesign({ logoPosition: v as StoreDesign['logoPosition'] }) },
+                { id: 'card-style', labelAr: 'زوايا البطاقات', labelEn: 'Card corners', value: customConfig.cardStyle,
+                  options: (Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => [c, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en] as const),
+                  apply: (v: string) => { setCustomConfig({ ...customConfig, cardStyle: v as TemplateCardStyle }); if (look !== 'standard') setLook('custom'); markDirty(); } },
+              ]).map((field) => (
+                <div key={field.id}>
+                  <label className="mb-1 block text-sm font-bold" htmlFor={`custom-${field.id}`}>{t(language, field.labelAr, field.labelEn)}</label>
+                  <select id={`custom-${field.id}`} value={field.value} onChange={(e) => field.apply(e.target.value)} className={inputCls}>
+                    {field.options.map(([value, ar, en]) => (
+                      <option key={value} value={value}>{t(language, ar, en)}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-sm font-bold" htmlFor="custom-order">{t(language, 'ما يظهر أولاً', 'What shows first')}</label>
-                <select id="custom-order" value={customConfig.sectionOrder} onChange={(e) => { setCustomConfig({ ...customConfig, sectionOrder: e.target.value as TemplateSectionOrder }); setLook('custom'); }} className={inputCls}>
-                  {(Object.keys(TEMPLATE_SECTION_ORDER_LABELS) as TemplateSectionOrder[]).map((o) => (
-                    <option key={o} value={o}>{t(language, TEMPLATE_SECTION_ORDER_LABELS[o].ar, TEMPLATE_SECTION_ORDER_LABELS[o].en)}</option>
-                  ))}
-                </select>
+                <label className="mb-1 block text-sm font-bold" htmlFor="hero-title">{t(language, 'عنوان الواجهة الكبيرة', 'Hero title')}</label>
+                <input id="hero-title" type="text" maxLength={80} value={design.heroTitle}
+                  placeholder={t(language, 'اتركه فارغاً لاسم متجرك', 'Leave empty for your store name')}
+                  onChange={(e) => editDesign({ heroTitle: e.target.value })} className={inputCls} />
               </div>
               <div>
-                <label className="mb-1 block text-sm font-bold" htmlFor="custom-cards">{t(language, 'شكل البطاقات', 'Card style')}</label>
-                <select id="custom-cards" value={customConfig.cardStyle} onChange={(e) => { setCustomConfig({ ...customConfig, cardStyle: e.target.value as TemplateCardStyle }); setLook('custom'); }} className={inputCls}>
-                  {(Object.keys(TEMPLATE_CARD_STYLE_LABELS) as TemplateCardStyle[]).map((c) => (
-                    <option key={c} value={c}>{t(language, TEMPLATE_CARD_STYLE_LABELS[c].ar, TEMPLATE_CARD_STYLE_LABELS[c].en)}</option>
-                  ))}
-                </select>
+                <label className="mb-1 block text-sm font-bold" htmlFor="hero-button">{t(language, 'نص زر الواجهة', 'Hero button text')}</label>
+                <input id="hero-button" type="text" maxLength={30} value={design.heroButtonText}
+                  placeholder={t(language, 'اطلب الآن', 'Order now')}
+                  onChange={(e) => editDesign({ heroButtonText: e.target.value })} className={inputCls} />
               </div>
             </div>
+
+            <p className="mt-5 text-sm font-black">{t(language, '٣) أضف ورتّب الأقسام', '3) Add & order sections')}</p>
+            <p className="mt-1 text-xs text-stone-500">{t(language, 'الأسهم للترتيب، والعين للإظهار أو الإخفاء. فعّل «بانر أضيفه أنا» أو «قسم نص حر» لإضافتهما.', 'Arrows reorder, the eye shows/hides. Turn on “My banner” or “Free text” to add them.')}</p>
+            <ul className="mt-2 space-y-2">
+              {design.sections.map((section, index) => (
+                <li key={section.id} className="flex items-center gap-2 rounded-xl border border-stone-200 dark:border-stone-800 px-3 py-2">
+                  <span className={`flex-1 text-sm font-black ${section.visible ? '' : 'text-stone-400 line-through'}`}>
+                    {t(language, DESIGN_SECTION_LABELS[section.id].ar, DESIGN_SECTION_LABELS[section.id].en)}
+                  </span>
+                  <button type="button" aria-label={t(language, 'حرّك لأعلى', 'Move up')} disabled={index === 0}
+                    onClick={() => moveSection(index, -1)} className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-sm font-black disabled:opacity-30 dark:border-stone-800">↑</button>
+                  <button type="button" aria-label={t(language, 'حرّك لأسفل', 'Move down')} disabled={index === design.sections.length - 1}
+                    onClick={() => moveSection(index, 1)} className="rounded-lg border border-stone-200 px-2.5 py-1.5 text-sm font-black disabled:opacity-30 dark:border-stone-800">↓</button>
+                  <button type="button" aria-pressed={section.visible}
+                    onClick={() => editDesign({ sections: design.sections.map((x) => x.id === section.id ? { ...x, visible: !x.visible } : x) })}
+                    className={`rounded-full px-3 py-1.5 text-xs font-black ${section.visible ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-stone-500/15 text-stone-500'}`}>
+                    {section.visible ? t(language, 'يظهر', 'Shown') : t(language, 'مخفي', 'Hidden')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {design.sections.find((x) => x.id === 'banner')?.visible && (
+              <div className="mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-[#C9A227]/40 p-3">
+                <p className="text-sm font-black">{t(language, 'بانرك الذي أضفته', 'Your added banner')}</p>
+                <input type="text" maxLength={80} value={design.bannerTitle} placeholder={t(language, 'عنوان البانر', 'Banner title')}
+                  onChange={(e) => editDesign({ bannerTitle: e.target.value })} className={inputCls} />
+                <textarea rows={2} maxLength={160} value={design.bannerText} placeholder={t(language, 'نص البانر', 'Banner text')}
+                  onChange={(e) => editDesign({ bannerText: e.target.value })} className={inputCls} />
+                <input type="url" dir="ltr" maxLength={300} value={design.bannerImageUrl} placeholder={t(language, 'رابط صورة البانر (اختياري)', 'Banner image link (optional)')}
+                  onChange={(e) => editDesign({ bannerImageUrl: e.target.value })} className={`${inputCls} text-start`} />
+              </div>
+            )}
+            {design.sections.find((x) => x.id === 'text')?.visible && (
+              <div className="mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-[#C9A227]/40 p-3">
+                <p className="text-sm font-black">{t(language, 'قسمك النصي الحر', 'Your free-text section')}</p>
+                <input type="text" maxLength={80} value={design.textTitle} placeholder={t(language, 'عنوان القسم، مثال: قصتنا', 'Section title, e.g. Our story')}
+                  onChange={(e) => editDesign({ textTitle: e.target.value })} className={inputCls} />
+                <textarea rows={3} maxLength={300} value={design.textBody} placeholder={t(language, 'اكتب ما تريد أن يقرأه عميلك', 'Write what customers should read')}
+                  onChange={(e) => editDesign({ textBody: e.target.value })} className={inputCls} />
+              </div>
+            )}
           </details>
 
           {(() => {
@@ -1003,9 +1146,11 @@ export const StoreProfileSection: React.FC<{
         )}
         <div className="rounded-2xl overflow-hidden border border-[#E8E0CF] shadow-sm" style={{ backgroundColor: previewPalette.surface }}>
           {/* White header like the storefront */}
-          <div className={`px-4 py-3 flex items-center justify-between gap-2 border-b ${previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? 'border-transparent' : 'bg-white border-[#E8E0CF]'}`}
-            style={previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? { backgroundColor: previewPalette.primary } : undefined}>
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div data-preview-header={previewDesign.headerStyle} className={`px-4 py-3 flex items-center justify-between gap-2 border-b ${previewDesign.headerStyle === 'light' ? 'bg-white border-[#E8E0CF]' : 'border-transparent'}`}
+            style={previewDesign.headerStyle === 'dark' ? { backgroundColor: previewPalette.primary }
+              : previewDesign.headerStyle === 'accent' ? { backgroundColor: previewPalette.accent }
+              : previewDesign.headerStyle === 'minimal' ? { backgroundColor: previewPalette.surface } : undefined}>
+            <div className={`flex items-center gap-2.5 min-w-0 ${previewDesign.logoPosition === 'center' ? 'order-2 mx-auto' : previewDesign.logoPosition === 'end' ? 'order-3' : 'order-1'}`}>
               {logoDataUrl ? (
                 <img src={logoDataUrl} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-contain bg-white border border-[#E8E0CF] p-0.5 shrink-0" />
               ) : (
@@ -1014,36 +1159,38 @@ export const StoreProfileSection: React.FC<{
                 </span>
               )}
               <span className="min-w-0">
-                <span className={`block font-black text-sm truncate ${previewLayout === 'royal' || previewLayout === 'modern' || previewLayout === 'oasis' ? 'text-white' : 'text-[#171512]'}`}>{name || t(language, 'اسم متجرك', 'Your store')}</span>
+                <span className={`block font-black text-sm truncate ${previewDesign.headerStyle === 'dark' ? 'text-white' : 'text-[#171512]'}`}>{name || t(language, 'اسم متجرك', 'Your store')}</span>
                 <span className="block text-[10px]" style={{ color: previewPalette.accent }}>{t(language, 'الرئيسية · الوجبات المميزة · المنيو', 'Home · Featured · Menu')}</span>
               </span>
             </div>
-            <span className="px-3 py-1.5 rounded-full text-[11px] font-black shrink-0" style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
+            <span className={`px-3 py-1.5 text-[11px] font-black shrink-0 ${previewDesign.buttonStyle === 'sharp' ? 'rounded-none' : previewDesign.buttonStyle === 'pill' ? 'rounded-full px-5' : 'rounded-xl'} ${previewDesign.logoPosition === 'end' ? 'order-1' : 'order-3'}`} style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
               {t(language, 'السلة', 'Cart')}
             </span>
           </div>
-          {/* Dark hero like the storefront */}
-          <div className={`px-5 ${previewLayout === 'pearl' ? 'py-4 text-[#171512]' : 'py-6 text-white'} ${previewLayout === 'royal' ? 'text-center border-b-4 border-double' : ''} ${previewLayout === 'oasis' ? 'rounded-t-[4rem] mx-3 mt-3' : ''}`}
-            style={previewLayout === 'pearl' ? { backgroundColor: previewPalette.surface } : { background: `linear-gradient(135deg, ${previewPalette.primary}, ${previewPalette.secondary})`, borderColor: previewPalette.accent }}>
+          {/* Hero preview in the chosen shape, like the storefront */}
+          {previewDesign.heroStyle !== 'none' && (
+          <div data-preview-hero={previewDesign.heroStyle} className={`px-5 ${previewDesign.heroStyle === 'compact' ? 'py-4 text-[#171512]' : 'py-6 text-white'} ${previewDesign.heroStyle === 'frame' ? 'text-center border-b-4 border-double' : ''} ${previewDesign.heroStyle === 'arch' ? 'rounded-t-[4rem] mx-3 mt-3' : ''}`}
+            style={previewDesign.heroStyle === 'compact' ? { backgroundColor: previewPalette.surface } : { background: `linear-gradient(135deg, ${previewPalette.primary}, ${previewPalette.secondary})`, borderColor: previewPalette.accent }}>
             <div className="text-[10px] font-bold tracking-wide" style={{ color: previewPalette.accent }}>{t(language, 'أهلاً بك في', 'Welcome to')}</div>
-            <div className="mt-1 text-xl font-black leading-snug">{name || t(language, 'اسم متجرك', 'Your store')}</div>
+            <div className="mt-1 text-xl font-black leading-snug">{previewDesign.heroTitle.trim() || name || t(language, 'اسم متجرك', 'Your store')}</div>
             <p className="mt-1.5 text-xs leading-relaxed opacity-90">
               {description || t(language, 'وصفك القصير سيظهر هنا ليرحّب بعميلك.', 'Your short description will welcome customers here.')}
             </p>
-            <span className="inline-block mt-3 px-4 py-2 rounded-full text-xs font-black" style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
-              {t(language, 'اطلب الآن', 'Order now')}
+            <span className={`inline-block mt-3 px-4 py-2 text-xs font-black ${previewDesign.buttonStyle === 'sharp' ? 'rounded-none' : previewDesign.buttonStyle === 'pill' ? 'rounded-full px-6' : 'rounded-xl'}`} style={{ backgroundColor: previewPalette.accent, color: '#171512' }}>
+              {previewDesign.heroButtonText.trim() || t(language, 'اطلب الآن', 'Order now')}
             </span>
           </div>
+          )}
           {/* Product card like the storefront */}
           <div className="p-4">
             <div className="text-center text-xs font-black mb-3" style={{ color: previewPalette.accent }}>
               {t(language, 'الوجبات المميزة', 'Featured meals')}
             </div>
-            <div className={`overflow-hidden mx-auto border ${previewLayout === 'royal' ? 'max-w-full rounded-2xl bg-[#14121C] text-white border-transparent' : previewLayout === 'modern' ? 'max-w-[240px] rounded-none bg-[#111827] text-white border-white/10 shadow-xl' : previewLayout === 'oasis' ? 'max-w-[240px] rounded-t-[3rem] rounded-b-2xl bg-white border-[#E8E0CF]' : 'max-w-[240px] rounded-2xl bg-white border-[#E8E0CF]'}`}>
+            <div data-preview-card={previewDesign.productCard} className={`overflow-hidden mx-auto border ${previewDesign.productCard === 'wide' || previewDesign.productCard === 'list' ? 'flex max-w-full' : 'max-w-[240px]'} ${previewLayout === 'royal' ? 'rounded-2xl bg-[#14121C] text-white border-transparent' : previewLayout === 'modern' ? 'rounded-none bg-[#111827] text-white border-white/10 shadow-xl' : previewLayout === 'oasis' ? 'rounded-t-[3rem] rounded-b-2xl bg-white border-[#E8E0CF]' : 'rounded-2xl bg-white border-[#E8E0CF]'}`}>
               {sampleProduct?.imageDataUrl ? (
-                <img src={sampleProduct.imageDataUrl} alt={sampleProduct.name} referrerPolicy="no-referrer" className="h-24 w-full object-cover" />
+                <img src={sampleProduct.imageDataUrl} alt={sampleProduct.name} referrerPolicy="no-referrer" className={`${previewDesign.imageStyle === 'sharp' ? 'rounded-none' : previewDesign.imageStyle === 'arch' ? 'rounded-t-[3rem]' : previewDesign.imageStyle === 'circle' ? 'rounded-full aspect-square' : 'rounded-xl'} ${previewDesign.productCard === 'grid' ? 'h-24 w-full' : 'h-full min-h-24 w-2/5 shrink-0'} object-cover`} />
               ) : (
-                <div className="h-24 flex items-center justify-center" style={{ background: `radial-gradient(circle at 50% 40%, ${previewPalette.secondary}, ${previewPalette.primary})` }}>
+                <div className={`${previewDesign.imageStyle === 'arch' ? 'rounded-t-[3rem]' : previewDesign.imageStyle === 'circle' ? 'rounded-full' : ''} ${previewDesign.productCard === 'grid' ? 'h-24 w-full' : 'min-h-24 w-2/5 shrink-0'} flex items-center justify-center`} style={{ background: `radial-gradient(circle at 50% 40%, ${previewPalette.secondary}, ${previewPalette.primary})` }}>
                   <span className="w-12 h-12 rounded-full border-2 flex items-center justify-center font-black text-lg" style={{ borderColor: previewPalette.accent, color: previewPalette.accent }}>
                     {(sampleProduct?.name ?? name).trim().slice(0, 1) || 'م'}
                   </span>
@@ -1055,11 +1202,22 @@ export const StoreProfileSection: React.FC<{
                   <span className="text-sm font-black" style={{ color: previewPalette.accent }}>
                     {sampleProduct ? formatCurrency(sampleProduct.basePrice, org.currency, language) : '—'}
                   </span>
-                  <span className="px-3 py-1 rounded-full text-[11px] font-black text-white" style={{ backgroundColor: previewPalette.primary }}>
+                  <span className={`px-3 py-1 text-[11px] font-black text-white ${previewDesign.buttonStyle === 'sharp' ? 'rounded-none' : previewDesign.buttonStyle === 'pill' ? 'rounded-full px-5' : 'rounded-xl'}`} style={{ backgroundColor: previewPalette.primary }}>
                     {t(language, 'اطلب الآن', 'Order now')}
                   </span>
                 </div>
               </div>
+            </div>
+            <div data-preview-sections className="mx-auto mt-4 max-w-[320px] space-y-1.5">
+              {previewDesign.sections.filter((x) => x.visible).map((section) => (
+                <div key={section.id} className="rounded-lg border border-[#E8E0CF] bg-white/70 px-3 py-1.5 text-center text-[11px] font-black text-[#6B6252]">
+                  {section.id === 'banner' && previewDesign.bannerTitle
+                    ? previewDesign.bannerTitle
+                    : section.id === 'text' && previewDesign.textTitle
+                      ? previewDesign.textTitle
+                      : t(language, DESIGN_SECTION_LABELS[section.id].ar, DESIGN_SECTION_LABELS[section.id].en)}
+                </div>
+              ))}
             </div>
           </div>
         </div>

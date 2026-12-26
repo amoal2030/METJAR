@@ -120,7 +120,7 @@ test('ready-made premium templates are distinct SHAPES, not only palettes', asyn
   assert.match(storefront, /data-template-layout=\{layout\}/);
   assert.match(storefront, /data-hero-layout=\{layout\}/);
   assert.match(storefront, /data-card-layout=\{cardLayout\}/);
-  assert.match(storefront, /layout === 'royal' \? 'grid grid-cols-1 gap-6 lg:grid-cols-2'/);
+  assert.match(storefront, /design\.productCard === 'wide'/);
   assert.match(storefront, /layout === 'pearl' \? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'/);
   assert.match(storefront, /rounded-t-\[10rem\]/); // oasis arch hero
   assert.match(storefront, /data-store-search-bar/); // search sits in-flow atop the menu
@@ -235,7 +235,8 @@ test('featured above menu, search in flow, readable branch chips, real card prev
   assert.equal(effectiveSectionOrder(null), 'offers-first');
   const storefront = readFileSync(
     new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url), 'utf8');
-  assert.match(storefront, /effectiveSectionOrder\(templateConfig\)/);
+  assert.match(storefront, /effectiveDesign\(templateConfig, store\.palette\)/);
+  assert.match(storefront, /designSectionOrder\(design\)/);
   // Search bar is static in-flow at the top of the menu: no sticky
   // bar floating over product cards while scrolling.
   assert.match(storefront, /data-store-search-bar/);

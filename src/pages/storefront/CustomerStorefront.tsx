@@ -49,8 +49,9 @@ import { storePaletteVars } from '../../utils/storePalette';
 import {
   TEMPLATE_FONT_LABELS,
   isValidTemplateCustomConfig,
-  effectiveSectionOrder,
-  sectionOrderValues,
+  effectiveDesign,
+  designSectionOrder,
+  designSectionVisible,
   templateLayoutOf,
 } from '../../services/storeTemplates';
 import {
@@ -952,26 +953,44 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const cardLayout = templateLayoutOf(
       isValidTemplateCustomConfig(store.templateConfig) ? store.templateConfig : null
     );
+    const cardDesign = effectiveDesign(
+      isValidTemplateCustomConfig(store.templateConfig) ? store.templateConfig : null,
+      store.palette
+    );
+    const shapeClass =
+      cardDesign.productCard === 'wide' ? 'flex-row'
+      : cardDesign.productCard === 'list' ? 'flex-row items-stretch'
+      : 'flex-col';
+    const imageShapeClass =
+      cardDesign.imageStyle === 'sharp' ? 'rounded-none'
+      : cardDesign.imageStyle === 'arch' ? 'rounded-t-[4rem] rounded-b-xl'
+      : cardDesign.imageStyle === 'circle' ? 'rounded-full aspect-square'
+      : 'rounded-xl';
+    const btnRadius =
+      cardDesign.buttonStyle === 'sharp' ? 'rounded-none'
+      : cardDesign.buttonStyle === 'pill' ? 'rounded-full px-6'
+      : 'rounded-xl';
     return (
     <article
       key={`${featured ? 'featured' : 'menu'}-${product.id}`}
       data-card-layout={cardLayout}
-      className={`group flex overflow-hidden ${cardStyleClass} border transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 ${
+      data-product-card-shape={cardDesign.productCard}
+      className={`group flex ${shapeClass} overflow-hidden ${cardStyleClass} border transition duration-300 hover:-translate-y-1 hover:border-store-accent/70 ${
         cardLayout === 'royal'
-          ? 'flex-col sm:flex-row border-store-accent/40 bg-[#14121C] text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.35)]'
+          ? 'border-store-accent/40 bg-[#14121C] text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.35)]'
           : cardLayout === 'modern'
-            ? 'flex-col border-white/10 bg-store-primary text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.45)]'
+            ? 'border-white/10 bg-store-primary text-stone-100 shadow-[0_24px_60px_rgb(0_0_0/0.45)]'
             : cardLayout === 'oasis'
-              ? 'flex-col rounded-t-[3rem] border-emerald-900/15 bg-white shadow-[0_16px_40px_rgb(5_46_34/0.12)] dark:border-stone-800 dark:bg-stone-900'
+              ? 'rounded-t-[3rem] border-emerald-900/15 bg-white shadow-[0_16px_40px_rgb(5_46_34/0.12)] dark:border-stone-800 dark:bg-stone-900'
               : cardLayout === 'pearl'
-                ? 'flex-col border-stone-200/70 bg-white shadow-[0_4px_18px_rgb(51_65_85/0.07)] dark:border-stone-800 dark:bg-stone-900'
-                : 'flex-col border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] dark:border-stone-800 dark:bg-stone-900'
+                ? 'border-stone-200/70 bg-white shadow-[0_4px_18px_rgb(51_65_85/0.07)] dark:border-stone-800 dark:bg-stone-900'
+                : 'border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] dark:border-stone-800 dark:bg-stone-900'
       }`}
     >
       <button
         type="button"
         onClick={() => openProductDetail(product)}
-        className={`relative block text-start focus-visible:outline-none ${cardLayout === 'royal' ? 'w-full sm:w-2/5 shrink-0' : 'w-full'}`}
+        className={`relative block text-start focus-visible:outline-none ${cardDesign.productCard === 'wide' ? 'w-2/5 shrink-0' : cardDesign.productCard === 'list' ? 'w-28 shrink-0 sm:w-36' : 'w-full'}`}
         aria-label={`${t(language, 'عرض', 'View')} ${product.name}`}
       >
         {product.imageDataUrl ? (
@@ -979,10 +998,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             src={product.imageDataUrl}
             alt={product.name}
             referrerPolicy="no-referrer"
-            className={`${cardLayout === 'pearl' ? 'h-36' : cardLayout === 'royal' ? 'h-52 sm:h-full min-h-52' : 'h-52'} w-full object-cover transition duration-500 group-hover:scale-[1.03]`}
+            className={`${imageShapeClass} ${cardDesign.productCard === 'list' ? 'h-full min-h-28' : cardDesign.productCard === 'wide' ? 'h-full min-h-44' : cardLayout === 'pearl' ? 'h-36' : 'h-52'} w-full object-cover transition duration-500 group-hover:scale-[1.03]`}
           />
         ) : (
-          <div className={`relative flex ${cardLayout === 'pearl' ? 'h-36' : 'h-52'} w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,var(--store-secondary)_0,var(--store-secondary)_55%,var(--store-primary)_100%)]`}>
+          <div className={`relative flex ${imageShapeClass} ${cardDesign.productCard === 'list' ? 'h-full min-h-28' : cardDesign.productCard === 'wide' ? 'h-full min-h-44' : cardLayout === 'pearl' ? 'h-36' : 'h-52'} w-full items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,var(--store-secondary)_0,var(--store-secondary)_55%,var(--store-primary)_100%)]`}>
             <div className="absolute h-36 w-36 rounded-full border border-store-accent/35" />
             <div className="absolute h-28 w-28 rounded-full border border-store-accent/25" />
             <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-store-surface text-3xl font-black text-store-accent-ink shadow-xl">
@@ -1040,7 +1059,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           <button
             type="button"
             onClick={() => openProductDetail(product)}
-            className="rounded-full bg-store-primary px-4 py-2 text-xs font-black text-store-on-primary transition hover:bg-store-accent-ink dark:bg-store-accent dark:text-store-on-accent dark:hover:bg-store-accent-ink"
+            className={`${btnRadius} bg-store-primary px-4 py-2 text-xs font-black text-store-on-primary transition hover:bg-store-accent-ink dark:bg-store-accent dark:text-store-on-accent dark:hover:bg-store-accent-ink`}
           >
             {t(language, 'اطلب الآن', 'Order now')}
           </button>
@@ -1071,7 +1090,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const templateConfig = isValidTemplateCustomConfig(store.templateConfig)
     ? store.templateConfig
     : null;
-  const sectionOrder = sectionOrderValues(effectiveSectionOrder(templateConfig));
+  const design = effectiveDesign(templateConfig, store.palette);
+  const designOrder = designSectionOrder(design);
+  const sectionOrder = { ...designOrder, rest: 90 };
+  const btnRadius =
+    design.buttonStyle === 'sharp' ? 'rounded-none'
+    : design.buttonStyle === 'pill' ? 'rounded-full'
+    : 'rounded-xl';
   const cardStyleClass =
     templateConfig?.cardStyle === 'sharp'
       ? 'rounded-none'
@@ -1083,33 +1108,37 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   // header, hero, product card and grid — not only the palette.
   const layout = templateLayoutOf(templateConfig);
   const productGridClass =
-    layout === 'royal' ? 'grid grid-cols-1 gap-6 lg:grid-cols-2'
+    design.productCard === 'list' ? 'grid grid-cols-1 gap-4'
+    : design.productCard === 'wide' ? 'grid grid-cols-1 gap-6 lg:grid-cols-2'
     : layout === 'pearl' ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
     : 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
     <div
       data-template-layout={layout}
+      data-design-header={design.headerStyle}
+      data-design-hero={design.heroStyle}
       className={`min-h-screen text-store-primary dark:bg-[#0C0A09] dark:text-stone-100 ${layout === 'modern' ? 'bg-[#0B1120] text-stone-100' : 'bg-store-surface'}`}
       style={{
         ...(storePaletteVars(templateConfig?.palette ?? store.palette) as React.CSSProperties),
         ...(templateConfig
           ? { fontFamily: TEMPLATE_FONT_LABELS[templateConfig.font].family }
           : {}),
+        zoom: design.fontSize === 'small' ? 0.92 : design.fontSize === 'large' ? 1.08 : 1,
       }}
     >
       {/* Classic storefront header */}
       <header className={`sticky top-0 z-40 border-b backdrop-blur ${
-        layout === 'royal' || layout === 'modern'
+        design.headerStyle === 'dark'
           ? 'border-store-accent/40 bg-store-primary/97 text-stone-100 shadow-[0_10px_35px_rgb(0_0_0/0.35)]'
-          : layout === 'oasis'
-            ? 'border-emerald-900/20 bg-store-primary/97 text-stone-100'
-            : layout === 'pearl'
-              ? 'border-stone-200/70 bg-white/90 shadow-none dark:border-stone-800 dark:bg-store-primary/95'
+          : design.headerStyle === 'accent'
+            ? 'border-store-accent bg-store-accent/95 text-store-on-accent shadow'
+            : design.headerStyle === 'minimal'
+              ? 'border-transparent bg-transparent shadow-none'
               : 'border-store-accent/20 bg-white/95 shadow-[0_6px_24px_rgb(23_21_18/0.05)] dark:border-stone-800 dark:bg-store-primary/95'
       }`}>
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className={`flex min-w-0 items-center gap-3 ${design.logoPosition === 'center' ? 'order-2 mx-auto' : design.logoPosition === 'end' ? 'order-3' : 'order-1'}`}>
             <button
               type="button"
               onClick={() => scrollToSection('store-home')}
@@ -1136,7 +1165,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </button>
           </div>
 
-          <nav className="hidden items-center gap-7 lg:flex" aria-label={t(language, 'أقسام المتجر', 'Store sections')}>
+          <nav className={`hidden items-center gap-7 lg:flex ${design.logoPosition === 'center' ? 'order-1' : 'order-2'}`} aria-label={t(language, 'أقسام المتجر', 'Store sections')}>
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -1149,7 +1178,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             ))}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className={`flex shrink-0 items-center gap-1.5 sm:gap-2 ${design.logoPosition === 'end' ? 'order-1' : 'order-3'}`}>
             {!profile.appointments && (
               <button
                 type="button"
@@ -1241,16 +1270,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </nav>
       </header>
 
-      {/* Luxury hero */}
-      <section id="store-home" data-hero-layout={layout} className={`scroll-mt-28 overflow-hidden ${
-        layout === 'pearl'
+      {/* Hero shape chosen in the editor */}
+      {design.heroStyle !== 'none' && (
+      <section id="store-home" data-hero-layout={layout} data-hero-style={design.heroStyle} className={`scroll-mt-28 overflow-hidden ${
+        design.heroStyle === 'compact'
           ? 'bg-store-surface text-store-primary dark:bg-stone-950 dark:text-stone-100'
           : 'bg-store-primary text-store-on-primary'
-      } ${layout === 'royal' ? 'border-b-4 border-double border-store-accent' : ''} ${layout === 'oasis' ? 'mx-3 mt-3 rounded-t-[4rem] rounded-b-[2rem] sm:mx-6' : ''} ${layout === 'modern' ? 'border-b border-white/10' : ''}`}>
+      } ${design.heroStyle === 'frame' ? 'border-b-4 border-double border-store-accent' : ''} ${design.heroStyle === 'arch' ? 'mx-3 mt-3 rounded-t-[4rem] rounded-b-[2rem] sm:mx-6' : ''} ${design.heroStyle === 'dark' ? 'border-b border-white/10' : ''}`}>
         <div className={`relative mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 ${
-          layout === 'royal' ? 'py-16 text-center lg:grid-cols-1 lg:py-24'
-          : layout === 'pearl' ? 'py-8 lg:grid-cols-[1.2fr_0.8fr] lg:py-12'
-          : layout === 'modern' ? 'py-14 lg:grid-cols-[0.95fr_1.05fr] lg:py-20'
+          design.heroStyle === 'frame' ? 'py-16 text-center lg:grid-cols-1 lg:py-24'
+          : design.heroStyle === 'compact' ? 'py-8 lg:grid-cols-[1.2fr_0.8fr] lg:py-12'
           : 'py-14 lg:grid-cols-[1.05fr_0.95fr] lg:py-20'
         }`}>
           <div className="pointer-events-none absolute -start-24 top-0 h-72 w-72 rounded-full bg-store-accent/15 blur-3xl" />
@@ -1261,7 +1290,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {org.name}
             </div>
             <h1 className="max-w-2xl text-4xl font-black leading-[1.25] tracking-tight sm:text-5xl lg:text-6xl">
-              {store.description?.trim()
+              {design.heroTitle.trim() ? design.heroTitle : store.description?.trim()
                 ? store.name
                 : profile.id === 'restaurant' || profile.id === 'buffet'
                   ? t(language, 'وجبات رئيسية بنكهة فاخرة، تصلك ساخنة', 'Signature dishes with a luxurious taste, served hot')
@@ -1293,11 +1322,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 onClick={() =>
                   scrollToSection(profile.appointments ? 'store-appointments' : 'store-menu')
                 }
-                className="rounded-full bg-store-accent px-7 py-3 text-sm font-black text-store-on-accent shadow-lg shadow-store-accent/20 transition hover:bg-store-accent-ink"
+                className={`${btnRadius} bg-store-accent px-7 py-3 text-sm font-black text-store-on-accent shadow-lg shadow-store-accent/20 transition hover:bg-store-accent-ink`}
               >
-                {profile.appointments
-                  ? t(language, profile.featuredAr, profile.featuredEn)
-                  : t(language, 'اطلب الآن', 'Order now')}
+                {design.heroButtonText.trim()
+                  ? design.heroButtonText
+                  : profile.appointments
+                    ? t(language, profile.featuredAr, profile.featuredEn)
+                    : t(language, 'اطلب الآن', 'Order now')}
               </button>
               <button
                 type="button"
@@ -1360,6 +1391,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* Branch picker: prominent cards before the catalog, never a
           small buried select. One branch is a fixed fact, several are
@@ -1548,9 +1580,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </section>
 
-      <main className="mx-auto flex max-w-[1280px] flex-col gap-16 px-4 py-12 sm:px-6">
+      <main className={`mx-auto flex max-w-[1280px] flex-col px-4 py-12 sm:px-6 ${design.spacing === 'tight' ? 'gap-8' : design.spacing === 'roomy' ? 'gap-24' : 'gap-16'}`}>
         {/* Announcements, already filtered to the selected branch */}
-        {activeBanners.length > 0 && (
+        {designSectionVisible(design, 'banners') && activeBanners.length > 0 && (
           <section aria-label={t(language, 'الإعلانات', 'Announcements')} style={{ order: sectionOrder.banners }}>
             <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
               <h2 className="text-2xl font-black tracking-tight text-store-accent-ink dark:text-store-accent">
@@ -1597,7 +1629,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
 
         {/* Offers: big cards, discount value and branch scope up front */}
-        {!profile.appointments && activeOffers.length > 0 && (
+        {designSectionVisible(design, 'offers') && !profile.appointments && activeOffers.length > 0 && (
           <section id="store-offers" className="scroll-mt-32" style={{ order: sectionOrder.offers }}>
             {sectionHeading(
               t(language, 'العروض والخصومات', 'Offers & discounts'),
@@ -1799,6 +1831,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         {/* Featured + catalog (not for appointment businesses) */}
         {!profile.appointments && (
           <>
+        {designSectionVisible(design, 'featured') && (
         <section id="store-featured" className="scroll-mt-32" style={{ order: sectionOrder.featured }}>
           {sectionHeading(
             t(language, profile.featuredAr, profile.featuredEn),
@@ -1850,7 +1883,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           )}
         </section>
 
+        )}
+
         {/* Full menu */}
+        {designSectionVisible(design, 'menu') && (
         <section id="store-menu" className={`scroll-mt-32 ${layout === 'modern' ? 'lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-8 [&>*:first-child]:lg:col-span-2' : ''}`} style={{ order: sectionOrder.menu }}>
           {sectionHeading(
             t(language, profile.catalogAr, profile.catalogEn),
@@ -1958,8 +1994,34 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             )}
           </div>
         </section>
+        )}
 
           </>
+        )}
+
+        {/* Org-added banner (shape editor) */}
+
+        {/* Org-added banner (shape editor) */}
+        {designSectionVisible(design, 'banner') && (design.bannerTitle || design.bannerText || design.bannerImageUrl) && (
+          <section data-design-section="banner" className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl" style={{ order: sectionOrder.banner }}>
+            {design.bannerImageUrl && (
+              <img src={design.bannerImageUrl} alt={design.bannerTitle} referrerPolicy="no-referrer" className="h-56 w-full object-cover sm:h-72" />
+            )}
+            {(design.bannerTitle || design.bannerText) && (
+              <div className="p-8 text-center sm:p-10">
+                {design.bannerTitle && <h2 className="text-3xl font-black">{design.bannerTitle}</h2>}
+                {design.bannerText && <p className="mx-auto mt-3 max-w-2xl text-sm leading-8 text-stone-300">{design.bannerText}</p>}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Org free-text section (shape editor) */}
+        {designSectionVisible(design, 'text') && (design.textTitle || design.textBody) && (
+          <section data-design-section="text" className="scroll-mt-32 rounded-[1.7rem] border border-store-accent/25 bg-white p-8 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-10" style={{ order: sectionOrder.text }}>
+            {design.textTitle && <h2 className="text-center text-3xl font-black text-store-accent-ink dark:text-store-accent">{design.textTitle}</h2>}
+            {design.textBody && <p className="mx-auto mt-4 max-w-3xl whitespace-pre-line text-center text-sm leading-8 text-[#6B6252] dark:text-stone-300">{design.textBody}</p>}
+          </section>
         )}
 
         {/* Bakery custom order: occasion cake with a written name etc.
@@ -2102,7 +2164,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
 
         {/* About */}
-        <section id="store-about" style={{ order: sectionOrder.rest }} className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
+        {designSectionVisible(design, 'about') && (
+        <section id="store-about" style={{ order: sectionOrder.about }} className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
           <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[auto_1fr]">
             {store.logoDataUrl ? (
               <img
@@ -2138,10 +2201,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
           </div>
         </section>
-      </main>
+        )}
 
-      {/* Classic footer */}
-      <footer id="store-contact" className="scroll-mt-32 border-t border-store-accent/20 bg-store-surface dark:border-stone-800 dark:bg-store-primary">
+        {designSectionVisible(design, 'contact') && (
+        <footer id="store-contact" style={{ order: sectionOrder.contact }} className="scroll-mt-32 -mx-4 border-t border-store-accent/20 bg-store-surface dark:border-stone-800 dark:bg-store-primary sm:-mx-6">
         <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-4">
           <div>
             <div className="flex items-center gap-3">
@@ -2230,7 +2293,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         <div className="border-t border-store-accent/20 py-5 text-center text-xs text-[#6B6252] dark:border-stone-800 dark:text-stone-500">
           © {new Date().getFullYear()} {store.name} · <a href="https://amoal2030.github.io/METJAR" className="font-semibold text-store-accent-ink underline-offset-4 transition hover:text-store-accent-ink hover:underline dark:text-store-accent">{t(language, 'مدعوم بمنصة مِتجار', 'Powered by METJAR')}</a>
         </div>
-      </footer>
+        </footer>
+        )}
+      </main>
 
       {/* Product Detail & Options Modal */}
       <Modal
