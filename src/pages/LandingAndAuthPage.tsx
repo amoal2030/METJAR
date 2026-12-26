@@ -99,8 +99,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Open-organization application
-  const [applicationOpen, setApplicationOpen] = useState(false);
+  // Open-organization application, shown inside the same sign-in
+  // card in the same place (no scrolling to a form below the page).
+  const [applicationMode, setApplicationMode] = useState(false);
   const [applicationSent, setApplicationSent] = useState(false);
   const [applicationSaveFailed, setApplicationSaveFailed] = useState(false);
   const [applicationErrors, setApplicationErrors] = useState<Record<string, string>>({});
@@ -114,15 +115,23 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
   const applicationSubmittingRef = useRef(false);
   const applicationIdRef = useRef(generateId('app'));
 
-  const openApplication = (planId: SubscriptionPlanId) => {
+  const openApplication = (planId: SubscriptionPlanId, scrollToCard = false) => {
     applicationIdRef.current = generateId('app');
     setApplication((a) => ({ ...a, planId }));
-    setApplicationOpen(true);
+    setApplicationErrors({});
     setApplicationSent(false);
     setApplicationSaveFailed(false);
-    requestAnimationFrame(() =>
-      document.getElementById('open-organization')?.scrollIntoView({ behavior: 'smooth' })
-    );
+    setSignupMode(false);
+    setInviteMode(false);
+    setApplicationMode(true);
+    // From inside the card the form replaces the card content in the
+    // same place with no scrolling at all. Only the header/pricing
+    // buttons scroll up to the card that now holds the form.
+    if (scrollToCard) {
+      requestAnimationFrame(() =>
+        document.getElementById('auth-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      );
+    }
   };
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
@@ -394,6 +403,97 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     }
   };
 
+
+  // Open-organization form rendered inside the sign-in card itself,
+  // in the same place, with a way back to sign-in.
+  const renderApplicationForm = () => (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-extrabold text-[#171512] dark:text-white">
+          {t(language, 'طلب فتح مؤسسة جديدة', 'Open a new organization')}
+        </h2>
+        <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
+          {t(language, 'عبّئ البيانات واختر باقتك، وبعد الإرسال نحوّلك إلى واتساب لإكمال فتح حسابك في مِتجار. لا دفع الآن.', 'Fill in your details and pick your plan; after submitting we redirect you to WhatsApp to finish opening your METJAR account. No payment now.')}
+        </p>
+      </div>
+      {applicationSent ? (
+        <div className="rounded-xl border border-[#C9A227]/60 bg-[#FAF7F0] dark:bg-stone-950 p-5 text-center">
+          <CheckCircle2 className="w-10 h-10 text-[#C9A227] mx-auto mb-2" />
+          <p className="font-bold">{applicationSaveFailed
+            ? t(language, 'أكمل طلبك عبر واتساب', 'Finish your request on WhatsApp')
+            : t(language, 'تم استلام طلبك بنجاح', 'Your request was received')}</p>
+          <p className="text-sm text-stone-600 dark:text-stone-300 mt-1">{applicationSaveFailed
+            ? t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن بياناتك جاهزة في رسالة واتساب؛ أرسلها ليصل طلبك مباشرة ولا يضيع.', 'The request could not be saved on the platform right now, but your details are ready in a WhatsApp message; send it so your request reaches us directly.')
+            : t(language, 'حوّلناك إلى واتساب لإكمال فتح حسابك في مِتجار؛ إن لم تُفتح المحادثة اضغط الزر التالي.', 'We redirected you to WhatsApp to finish opening your METJAR account; if the chat did not open, tap the button below.')}</p>
+          <a href={organizationApplicationWhatsAppUrl(application)} target="_blank" rel="noopener noreferrer"
+            className="mt-4 inline-block px-6 py-3 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white font-bold text-sm">
+            {t(language, 'إكمال الطلب عبر واتساب', 'Continue on WhatsApp')}
+          </a>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmitApplication} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" noValidate>
+          {([
+            ['fullName', 'الاسم الكامل', 'Full name', 'text'],
+            ['email', 'البريد الإلكتروني', 'Email', 'email'],
+            ['phone', 'الجوال', 'Mobile', 'tel'],
+            ['organizationName', 'اسم المؤسسة', 'Organization name', 'text'],
+            ['storeName', 'اسم المتجر', 'Store name', 'text'],
+            ['city', 'المدينة', 'City', 'text'],
+          ] as const).map(([field, ar, en, type]) => (
+            <label key={field} className="block">
+              <span className="text-sm font-bold">{t(language, ar, en)}</span>
+              <input type={type} value={application[field]}
+                onChange={(e) => setApplication((a) => ({ ...a, [field]: e.target.value }))}
+                className="mt-1 w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-[#C9A227]" />
+              {applicationErrors[field] && <span className="text-xs text-rose-600 dark:text-rose-300 mt-1 block">{applicationErrors[field]}</span>}
+            </label>
+          ))}
+          <label className="block">
+            <span className="text-sm font-bold">{t(language, 'نوع النشاط', 'Business type')}</span>
+            <select value={application.businessType}
+              onChange={(e) => setApplication((a) => ({ ...a, businessType: e.target.value as ApplicationBusinessType }))}
+              className="mt-1 w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-[#C9A227]">
+              <option value="restaurant">{t(language, 'مطعم', 'Restaurant')}</option>
+              <option value="cafe">{t(language, 'مقهى', 'Cafe')}</option>
+              <option value="store">{t(language, 'متجر', 'Store')}</option>
+              <option value="other">{t(language, 'أخرى', 'Other')}</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold">{t(language, 'الباقة', 'Plan')}</span>
+            <select value={application.planId}
+              onChange={(e) => setApplication((a) => ({ ...a, planId: e.target.value as SubscriptionPlanId }))}
+              className="mt-1 w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-[#C9A227]">
+              {SUBSCRIPTION_PLANS.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {(language === 'ar' ? plan.nameAr : plan.nameEn)} — {plan.monthlyPriceSar === null ? t(language, 'سعر مخصص', 'Custom price') : `${plan.monthlyPriceSar} ${t(language, 'ر.س/شهر', 'SAR/month')}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block sm:col-span-2">
+            <span className="text-sm font-bold">{t(language, 'ملاحظات (اختياري)', 'Notes (optional)')}</span>
+            <textarea value={application.notes} rows={3}
+              onChange={(e) => setApplication((a) => ({ ...a, notes: e.target.value }))}
+              className="mt-1 w-full rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-3 text-base outline-none focus:ring-2 focus:ring-[#C9A227]" />
+            {applicationErrors.notes && <span className="text-xs text-rose-600 dark:text-rose-300 mt-1 block">{applicationErrors.notes}</span>}
+          </label>
+          <button type="submit" disabled={busy}
+            className="sm:col-span-2 py-3.5 rounded-xl bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-60 text-[#171512] text-base font-extrabold transition-colors">
+            {busy ? t(language, 'جارٍ الإرسال...', 'Sending...') : t(language, 'إرسال طلب فتح المؤسسة', 'Submit organization request')}
+          </button>
+        </form>
+      )}
+      <button
+        type="button"
+        onClick={() => setApplicationMode(false)}
+        className="w-full text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:underline"
+      >
+        {t(language, 'عندي حساب بالفعل، رجوع للدخول', 'I already have an account, back to sign in')}
+      </button>
+    </div>
+  );
+
   const DirArrow = isRtl ? ArrowLeft : ArrowRight;
 
   return (
@@ -424,14 +524,16 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           </nav>
 
           <div className="shrink-0 flex items-center gap-2">
-            <a
-              href="#pricing"
+            <button
+              type="button"
+              onClick={() => openApplication('starter', true)}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#171512] hover:bg-[#24211C] text-[#C9A227] border-2 border-[#C9A227] text-xs sm:text-sm font-bold shadow-md transition-colors whitespace-nowrap shrink-0"
             >
               <span>{t(language, 'افتح حساب مؤسستك', 'Open your organization account')}</span>
-            </a>
+            </button>
             <a
               href="#auth-panel"
+              onClick={() => setApplicationMode(false)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <span>{session ? t(language, 'حسابي', 'My Account') : t(language, 'تسجيل الدخول', 'Sign In')}</span>
@@ -572,6 +674,8 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                 </a>
               )}
             </div>
+          ) : applicationMode ? (
+            renderApplicationForm()
           ) : signupMode ? (
             <div className="space-y-4">
               <div>
@@ -983,7 +1087,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
                     </li>
                   ))}
                 </ul>
-                <button type="button" onClick={() => openApplication(plan.id)}
+                <button type="button" onClick={() => openApplication(plan.id, true)}
                   className="w-full py-2.5 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] text-[#171512] font-bold text-sm">
                   {t(language, 'افتح مؤسستك', 'Open your organization')}
                 </button>
@@ -1002,86 +1106,6 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           </ul>
         </div>
       </section>
-
-      {/* Open Organization Application */}
-      {applicationOpen && (
-        <section id="open-organization" className="max-w-[860px] mx-auto px-4 sm:px-6 py-10">
-          <div className="rounded-2xl bg-[#171512] text-white p-6 sm:p-8 border border-[#C9A227]/50">
-            <h2 className="text-xl font-bold text-[#C9A227]">{t(language, 'طلب فتح مؤسسة جديدة', 'Open a new organization')}</h2>
-            <p className="mt-1 text-sm text-stone-300">
-              {t(language, 'عبّئ البيانات واختر باقتك، وبعد الإرسال نحوّلك إلى واتساب لإكمال فتح حسابك في مِتجار. لا دفع الآن.', 'Fill in your details and pick your plan; after submitting we redirect you to WhatsApp to finish opening your METJAR account. No payment now.')}
-            </p>
-            {applicationSent ? (
-              <div className="mt-6 rounded-xl bg-white/10 border border-[#C9A227]/60 p-5 text-center">
-                <CheckCircle2 className="w-10 h-10 text-[#C9A227] mx-auto mb-2" />
-                <p className="font-bold">{applicationSaveFailed
-                  ? t(language, 'أكمل طلبك عبر واتساب', 'Finish your request on WhatsApp')
-                  : t(language, 'تم استلام طلبك بنجاح', 'Your request was received')}</p>
-                <p className="text-sm text-stone-300 mt-1">{applicationSaveFailed
-                  ? t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن بياناتك جاهزة في رسالة واتساب؛ أرسلها ليصل طلبك مباشرة ولا يضيع.', 'The request could not be saved on the platform right now, but your details are ready in a WhatsApp message; send it so your request reaches us directly.')
-                  : t(language, 'حوّلناك إلى واتساب لإكمال فتح حسابك في مِتجار؛ إن لم تُفتح المحادثة اضغط الزر التالي.', 'We redirected you to WhatsApp to finish opening your METJAR account; if the chat did not open, tap the button below.')}</p>
-                <a href={organizationApplicationWhatsAppUrl(application)} target="_blank" rel="noopener noreferrer"
-                  className="mt-4 inline-block px-6 py-3 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white font-bold text-sm">
-                  {t(language, 'إكمال الطلب عبر واتساب', 'Continue on WhatsApp')}
-                </a>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmitApplication} className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4" noValidate>
-                {([
-                  ['fullName', 'الاسم الكامل', 'Full name', 'text'],
-                  ['email', 'البريد الإلكتروني', 'Email', 'email'],
-                  ['phone', 'الجوال', 'Mobile', 'tel'],
-                  ['organizationName', 'اسم المؤسسة', 'Organization name', 'text'],
-                  ['storeName', 'اسم المتجر', 'Store name', 'text'],
-                  ['city', 'المدينة', 'City', 'text'],
-                ] as const).map(([field, ar, en, type]) => (
-                  <label key={field} className="block">
-                    <span className="text-sm font-semibold">{t(language, ar, en)}</span>
-                    <input type={type} value={application[field]}
-                      onChange={(e) => setApplication((a) => ({ ...a, [field]: e.target.value }))}
-                      className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]" />
-                    {applicationErrors[field] && <span className="text-xs text-rose-300 mt-1 block">{applicationErrors[field]}</span>}
-                  </label>
-                ))}
-                <label className="block">
-                  <span className="text-sm font-semibold">{t(language, 'نوع النشاط', 'Business type')}</span>
-                  <select value={application.businessType}
-                    onChange={(e) => setApplication((a) => ({ ...a, businessType: e.target.value as ApplicationBusinessType }))}
-                    className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]">
-                    <option value="restaurant">{t(language, 'مطعم', 'Restaurant')}</option>
-                    <option value="cafe">{t(language, 'مقهى', 'Cafe')}</option>
-                    <option value="store">{t(language, 'متجر', 'Store')}</option>
-                    <option value="other">{t(language, 'أخرى', 'Other')}</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-sm font-semibold">{t(language, 'الباقة', 'Plan')}</span>
-                  <select value={application.planId}
-                    onChange={(e) => setApplication((a) => ({ ...a, planId: e.target.value as SubscriptionPlanId }))}
-                    className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]">
-                    {SUBSCRIPTION_PLANS.map((plan) => (
-                      <option key={plan.id} value={plan.id}>
-                        {(language === 'ar' ? plan.nameAr : plan.nameEn)} — {plan.monthlyPriceSar === null ? t(language, 'سعر مخصص', 'Custom price') : `${plan.monthlyPriceSar} ${t(language, 'ر.س/شهر', 'SAR/month')}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="text-sm font-semibold">{t(language, 'ملاحظات (اختياري)', 'Notes (optional)')}</span>
-                  <textarea value={application.notes} rows={3}
-                    onChange={(e) => setApplication((a) => ({ ...a, notes: e.target.value }))}
-                    className="mt-1 w-full rounded-lg bg-white text-[#171512] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#C9A227]" />
-                  {applicationErrors.notes && <span className="text-xs text-rose-300 mt-1 block">{applicationErrors.notes}</span>}
-                </label>
-                <button type="submit" disabled={busy}
-                  className="sm:col-span-2 py-3 rounded-lg bg-[#C9A227] hover:bg-[#A67F1A] disabled:opacity-60 text-[#171512] font-bold">
-                  {busy ? t(language, 'جارٍ الإرسال...', 'Sending...') : t(language, 'إرسال طلب فتح المؤسسة', 'Submit organization request')}
-                </button>
-              </form>
-            )}
-          </div>
-        </section>
-      )}
 
       {/* Capabilities Grid */}
       <section id="capabilities" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">

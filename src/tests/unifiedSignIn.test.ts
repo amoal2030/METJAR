@@ -121,3 +121,27 @@ test('sign-in card itself offers create account and open organization', () => {
   assert.match(signupBody, /registerInvitedUserWithEmail/);
   assert.doesNotMatch(signupBody, /platform_admin|organization_manager|employee/);
 });
+
+test('open organization form appears inside the sign-in card in the same place', () => {
+  const page = readFileSync(
+    new URL('../pages/LandingAndAuthPage.tsx', import.meta.url),
+    'utf8'
+  );
+  // The form is a mode of the card itself, rendered in place with a
+  // way back to sign-in; no form section below the page and no
+  // scrolling to it from the card button.
+  assert.match(page, /applicationMode \? \(\s*renderApplicationForm\(\)/);
+  assert.match(page, /const renderApplicationForm/);
+  assert.doesNotMatch(page, /open-organization|applicationOpen/);
+  // Card button opens it without scrolling; only header/pricing
+  // scroll up to the card that now holds the form.
+  assert.match(page, /onClick=\{\(\) => openApplication\('starter'\)\}/);
+  assert.match(page, /openApplication\('starter', true\)/);
+  assert.match(page, /openApplication\(plan\.id, true\)/);
+  // Full form fields and submit flow stay intact inside the card.
+  for (const field of ['fullName', 'email', 'phone', 'organizationName', 'storeName', 'city', 'businessType', 'planId', 'notes']) {
+    assert.match(page, new RegExp(field));
+  }
+  assert.match(page, /submitOrganizationApplication/);
+  assert.match(page, /organizationApplicationWhatsAppUrl/);
+});
