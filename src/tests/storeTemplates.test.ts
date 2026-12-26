@@ -166,3 +166,52 @@ test('only the actually-live template says live now (محمد video 2026-12-26)'
   assert.match(org, /templateStateFor\(templateRequests, template\.id, liveTemplateId\)/);
   assert.doesNotMatch(org, /افتح متجرك لترى الشكل الجديد/);
 });
+
+
+test('preview shape reaches store: legacy activation without layout derives shape from activated palette (محمد video)', async () => {
+  const { templateLayoutOf, liveTemplateIdFromConfig, activatedTemplateConfigForRules, isValidTemplateCustomConfig } =
+    await import('../services/storeTemplates');
+  const premium = PAID_STORE_TEMPLATES.filter((t) => t.kind === 'premium_template');
+  for (const tpl of premium) {
+    // Exactly what an older owner activation saved under the
+    // published rules: palette/font/order/card, NO layout field.
+    const legacy = {
+      palette: tpl.palette!,
+      font: tpl.font,
+      sectionOrder: tpl.sectionOrder,
+      cardStyle: tpl.cardStyle,
+    };
+    assert.equal(isValidTemplateCustomConfig(legacy), true, tpl.id);
+    assert.equal(templateLayoutOf(legacy), tpl.layout, `${tpl.id} shape, not colors only`);
+    assert.equal(liveTemplateIdFromConfig(legacy), tpl.id);
+    // New activation: shape marker rides inside palette (allowed
+    // map, owner-only templateConfig), no layout key for rules.
+    const customized = {
+      layout: tpl.layout,
+      palette: { primary: '#101010', secondary: '#202020', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
+      font: tpl.font, sectionOrder: tpl.sectionOrder, cardStyle: tpl.cardStyle,
+    };
+    const forRules = activatedTemplateConfigForRules(customized);
+    assert.ok(!('layout' in forRules), 'published rules reject templateConfig.layout');
+    assert.equal(forRules.palette.templateLayout, tpl.layout);
+    assert.equal(isValidTemplateCustomConfig(forRules), true);
+    assert.equal(templateLayoutOf(forRules), tpl.layout, `${tpl.id} customized shape survives`);
+  }
+  // A manager-written store palette alone never derives a shape:
+  // derivation reads only the owner-activated templateConfig.
+  assert.equal(templateLayoutOf(null), 'classic');
+  assert.equal(templateLayoutOf({ palette: { primary: '#123456', secondary: '#234567', accent: '#345678', surface: '#FFFFFF', acceptedFromLogo: false } }), 'classic');
+  // Wiring: activation normalizes, admin falls back to ready shape,
+  // storefront paints activated palette, preview uses chosen shape.
+  const service = readFileSync(new URL('../services/firestoreDataService.ts', import.meta.url), 'utf8');
+  assert.match(service, /activatedTemplateConfigForRules\(templateConfig\)/);
+  const admin = readFileSync(new URL('../pages/platform/PlatformAdminDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(admin, /customConfig \?\? templateDefaultConfig\(template\)/);
+  const storefront = readFileSync(new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url), 'utf8');
+  assert.match(storefront, /storePaletteVars\(templateConfig\?\.palette \?\? store\.palette\)/);
+  assert.match(storefront, /data-template-layout=\{layout\}/);
+  assert.match(storefront, /data-hero-layout=\{layout\}/);
+  assert.match(storefront, /data-card-layout=\{cardLayout\}/);
+  const org = readFileSync(new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
+  assert.match(org, /selectedPaid\?\.layout \?\? customConfig\.layout/);
+});

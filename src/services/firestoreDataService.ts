@@ -50,6 +50,10 @@ import { mapFirebaseErrorToArabic } from './firebaseErrors';
 import { isValidOrderTransition } from './orderStatus';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
 import { assertImageDataUrlFits } from '../utils/imageCompression';
+import {
+  activatedTemplateConfigForRules,
+  isValidTemplateCustomConfig,
+} from './storeTemplates';
 
 export { allowedOrderTransitions, isValidOrderTransition } from './orderStatus';
 
@@ -2848,7 +2852,17 @@ export async function activateTemplateRequest(
     await saveStoreDoc({
       ...store,
       ...(palette ? { palette } : {}),
-      ...(templateConfig !== undefined ? { templateConfig } : {}),
+      // Published rules do not yet allow templateConfig.layout;
+      // carry the shape inside palette (owner-only templateConfig)
+      // so activation applies shape + colors, not colors only.
+      ...(templateConfig !== undefined
+        ? {
+            templateConfig:
+              templateConfig && isValidTemplateCustomConfig(templateConfig)
+                ? activatedTemplateConfigForRules(templateConfig)
+                : templateConfig,
+          }
+        : {}),
       updatedAt: new Date().toISOString(),
     });
   }

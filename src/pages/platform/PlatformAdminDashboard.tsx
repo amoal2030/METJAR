@@ -44,7 +44,7 @@ import {
   type OrganizationApplicationStatus,
 } from '../../services/firestoreDataService';
 import type { Organization } from '../../types/metjar';
-import { customConfigFromDetails, paidTemplateById, templateIdFromDetails } from '../../services/storeTemplates';
+import { customConfigFromDetails, paidTemplateById, templateDefaultConfig, templateIdFromDetails } from '../../services/storeTemplates';
 import { parseExtraBranchRequestDetails } from '../../services/serviceRequests';
 import { resolveBusinessType } from '../../services/businessTypes';
 import { OrganizationDetail } from './OrganizationDetail';
@@ -159,11 +159,14 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
     setActivatingRequestId(req.id);
     try {
       const customConfig = customConfigFromDetails(req.details);
+      // Older requests may carry no config: fall back to the
+      // ready-made shape itself, never palette-only activation.
+      const configToActivate = customConfig ?? templateDefaultConfig(template) ?? undefined;
       await activateTemplateRequest(
         req,
         store,
-        customConfig?.palette ?? template.palette,
-        customConfig ?? undefined
+        configToActivate?.palette ?? template.palette,
+        configToActivate
       );
       showToast(t(language, `فُعّل قالب «${template.nameAr}» وصار يراه عميل المؤسسة.`, `Template "${template.nameEn}" activated for customers.`), 'success');
     } catch (err) {

@@ -54,6 +54,7 @@ import {
   templateRequestDetails,
   templateStateFor,
   liveTemplateIdFromConfig,
+  templateLayoutOf,
   templateSaveMessageAr,
   isValidTemplateCustomConfig,
   templateDefaultConfig,
@@ -388,13 +389,17 @@ export const StoreProfileSection: React.FC<{
   const [templateNotes, setTemplateNotes] = useState('');
   const [templateRequests, setTemplateRequests] = useState<ServiceRequest[]>([]);
   const [requestingTemplateId, setRequestingTemplateId] = useState<string | null>(null);
-  const [customConfig, setCustomConfig] = useState<TemplateCustomConfig>({
-    layout: 'classic',
-    palette: store.palette,
-    font: 'plex',
-    sectionOrder: 'offers-first',
-    cardStyle: 'rounded',
-  });
+  const [customConfig, setCustomConfig] = useState<TemplateCustomConfig>(() =>
+    isValidTemplateCustomConfig(store.templateConfig)
+      ? { ...store.templateConfig, layout: templateLayoutOf(store.templateConfig) }
+      : {
+          layout: 'classic',
+          palette: store.palette,
+          font: 'plex',
+          sectionOrder: 'offers-first',
+          cardStyle: 'rounded',
+        }
+  );
   const [savingDraft, setSavingDraft] = useState(false);
   // One clean template flow (محمد 2026-12-26): look = what the live
   // preview shows. 'standard' free/immediate on save, a paid template
@@ -485,7 +490,11 @@ export const StoreProfileSection: React.FC<{
   const selectedPaid = PAID_STORE_TEMPLATES.find((tpl) => tpl.id === look) ?? null;
   const previewPalette: StoreThemePalette =
     look === 'custom' ? customConfig.palette : selectedPaid?.palette ?? palette;
-  const previewLayout = look === 'standard' ? 'classic' : customConfig.layout;
+  const previewLayout = look === 'standard'
+    ? 'classic'
+    : look === 'custom'
+      ? customConfig.layout
+      : selectedPaid?.layout ?? customConfig.layout;
   // The slug is cleaned before saving (Latin letters/digits/dashes
   // only); preview and warnings use the cleaned value, and copying
   // always copies the SAVED link, never unsaved input text.

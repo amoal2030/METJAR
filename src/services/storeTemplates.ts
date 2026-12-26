@@ -176,7 +176,7 @@ export function templateStateFor(
 /** Which paid template customers actually see, from the activated
  * config on the store; null = the free standard look is live. */
 export function liveTemplateIdFromConfig(
-  config: { layout?: string } | null | undefined
+  config: { layout?: string; palette?: StoreThemePalette } | null | undefined
 ): string | null {
   if (!config) return null;
   const layout = templateLayoutOf(config);
@@ -246,9 +246,54 @@ export function sectionOrderValues(order: TemplateSectionOrder): {
   }
 }
 
-export function templateLayoutOf(config: { layout?: string } | null | undefined): TemplateLayout {
-  return config && TEMPLATE_LAYOUTS.includes(config.layout as TemplateLayout)
-    ? (config.layout as TemplateLayout) : 'classic';
+const samePaletteColors = (a: StoreThemePalette, b: StoreThemePalette) =>
+  a.primary.toLowerCase() === b.primary.toLowerCase() &&
+  a.secondary.toLowerCase() === b.secondary.toLowerCase() &&
+  a.accent.toLowerCase() === b.accent.toLowerCase() &&
+  a.surface.toLowerCase() === b.surface.toLowerCase();
+
+/**
+ * Shape of the OWNER-ACTIVATED config (محمد 2026-12-26: preview showed
+ * the oasis arch, the store only turned green). Older activations
+ * saved palette/font/order/card with no layout, and the published
+ * rules do not yet allow templateConfig.layout, so derive the shape
+ * from fields already saved inside templateConfig — which only the
+ * platform owner can change, never the org manager:
+ * 1. explicit layout (once its rules are published),
+ * 2. templateLayout marker inside templateConfig.palette,
+ * 3. exact palette of a ready-made paid template (older activation).
+ * Anything else is the free classic shape.
+ */
+export function templateLayoutOf(
+  config: { layout?: string; palette?: StoreThemePalette } | null | undefined
+): TemplateLayout {
+  if (!config) return 'classic';
+  if (TEMPLATE_LAYOUTS.includes(config.layout as TemplateLayout)) {
+    return config.layout as TemplateLayout;
+  }
+  const marker = config.palette?.templateLayout;
+  if (marker && TEMPLATE_LAYOUTS.includes(marker)) return marker;
+  if (config.palette) {
+    const match = PAID_STORE_TEMPLATES.find(
+      (t) => t.palette && samePaletteColors(t.palette, config.palette as StoreThemePalette)
+    );
+    if (match) return match.layout;
+  }
+  return 'classic';
+}
+
+/**
+ * Rules-compatible activated config: published rules allow
+ * templateConfig {palette,font,sectionOrder,cardStyle} and palette
+ * as a map, but not yet templateConfig.layout. Carry the shape as
+ * palette.templateLayout so activation succeeds today and the
+ * storefront renders the same shape as the preview.
+ */
+export function activatedTemplateConfigForRules(
+  config: TemplateCustomConfig
+): Omit<TemplateCustomConfig, 'layout'> {
+  const { layout, palette, ...rest } = config;
+  return { ...rest, palette: { ...palette, templateLayout: layout } };
 }
 /** Ready-made shape defaults of a paid template; customization edits on top. */
 export function templateDefaultConfig(template: PaidStoreTemplate): TemplateCustomConfig | null {
@@ -269,6 +314,7 @@ export function isValidTemplateCustomConfig(v: unknown): v is TemplateCustomConf
       HEX.test(String(p.accent)) &&
       HEX.test(String(p.surface)) &&
       (c.layout === undefined || TEMPLATE_LAYOUTS.includes(c.layout as TemplateLayout)) &&
+      (p.templateLayout === undefined || TEMPLATE_LAYOUTS.includes(p.templateLayout as TemplateLayout)) &&
       ['plex', 'serif', 'rounded'].includes(String(c.font)) &&
       ['offers-first', 'featured-first', 'menu-first'].includes(String(c.sectionOrder)) &&
       ['rounded', 'sharp', 'elevated'].includes(String(c.cardStyle))

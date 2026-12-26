@@ -43,6 +43,11 @@ export interface StoreThemePalette {
   accent: string;
   surface: string;
   acceptedFromLogo: boolean;
+  /** Shape marker, only meaningful inside owner-activated
+   * templateConfig.palette: published rules allow palette as a map
+   * but do not yet allow templateConfig.layout, and the manager
+   * cannot change templateConfig, so this cannot self-activate. */
+  templateLayout?: 'classic' | 'royal' | 'pearl' | 'oasis' | 'modern';
 }
 
 export interface Organization {

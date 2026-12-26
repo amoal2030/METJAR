@@ -1091,7 +1091,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       data-template-layout={layout}
       className={`min-h-screen text-store-primary dark:bg-[#0C0A09] dark:text-stone-100 ${layout === 'modern' ? 'bg-[#0B1120] text-stone-100' : 'bg-store-surface'}`}
       style={{
-        ...(storePaletteVars(store.palette) as React.CSSProperties),
+        ...(storePaletteVars(templateConfig?.palette ?? store.palette) as React.CSSProperties),
         ...(templateConfig
           ? { fontFamily: TEMPLATE_FONT_LABELS[templateConfig.font].family }
           : {}),
@@ -1245,7 +1245,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         layout === 'pearl'
           ? 'bg-store-surface text-store-primary dark:bg-stone-950 dark:text-stone-100'
           : 'bg-store-primary text-store-on-primary'
-      } ${layout === 'royal' ? 'border-b-4 border-double border-store-accent' : ''}`}>
+      } ${layout === 'royal' ? 'border-b-4 border-double border-store-accent' : ''} ${layout === 'oasis' ? 'mx-3 mt-3 rounded-t-[4rem] rounded-b-[2rem] sm:mx-6' : ''} ${layout === 'modern' ? 'border-b border-white/10' : ''}`}>
         <div className={`relative mx-auto grid max-w-[1280px] items-center gap-10 px-4 sm:px-6 ${
           layout === 'royal' ? 'py-16 text-center lg:grid-cols-1 lg:py-24'
           : layout === 'pearl' ? 'py-8 lg:grid-cols-[1.2fr_0.8fr] lg:py-12'

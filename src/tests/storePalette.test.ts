@@ -41,7 +41,7 @@ test('text on primary and accent stays readable for any picked colors', () => {
 
 test('customer storefront uses store palette, not hardcoded brand colors', () => {
   const src = fs.readFileSync('src/pages/storefront/CustomerStorefront.tsx', 'utf8');
-  assert.match(src, /storePaletteVars\(store\.palette\)/);
+  assert.match(src, /storePaletteVars\(templateConfig\?\.palette \?\? store\.palette\)/);
   assert.match(src, /bg-store-primary/);
   assert.match(src, /bg-store-accent/);
   assert.doesNotMatch(src, /#171512|#C9A227|#FAF7F0|#8A6508/);
