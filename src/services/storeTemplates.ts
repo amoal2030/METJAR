@@ -137,8 +137,19 @@ export const TEMPLATE_STATE_LABELS: Record<TemplateState, { ar: string; en: stri
  */
 export function templateStateFor(
   requests: TemplateRequestLike[],
-  templateId: string
+  templateId: string,
+  liveTemplateId?: string | null
 ): TemplateState {
+  // Truth is what customers actually see (store.templateConfig),
+  // never an old request: exactly one template can be live.
+  if (liveTemplateId !== undefined) {
+    if (liveTemplateId === templateId) return 'active';
+  } else {
+    const activated = requests
+      .filter((r) => (r.kind === 'premium_template' || r.kind === 'custom_template') && r.status === 'activated')
+      .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+    if (activated[0] && templateIdFromDetails(activated[0].details) === templateId) return 'active';
+  }
   const mine = requests
     .filter(
       (r) =>
@@ -154,11 +165,33 @@ export function templateStateFor(
     case 'approved':
       return 'awaiting_activation';
     case 'activated':
-      return 'active';
+      // Activated once but no longer what customers see.
+      return 'available';
     case 'rejected':
     case 'used':
       return 'rejected';
   }
+}
+
+/** Which paid template customers actually see, from the activated
+ * config on the store; null = the free standard look is live. */
+export function liveTemplateIdFromConfig(
+  config: { layout?: string } | null | undefined
+): string | null {
+  if (!config) return null;
+  const layout = templateLayoutOf(config);
+  if (layout === 'classic') return 'custom-design';
+  return PAID_STORE_TEMPLATES.find((t) => t.layout === layout)?.id ?? null;
+}
+
+/** Honest save message: a paid pick is only a request until payment
+ * and owner activation; the store keeps its current look. */
+export function templateSaveMessageAr(look: string, state: TemplateState | null): string {
+  if (look === 'standard') return 'تم الحفظ، ويراه عميلك الآن.';
+  if (state === 'active') return 'تم الحفظ. هذا القالب مفعّل ويعمل الآن في متجرك.';
+  if (state === 'awaiting_activation')
+    return 'سُجّل طلبك وهو بانتظار تفعيل صاحب مِتجار. متجرك يبقى بالشكل الحالي حتى التفعيل.';
+  return 'سُجّل طلبك: بانتظار الدفع. متجرك يبقى بالشكل الحالي حتى الدفع وتفعيل صاحب مِتجار. أكمل الدفع واتساب.';
 }
 
 export function paidTemplateById(id: string | null): PaidStoreTemplate | null {

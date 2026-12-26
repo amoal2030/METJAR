@@ -128,3 +128,41 @@ test('ready-made premium templates are distinct SHAPES, not only palettes', asyn
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   assert.match(rules, /data\.templateConfig\.layout in \['classic', 'royal', 'pearl', 'oasis', 'modern'\]/);
 });
+
+test('only the actually-live template says live now (محمد video 2026-12-26)', async () => {
+  const { liveTemplateIdFromConfig, templateSaveMessageAr } =
+    await import('../services/storeTemplates');
+  // Several old activated requests: only the latest counts.
+  const many = [
+    req('premium-royal', 'activated', '2026-12-26T09:00:00Z'),
+    req('premium-oasis', 'activated', '2026-12-26T10:00:00Z'),
+    req('premium-pearl', 'activated', '2026-12-26T11:00:00Z'),
+  ];
+  const live = PAID_STORE_TEMPLATES.filter((t) => templateStateFor(many, t.id) === 'active');
+  assert.deepEqual(live.map((t) => t.id), ['premium-pearl']);
+  // With live truth from the store config: standard live (null)
+  // means NO paid template is live, whatever old requests say.
+  for (const t of PAID_STORE_TEMPLATES) {
+    assert.notEqual(templateStateFor(many, t.id, null), 'active', t.id);
+  }
+  assert.equal(templateStateFor(many, 'premium-oasis', 'premium-oasis'), 'active');
+  assert.notEqual(templateStateFor(many, 'premium-royal', 'premium-oasis'), 'active');
+  // Selecting/saving a paid template before payment: awaiting payment.
+  assert.equal(templateStateFor([req('premium-oasis', 'pending')], 'premium-oasis', null), 'awaiting_payment');
+  assert.equal(templateStateFor([req('premium-oasis', 'approved')], 'premium-oasis', null), 'awaiting_activation');
+  // Live id derives from activated config only.
+  assert.equal(liveTemplateIdFromConfig(null), null);
+  assert.equal(liveTemplateIdFromConfig({ layout: 'oasis' }), 'premium-oasis');
+  assert.equal(liveTemplateIdFromConfig({ layout: 'classic' }), 'custom-design');
+  // Save messages never promise the new look before activation.
+  assert.match(templateSaveMessageAr('premium-oasis', 'awaiting_payment'), /سُجّل طلبك: بانتظار الدفع/);
+  assert.match(templateSaveMessageAr('premium-oasis', 'awaiting_payment'), /يبقى بالشكل الحالي/);
+  assert.doesNotMatch(templateSaveMessageAr('premium-oasis', 'awaiting_payment'), /افتح متجرك لترى الشكل الجديد/);
+  assert.match(templateSaveMessageAr('standard', null), /يراه عميلك الآن/);
+  // UI wires live truth and honest save, no false promise left.
+  const org = readFileSync(
+    new URL('../pages/org/sections/StoreAndBranchesSections.tsx', import.meta.url), 'utf8');
+  assert.match(org, /liveTemplateIdFromConfig\(store\.templateConfig\)/);
+  assert.match(org, /templateStateFor\(templateRequests, template\.id, liveTemplateId\)/);
+  assert.doesNotMatch(org, /افتح متجرك لترى الشكل الجديد/);
+});

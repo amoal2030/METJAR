@@ -53,6 +53,9 @@ import {
   customTemplateRequestDetails,
   templateRequestDetails,
   templateStateFor,
+  liveTemplateIdFromConfig,
+  templateSaveMessageAr,
+  isValidTemplateCustomConfig,
   templateDefaultConfig,
   TEMPLATE_LAYOUT_LABELS,
   type PaidStoreTemplate,
@@ -397,7 +400,15 @@ export const StoreProfileSection: React.FC<{
   // preview shows. 'standard' free/immediate on save, a paid template
   // id, or 'custom' draft — paid/custom never reach customers until
   // payment + platform-owner activation.
-  const [look, setLook] = useState<string>('standard');
+  const liveTemplateId = isValidTemplateCustomConfig(store.templateConfig)
+    ? liveTemplateIdFromConfig(store.templateConfig)
+    : null;
+  const standardLive = liveTemplateId === null;
+  const [look, setLook] = useState<string>(() =>
+    isValidTemplateCustomConfig(store.templateConfig)
+      ? (liveTemplateIdFromConfig(store.templateConfig) ?? 'standard')
+      : 'standard'
+  );
   // Customization edits ON TOP of the chosen ready-made template.
   const [baseTemplateId, setBaseTemplateId] = useState<string>('custom-design');
   const [customOpen, setCustomOpen] = useState(false);
@@ -426,7 +437,7 @@ export const StoreProfileSection: React.FC<{
         createdByUid: session.userId,
       });
       draftLoadedRef.current = true;
-      showToast(t(language, 'حُفظ طلبك: بانتظار الدفع.', 'Saved: awaiting payment.'), 'success');
+      showToast(t(language, templateSaveMessageAr('custom', 'awaiting_payment'), 'Request saved: awaiting payment. Your store keeps its current look until payment and owner activation.'), 'success');
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
@@ -457,7 +468,7 @@ export const StoreProfileSection: React.FC<{
         details: templateRequestDetails(template, templateNotes),
         createdByUid: session.userId,
       });
-      showToast(t(language, 'سُجّل طلبك: بانتظار الدفع.', 'Request saved: awaiting payment.'), 'success');
+      showToast(t(language, templateSaveMessageAr(template.id, 'awaiting_payment'), 'Request saved: awaiting payment. Your store keeps its current look until payment and owner activation.'), 'success');
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error', 'error');
@@ -529,6 +540,20 @@ export const StoreProfileSection: React.FC<{
   const save = async (paletteToSave: StoreThemePalette) => {
     setSaving(true);
     try {
+      // A paid pick saved from the main button is only a request:
+      // register it if new, never apply it to the customer store.
+      let paidState: ReturnType<typeof templateStateFor> | null = null;
+      if (look !== 'standard') {
+        const id = look === 'custom' ? baseTemplateId : look;
+        paidState = templateStateFor(templateRequests, id, liveTemplateId);
+        if (paidState === 'available' || paidState === 'rejected') {
+          const ok = look === 'custom'
+            ? await saveCustomDraft()
+            : selectedPaid ? await requestPaidTemplate(selectedPaid) : false;
+          if (!ok) return;
+          paidState = 'awaiting_payment';
+        }
+      }
       await updateStoreProfile(store.orgId, {
         name: name.trim(),
         slug: slug.trim(),
@@ -541,7 +566,12 @@ export const StoreProfileSection: React.FC<{
       if (!slugTooShort) setSlug(cleanedSlug);
       setSaved(true);
       setDirty(false);
-      showToast(t(language, 'تم الحفظ. افتح متجرك لترى الشكل الجديد.', 'Saved. Open your store to see the new look.'), 'success');
+      showToast(
+        look === 'standard'
+          ? t(language, templateSaveMessageAr('standard', null), 'Saved — your customers see it now.')
+          : t(language, templateSaveMessageAr(look, paidState), 'Saved. A paid template is only a request until payment and owner activation; your store keeps its current look.'),
+        'success'
+      );
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : t(language, 'تعذر الحفظ، حاول مرة أخرى.', 'Could not save, please try again.'),
@@ -594,11 +624,11 @@ export const StoreProfileSection: React.FC<{
           <div>
             <h3 className="text-xl font-black">{t(language, 'اختر شكل متجرك', 'Pick your store look')}</h3>
             <p className="mt-1 text-sm text-stone-500">
-              {t(language, 'العادي مجاناً ويعمل الآن. الممتاز بفلوس، ويعمل بعد الدفع وتفعيل صاحب مِتجار.', 'Standard is free and live now. Premium is paid, live after payment and owner activation.')}
+              {t(language, standardLive ? 'العادي مجاناً وهو الذي يعمل الآن. الممتاز بفلوس، ويعمل بعد الدفع وتفعيل صاحب مِتجار.' : 'الممتاز المفعّل هو الذي يعمل الآن. العادي مجاناً، والممتاز الآخر بفلوس ويعمل بعد الدفع والتفعيل.', standardLive ? 'Standard is free and live now. Premium is paid, live after payment and owner activation.' : 'The activated premium template is live now. Standard is free; other premium templates are paid.')}
             </p>
           </div>
 
-          <p className="text-sm font-black text-emerald-700 dark:text-emerald-400">{t(language, 'مجاني — يعمل الآن', 'Free — live now')}</p>
+          <p className="text-sm font-black text-emerald-700 dark:text-emerald-400">{t(language, standardLive ? 'مجاني — يعمل الآن' : 'مجاني', standardLive ? 'Free — live now' : 'Free')}</p>
           <div className={`rounded-3xl border-2 p-4 ${look === 'standard' ? 'border-[#C9A227] ring-2 ring-[#C9A227]/30' : 'border-stone-200 dark:border-stone-800'}`}>
             <button type="button" aria-pressed={look === 'standard'}
               onClick={() => { setLook('standard'); markDirty(); }}
@@ -641,7 +671,7 @@ export const StoreProfileSection: React.FC<{
           <p className="text-sm font-black text-[#8A6508] dark:text-[#C9A227]">{t(language, 'ممتاز — بفلوس', 'Premium — paid')}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {PAID_STORE_TEMPLATES.map((template) => {
-              const state = templateStateFor(templateRequests, template.id);
+              const state = templateStateFor(templateRequests, template.id, liveTemplateId);
               const selected = look === template.id || (template.id === 'custom-design' && look === 'custom');
               const pal = template.palette ?? customConfig.palette;
               return (
@@ -735,7 +765,7 @@ export const StoreProfileSection: React.FC<{
 
           {(() => {
             const state = look === 'standard' ? null
-              : templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look);
+              : templateStateFor(templateRequests, look === 'custom' ? baseTemplateId : look, liveTemplateId);
             const waUrl = premiumTemplateRequestUrl({
               orgName: org.name, storeName: store.name,
               kind: look === 'custom' ? 'custom' : 'premium',
@@ -746,8 +776,8 @@ export const StoreProfileSection: React.FC<{
               <div className="rounded-3xl border-2 border-[#C9A227]/50 bg-[#FAF7F0] dark:bg-stone-950 p-5 text-center">
                 {look === 'standard' ? (
                   <>
-                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{t(language, 'يعمل الآن', 'Live now')}</p>
-                    <p className="mt-1 text-sm text-stone-500">{t(language, 'اضغط «حفظ» أسفل الصفحة، ويراه عميلك.', 'Press Save below and customers see it.')}</p>
+                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{t(language, standardLive ? 'يعمل الآن' : 'مجاني', standardLive ? 'Live now' : 'Free')}</p>
+                    <p className="mt-1 text-sm text-stone-500">{t(language, standardLive ? 'اضغط «حفظ» أسفل الصفحة، ويراه عميلك.' : 'الشكل الممتاز المفعّل يعمل الآن في متجرك.', standardLive ? 'Press Save below and customers see it.' : 'The activated premium look is live in your store now.')}</p>
                   </>
                 ) : state === 'active' ? (
                   <p className="text-lg font-black text-emerald-700 dark:text-emerald-400">{t(language, 'يعمل الآن في متجرك', 'Live in your store now')}</p>
@@ -875,12 +905,12 @@ export const StoreProfileSection: React.FC<{
           </button>
           {saved && !dirty && (
             <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
-              <Check className="w-4 h-4" /> {t(language, 'تم الحفظ، ويراه عميلك الآن', 'Saved — your customers see it now')}
+              <Check className="w-4 h-4" /> {t(language, look === 'standard' ? 'تم الحفظ، ويراه عميلك الآن' : 'تم الحفظ — والممتاز بانتظار الدفع والتفعيل', look === 'standard' ? 'Saved — your customers see it now' : 'Saved — premium awaits payment and activation')}
             </span>
           )}
           {dirty && (
             <span className="inline-flex items-center gap-1.5 text-sm font-bold text-amber-700 dark:text-amber-400">
-              {t(language, 'تغييرات غير محفوظة — اضغط «حفظ» ليراها عميلك', 'Unsaved changes — press Save so customers see them')}
+              {t(language, look === 'standard' ? 'تغييرات غير محفوظة — اضغط «حفظ» ليراها عميلك' : 'اختيارك معاينة فقط — اضغط «حفظ» لتسجيل الطلب، ولا يراه العميل إلا بعد الدفع والتفعيل', look === 'standard' ? 'Unsaved changes — press Save so customers see them' : 'Preview only — press Save to register the request; customers see it after payment and activation')}
             </span>
           )}
           <span className="flex-1" />
