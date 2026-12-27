@@ -194,7 +194,7 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
     'overflow-hidden rounded-[1.4rem] border border-store-accent/20 bg-white shadow-[0_10px_35px_rgb(23_21_18/0.06)] transition duration-300 hover:-translate-y-1 hover:border-store-accent/60 dark:border-stone-800 dark:bg-stone-900';
 
   if (part === 'booking') {
-    if (!siteSectionVisible(content, 'booking')) return null;
+    if (!siteSectionVisible(content, 'booking', profile.appointments)) return null;
     return (
       <section id="store-booking" className="scroll-mt-32" style={{ order: orderBase }}>
         {heading(
@@ -479,13 +479,14 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
                       {t(language, 'صفحة القسم', 'Department page')}
                     </a>
                   )}
+                  {(profile.appointments || siteSectionVisible(content, 'booking')) && (
                   <button
                     type="button"
                     onClick={() => scrollToBooking(service.title)}
                     className="mt-4 rounded-full bg-store-accent px-5 py-2 text-xs font-black text-store-on-accent transition hover:bg-store-accent-ink"
                   >
                     {profile.appointments ? t(language, 'احجز في هذا القسم', 'Book in this department') : t(language, 'اطلب هذه الخدمة', 'Request this service')}
-                  </button>
+                  </button>)}
                 </div>
               </article>
             ))}

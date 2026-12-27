@@ -66,6 +66,9 @@ export type SiteSectionId =
   | 'faq'
   | 'insurance'
   | 'blog'
+  | 'tableBooking'
+  | 'customOrder'
+  | 'branchMaps'
   | 'contact';
 
 export interface SiteContent {
@@ -89,12 +92,14 @@ export interface SiteContent {
   hoursText: string;
   /** Sections the owner hid; absent = visible when it has content. */
   hiddenSections: SiteSectionId[];
+  /** Explicit opt-ins; null = legacy content (optional forms off). */
+  enabledSections: SiteSectionId[] | null;
   /** Delivery neighborhoods with min order + fee (محمد 2026-12-27). */
   deliveryAreas: DeliveryArea[];
 }
 
 export const SITE_SECTION_IDS: SiteSectionId[] = [
-  'about', 'services', 'team', 'facilities', 'gallery', 'booking', 'faq', 'insurance', 'blog', 'contact',
+  'about', 'services', 'team', 'facilities', 'gallery', 'booking', 'faq', 'insurance', 'blog', 'tableBooking', 'customOrder', 'branchMaps', 'contact',
 ];
 
 /** Per-type wording: doctors for a hospital, team for everyone else. */
@@ -178,7 +183,7 @@ export function emptySiteContent(): SiteContent {
     aboutTitle: '', aboutBody: '', mission: '', vision: '',
     services: [], team: [], facilities: [], gallery: [], faqs: [], insurance: [], articles: [], mapUrl: '',
     emergencyPhone: '', contactEmail: '', hoursText: '',
-    hiddenSections: [], deliveryAreas: [],
+    hiddenSections: [], enabledSections: null, deliveryAreas: [],
   };
 }
 
@@ -253,6 +258,9 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
     hiddenSections: list<SiteSectionId>(raw.hiddenSections).filter((id) =>
       SITE_SECTION_IDS.includes(id)
     ),
+    enabledSections: Array.isArray(raw.enabledSections)
+      ? [...new Set(list<SiteSectionId>(raw.enabledSections).filter((id) => SITE_SECTION_IDS.includes(id)))]
+      : null,
     deliveryAreas: list<DeliveryArea>(raw.deliveryAreas)
       .map((a) => ({
         name: text(a?.name, 60),
@@ -290,6 +298,7 @@ export function encodeSiteContent(content: SiteContent): string {
   put('ce', c.contactEmail);
   put('hr', c.hoursText);
   put('hd', c.hiddenSections);
+  if (c.enabledSections !== null) out.en = c.enabledSections;
   put('da', c.deliveryAreas.map((a) => [a.name, String(a.minOrder), String(a.fee), a.branchId]));
   return JSON.stringify(out);
 }
@@ -322,6 +331,7 @@ export function decodeSiteContent(encoded: string | null | undefined): SiteConte
       contactEmail: r.ce as string,
       hoursText: r.hr as string,
       hiddenSections: Array.isArray(r.hd) ? (r.hd as SiteSectionId[]) : [],
+      enabledSections: Array.isArray(r.en) ? (r.en as SiteSectionId[]) : null,
       deliveryAreas: rows(r.da).map(([name, minOrder, fee, branchId]) => ({
         name, minOrder: Number(minOrder) || 0, fee: Number(fee) || 0, branchId: branchId ?? '',
       })),
@@ -331,10 +341,40 @@ export function decodeSiteContent(encoded: string | null | undefined): SiteConte
   }
 }
 
-/** A section shows when the owner did not hide it and it has content
- * (booking/contact always show: they work from branch data too). */
-export function siteSectionVisible(content: SiteContent, id: SiteSectionId): boolean {
-  if (content.hiddenSections.includes(id)) return false;
+function sectionHasContent(content: SiteContent, id: SiteSectionId): boolean {
+  switch (id) {
+    case 'about': return Boolean(content.aboutBody || content.mission || content.vision);
+    case 'services': return content.services.length > 0;
+    case 'team': return content.team.length > 0;
+    case 'facilities': return content.facilities.length > 0;
+    case 'gallery': return content.gallery.length > 0;
+    case 'faq': return content.faqs.length > 0;
+    case 'insurance': return content.insurance.length > 0;
+    case 'blog': return content.articles.length > 0;
+    default: return true;
+  }
+}
+
+/** Effective opt-ins. Legacy stores: sections the owner actually filled
+ * stay visible; optional forms (table/custom/generic booking/maps) are
+ * OFF until explicitly enabled (محمد 2026-12-27). Hospital booking is
+ * core, so legacy hospitals keep it. */
+export function effectiveEnabledSections(content: SiteContent, appointments = false): SiteSectionId[] {
+  if (content.enabledSections !== null) return content.enabledSections;
+  const contentIds: SiteSectionId[] = ['about','services','team','facilities','gallery','faq','insurance','blog'];
+  return [
+    ...contentIds.filter((id) => sectionHasContent(content, id) && !content.hiddenSections.includes(id)),
+    ...(appointments && !content.hiddenSections.includes('booking') ? ['booking' as const] : []),
+    'contact',
+  ];
+}
+export function optionalSectionEnabled(content: SiteContent, id: SiteSectionId, appointments = false): boolean {
+  return effectiveEnabledSections(content, appointments).includes(id);
+}
+
+/** A section shows only when enabled/opted-in and it has content. */
+export function siteSectionVisible(content: SiteContent, id: SiteSectionId, appointments = false): boolean {
+  if (!optionalSectionEnabled(content, id, appointments)) return false;
   switch (id) {
     case 'about':
       return Boolean(content.aboutBody || content.mission || content.vision);
@@ -353,6 +393,9 @@ export function siteSectionVisible(content: SiteContent, id: SiteSectionId): boo
     case 'blog':
       return content.articles.length > 0;
     case 'booking':
+    case 'tableBooking':
+    case 'customOrder':
+    case 'branchMaps':
     case 'contact':
       return true;
   }

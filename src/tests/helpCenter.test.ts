@@ -103,8 +103,10 @@ test('help center is linked from landing, dashboards and storefront', () => {
 
   const storefront = read('../pages/storefront/CustomerStorefront.tsx');
   assert.equal(storefront.split("id: 'help-center'").length - 1, 2);
-  assert.match(storefront, /<HelpCenterSection/);
-  assert.match(storefront, /context=\{`متجر العميل/);
+  assert.match(storefront, /storefrontHelpPath\(storeSlug\)/);
+  assert.match(storefront, /isStorefrontHelpPath/);
+  assert.equal(storefront.split('<HelpCenterSection').length - 1, 1);
+  assert.match(storefront, /العودة إلى المتجر/);
 
   const component = read('../components/help/HelpCenter.tsx');
   assert.match(component, /بحث في مركز المساعدة/);

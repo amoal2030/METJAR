@@ -9,6 +9,7 @@ import {
   filterTeamMembers,
   normalizeSiteContent,
   siteLabels,
+  optionalSectionEnabled,
   siteSectionVisible,
   teamDepartments,
   validateAppointment,
@@ -60,13 +61,17 @@ test('normalize caps lists, drops nameless rows and bad image urls', () => {
   assert.deepEqual(clean.gallery, ['https://example.com/ok.jpg']);
 });
 
-test('section visibility: content-gated, owner-hidden, booking/contact always', () => {
+test('section visibility: content-gated, optional forms opt-in only', () => {
   assert.equal(siteSectionVisible(sample, 'about'), true);
   assert.equal(siteSectionVisible(sample, 'services'), true);
   assert.equal(siteSectionVisible(sample, 'team'), true);
   assert.equal(siteSectionVisible(sample, 'gallery'), false);
   assert.equal(siteSectionVisible(emptySiteContent(), 'about'), false);
-  assert.equal(siteSectionVisible(emptySiteContent(), 'booking'), true);
+  assert.equal(siteSectionVisible(emptySiteContent(), 'booking'), false);
+  assert.equal(siteSectionVisible(emptySiteContent(), 'booking', true), true);
+  assert.equal(optionalSectionEnabled(emptySiteContent(), 'tableBooking'), false);
+  assert.equal(optionalSectionEnabled({ ...emptySiteContent(), enabledSections: ['tableBooking'] }, 'tableBooking'), true);
+  assert.deepEqual(decodeSiteContent(encodeSiteContent({ ...emptySiteContent(), enabledSections: [] })).enabledSections, []);
   assert.equal(siteSectionVisible(emptySiteContent(), 'contact'), true);
 });
 

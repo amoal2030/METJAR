@@ -19,6 +19,7 @@ import {
   SITE_LIMITS,
   SITE_SECTION_IDS,
   decodeSiteContent,
+  effectiveEnabledSections,
   encodeSiteContent,
   normalizeSiteContent,
   siteLabels,
@@ -97,11 +98,14 @@ export const SiteContentSection: React.FC<{
     setContent((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };
+  const enabled = effectiveEnabledSections(content, profile.appointments);
+  const isEnabled = (id: SiteSectionId) => enabled.includes(id);
   const toggleSection = (id: SiteSectionId) => {
-    const hidden = content.hiddenSections.includes(id)
-      ? content.hiddenSections.filter((x) => x !== id)
-      : [...content.hiddenSections, id];
-    edit({ hiddenSections: hidden });
+    const next = isEnabled(id) ? enabled.filter((x) => x !== id) : [...enabled, id];
+    edit({
+      enabledSections: next,
+      hiddenSections: SITE_SECTION_IDS.filter((x) => !next.includes(x)),
+    });
   };
   const sectionLabel = (id: SiteSectionId): string => {
     switch (id) {
@@ -114,6 +118,9 @@ export const SiteContentSection: React.FC<{
       case 'faq': return t(language, labels.faqAr, labels.faqEn);
       case 'insurance': return t(language, 'شركات التأمين المعتمدة', 'Approved insurance');
       case 'blog': return t(language, 'المقالات الطبية', 'Health articles');
+      case 'tableBooking': return t(language, 'حجز طاولة', 'Table booking');
+      case 'customOrder': return t(language, 'طلب خاص ومناسبات', 'Custom & occasion orders');
+      case 'branchMaps': return t(language, 'خرائط الفروع', 'Branch maps');
       case 'contact': return t(language, labels.contactAr, labels.contactEn);
     }
   };
@@ -160,12 +167,12 @@ export const SiteContentSection: React.FC<{
         type="button"
         onClick={() => toggleSection(id)}
         className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3.5 py-1.5 text-xs font-black transition hover:border-[#C9A227] dark:border-stone-700"
-        aria-pressed={!content.hiddenSections.includes(id)}
+        aria-pressed={isEnabled(id)}
       >
-        {content.hiddenSections.includes(id) ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        {content.hiddenSections.includes(id)
-          ? t(language, 'مخفي عن العميل', 'Hidden from customers')
-          : t(language, 'ظاهر للعميل', 'Visible to customers')}
+        {isEnabled(id) ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+        {isEnabled(id)
+          ? t(language, 'مفعّل ويظهر للعميل', 'Enabled — visible to customers')
+          : t(language, 'غير مفعّل — محذوف من صفحتك', 'Off — removed from your page')}
       </button>
     </div>
   );
@@ -203,13 +210,54 @@ export const SiteContentSection: React.FC<{
               <span
                 key={id}
                 className={`rounded-full px-3 py-1.5 text-[11px] font-black ${
-                  content.hiddenSections.includes(id)
+                  !isEnabled(id)
                     ? 'bg-stone-100 text-stone-400 line-through dark:bg-stone-800'
                     : 'bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]'
                 }`}
               >
                 {sectionLabel(id)}
               </span>
+            ))}
+          </div>
+        </div>
+
+
+        {/* Optional features: off by default, owner opts in (محمد 2026-12-27) */}
+        <div className={cardClass}>
+          <h3 className="text-base font-black">{t(language, 'أقسام اختيارية في صفحتك', 'Optional sections on your page')}</h3>
+          <p className="mt-1 text-xs leading-6 text-stone-500 dark:text-stone-400">
+            {t(language, 'هذه الأقسام لا تظهر للعميل أبداً إلا إذا فعّلتها أنت هنا وحفظت. إن لم تفعّلها تُحذف من صفحتك وقائمة التنقل.', 'These never show to customers unless you enable them here and save. Off means removed from your page and navigation.')}
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {([
+              ...(profile.id === 'restaurant' || profile.id === 'buffet'
+                ? [{ id: 'tableBooking' as SiteSectionId, hint: t(language, 'نموذج حجز طاولة يصلك واتساب ولوحة الحجوزات.', 'Table booking form reaching WhatsApp and your bookings.') }]
+                : []),
+              ...(profile.customOrder
+                ? [{ id: 'customOrder' as SiteSectionId, hint: t(language, 'كيكة مناسبة باسم مكتوب وطلبات خاصة.', 'Occasion cakes and custom orders.') }]
+                : []),
+              { id: 'booking' as SiteSectionId, hint: profile.appointments
+                ? t(language, 'نموذج حجز موعد المريض.', 'Patient appointment form.')
+                : t(language, 'نموذج طلب وحجز عام ومناسبات.', 'General request, booking and occasions form.') },
+              ...(profile.id === 'restaurant' || profile.id === 'buffet' || profile.id === 'bakery'
+                ? [{ id: 'branchMaps' as SiteSectionId, hint: t(language, 'خريطة Google واتجاهات لكل فرع.', 'Google map and directions per branch.') }]
+                : []),
+            ]).map((item) => (
+              <div key={item.id} className="flex items-start justify-between gap-3 rounded-2xl border border-stone-200 p-4 dark:border-stone-800">
+                <div>
+                  <div className="text-sm font-black">{sectionLabel(item.id)}</div>
+                  <p className="mt-1 text-xs leading-6 text-stone-500 dark:text-stone-400">{item.hint}</p>
+                  <p className="mt-1 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">
+                    {isEnabled(item.id) ? t(language, 'مفعّل الآن', 'On now') : t(language, 'غير مفعّل', 'Off')}
+                  </p>
+                </div>
+                <button type="button" role="switch" aria-checked={isEnabled(item.id)}
+                  aria-label={`${sectionLabel(item.id)}: ${isEnabled(item.id) ? t(language, 'مفعّل', 'on') : t(language, 'غير مفعّل', 'off')}`}
+                  onClick={() => toggleSection(item.id)}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition ${isEnabled(item.id) ? 'bg-[#C9A227]' : 'bg-stone-300 dark:bg-stone-700'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${isEnabled(item.id) ? 'start-6' : 'start-1'}`} />
+                </button>
+              </div>
             ))}
           </div>
         </div>
@@ -637,12 +685,12 @@ export const SiteContentSection: React.FC<{
               type="button"
               onClick={() => toggleSection('booking')}
               className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3.5 py-1.5 text-xs font-black transition hover:border-[#C9A227] dark:border-stone-700"
-              aria-pressed={!content.hiddenSections.includes('booking')}
+              aria-pressed={isEnabled('booking')}
             >
-              {content.hiddenSections.includes('booking') ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              {content.hiddenSections.includes('booking')
-                ? t(language, 'مخفي عن العميل', 'Hidden from customers')
-                : t(language, 'ظاهر للعميل', 'Visible to customers')}
+              {isEnabled('booking') ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              {isEnabled('booking')
+                ? t(language, 'مفعّل ويظهر للعميل', 'Enabled — visible to customers')
+                : t(language, 'غير مفعّل — محذوف من صفحتك', 'Off — removed from your page')}
             </button>
             <span className="text-xs text-stone-500 dark:text-stone-400">
               {profile.appointments
@@ -679,7 +727,7 @@ export const SiteContentSection: React.FC<{
             </div>
             <nav className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-stone-300" aria-label={t(language, 'أقسام الموقع', 'Site sections')}>
               <span>{t(language, 'الرئيسية', 'Home')}</span>
-              {SITE_SECTION_IDS.filter((id) => !content.hiddenSections.includes(id)).map((id) => (
+              {SITE_SECTION_IDS.filter((id) => isEnabled(id)).map((id) => (
                 <span key={id}>{sectionLabel(id)}</span>
               ))}
             </nav>
@@ -702,13 +750,13 @@ export const SiteContentSection: React.FC<{
                 </span>
               </div>
             </div>
-            {content.aboutBody && !content.hiddenSections.includes('about') && (
+            {content.aboutBody && isEnabled('about') && (
               <div>
                 <h5 className="font-black text-[#8A6508] dark:text-[#C9A227]">{content.aboutTitle || sectionLabel('about')}</h5>
                 <p className="mt-1 line-clamp-3 text-sm leading-7 text-stone-500 dark:text-stone-400">{content.aboutBody}</p>
               </div>
             )}
-            {content.services.length > 0 && !content.hiddenSections.includes('services') && (
+            {content.services.length > 0 && isEnabled('services') && (
               <div>
                 <h5 className="font-black text-[#8A6508] dark:text-[#C9A227]">{sectionLabel('services')}</h5>
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -718,7 +766,7 @@ export const SiteContentSection: React.FC<{
                 </div>
               </div>
             )}
-            {content.team.length > 0 && !content.hiddenSections.includes('team') && (
+            {content.team.length > 0 && isEnabled('team') && (
               <div>
                 <h5 className="font-black text-[#8A6508] dark:text-[#C9A227]">{sectionLabel('team')}</h5>
                 <div className="mt-2 space-y-2">

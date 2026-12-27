@@ -82,9 +82,11 @@ import {
 import { mapFirebaseErrorToArabic } from '../../services/firebaseErrors';
 import {
   decodeSiteContent,
+  optionalSectionEnabled,
   siteLabels,
   siteSectionVisible,
 } from '../../services/siteContent';
+import { isStorefrontHelpPath, storefrontHelpPath, storefrontPath } from '../../utils/storefrontRouting';
 import { SiteSections } from './SiteSections';
 import { RestaurantExtras } from './RestaurantExtras';
 import {
@@ -1061,27 +1063,30 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     ? [
         { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
         ...siteNav,
-        ...(siteSectionVisible(siteContent, 'booking')
+        ...(siteSectionVisible(siteContent, 'booking', profile.appointments)
           ? [{ id: 'store-booking', ar: siteLabel.bookingAr, en: siteLabel.bookingEn }]
           : []),
         { id: 'store-contact', ar: siteLabel.contactAr, en: siteLabel.contactEn },
-        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center' },
+        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center', href: storefrontHelpPath(storeSlug) },
       ]
     : [
         { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
         { id: 'store-branches', ar: 'فروعنا', en: 'Branches' },
         { id: 'store-featured', ar: profile.featuredAr, en: profile.featuredEn },
         { id: 'store-menu', ar: profile.catalogAr, en: profile.catalogEn },
-        ...(profile.customOrder
-          ? [{ id: 'store-custom-order', ar: 'طلب خاص', en: 'Custom order' }]
+        ...(profile.customOrder && optionalSectionEnabled(siteContent, 'customOrder')
+          ? [{ id: 'store-custom-order', ar: 'طلب خاص ومناسبات', en: 'Custom & occasion orders' }]
+          : []),
+        ...(optionalSectionEnabled(siteContent, 'tableBooking')
+          ? [{ id: 'store-table-booking', ar: 'حجز طاولة', en: 'Book a table' }]
           : []),
         ...siteNav,
-        ...(siteSectionVisible(siteContent, 'booking')
+        ...(siteSectionVisible(siteContent, 'booking', profile.appointments)
           ? [{ id: 'store-booking', ar: siteLabel.bookingAr, en: siteLabel.bookingEn }]
           : []),
-        { id: 'store-about', ar: 'من نحن', en: 'About' },
+        ...(store.description?.trim() ? [{ id: 'store-about', ar: 'من نحن', en: 'About' }] : []),
         { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
-        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center' },
+        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center', href: storefrontHelpPath(storeSlug) },
       ];
 
 
@@ -1337,7 +1342,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     : null;
   const design = effectiveDesign(templateConfig, store.palette);
   const designOrder = designSectionOrder(design);
-  const sectionOrder = { ...designOrder, rest: 90 };
+  const isRestaurantStore = profile.id === 'restaurant' || profile.id === 'buffet';
+  // محمد 2026-12-27: restaurant order is hero, branches, featured,
+  // menu, then enabled optional sections, then contact. Secondary
+  // sections never bury the dishes again.
+  const sectionOrder = isRestaurantStore
+    ? { banners: 30, offers: 31, featured: 10, menu: 20, banner: 32, text: 33, about: 80, contact: 99, rest: 50 }
+    : { ...designOrder, rest: 90 };
   const btnRadius =
     design.buttonStyle === 'sharp' ? 'rounded-none'
     : design.buttonStyle === 'pill' ? 'rounded-full'
@@ -1377,6 +1388,25 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
         detail={store.name}
       />
+    );
+  }
+
+  if (typeof window !== 'undefined' && isStorefrontHelpPath(window.location.pathname)) {
+    return (
+      <div className="min-h-screen bg-store-surface text-store-primary dark:bg-[#0C0A09] dark:text-stone-100"
+        style={storePaletteVars(templateConfig?.palette ?? store.palette) as React.CSSProperties}>
+        <header className="border-b border-store-accent/20 bg-white/95 dark:border-stone-800 dark:bg-store-primary/95">
+          <div className="mx-auto flex max-w-[1100px] items-center justify-between gap-3 px-4 py-4 sm:px-6">
+            <a href={storefrontPath(storeSlug)} className="font-black">{store.name}</a>
+            <a href={storefrontPath(storeSlug)} className="rounded-full bg-store-accent px-5 py-2.5 text-sm font-black text-store-on-accent">
+              {t(language, 'العودة إلى المتجر', 'Back to store')}
+            </a>
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1100px] px-4 py-10 sm:px-6">
+          <HelpCenterSection id="help-center" context={`متجر العميل — ${store.name}`} orgId={org.id} storeSlug={store.slug} />
+        </main>
+      </div>
     );
   }
 
@@ -1434,14 +1464,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
           <nav className={`hidden items-center gap-7 lg:flex ${design.logoPosition === 'center' ? 'order-1' : 'order-2'}`} aria-label={t(language, 'أقسام المتجر', 'Store sections')}>
             {navItems.map((item) => (
+              'href' in item && item.href ? (
+                <a key={item.id} href={item.href} className={`text-sm font-bold transition ${design.headerStyle === 'dark' ? 'text-stone-100 hover:text-store-accent' : design.headerStyle === 'accent' ? 'text-store-on-accent hover:opacity-80' : 'text-[#3f382c] hover:text-store-accent-ink dark:text-stone-200 dark:hover:text-store-accent'}`}>{t(language, item.ar, item.en)}</a>
+              ) : (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="text-sm font-bold text-[#3f382c] transition hover:text-store-accent-ink dark:text-stone-200 dark:hover:text-store-accent"
+                className={`text-sm font-bold transition ${design.headerStyle === 'dark' ? 'text-stone-100 hover:text-store-accent' : design.headerStyle === 'accent' ? 'text-store-on-accent hover:opacity-80' : 'text-[#3f382c] hover:text-store-accent-ink dark:text-stone-200 dark:hover:text-store-accent'}`}
               >
                 {t(language, item.ar, item.en)}
               </button>
+              )
             ))}
           </nav>
 
@@ -1516,14 +1550,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           aria-label={t(language, 'أقسام المتجر', 'Store sections')}
         >
           {navItems.map((item) => (
+            'href' in item && item.href ? (
+              <a key={item.id} href={item.href} className={`whitespace-nowrap text-xs font-black ${design.headerStyle === 'dark' ? 'text-stone-100' : design.headerStyle === 'accent' ? 'text-store-on-accent' : 'text-[#3f382c] dark:text-stone-200'}`}>{t(language, item.ar, item.en)}</a>
+            ) : (
             <button
               key={item.id}
               type="button"
               onClick={() => scrollToSection(item.id)}
-              className="whitespace-nowrap text-xs font-black text-[#3f382c] dark:text-stone-200"
+              className={`whitespace-nowrap text-xs font-black ${design.headerStyle === 'dark' ? 'text-stone-100' : design.headerStyle === 'accent' ? 'text-store-on-accent' : 'text-[#3f382c] dark:text-stone-200'}`}
             >
               {t(language, item.ar, item.en)}
             </button>
+            )
           ))}
           {!profile.appointments && (
             <button
@@ -2224,6 +2262,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             mapUrl={siteContent.mapUrl}
             whatsappFor={(branch) => whatsappNumberForPhone(branch?.phone)}
             orderBase={sectionOrder.rest + 2}
+            showTableBooking={optionalSectionEnabled(siteContent, 'tableBooking')}
+            showBranchMaps={optionalSectionEnabled(siteContent, 'branchMaps')}
             onToast={showToast}
           />
         )}
@@ -2254,7 +2294,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         {/* Bakery custom order: occasion cake with a written name etc.
             Opens the branch WhatsApp with a prepared message; no order
             is claimed to be saved in the platform. */}
-        {profile.customOrder && (
+        {profile.customOrder && optionalSectionEnabled(siteContent, 'customOrder') && (
           <section id="store-custom-order" className="scroll-mt-32" style={{ order: sectionOrder.rest }}>
             {sectionHeading(
               t(language, 'طلب خاص', 'Custom order'),
@@ -2405,7 +2445,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               storeName={store.name}
               branch={activeBranch ?? null}
               whatsappNumber={branchWhatsappNumber}
-              orderBase={sectionOrder.about - 20}
+              orderBase={isRestaurantStore ? sectionOrder.rest + 10 : sectionOrder.about - 20}
               onToast={showToast}
               storeSlug={storeSlug}
             />
@@ -2418,7 +2458,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               storeName={store.name}
               branch={activeBranch ?? null}
               whatsappNumber={branchWhatsappNumber}
-              orderBase={sectionOrder.about - 10}
+              orderBase={isRestaurantStore ? sectionOrder.rest + 20 : sectionOrder.about - 10}
               onToast={showToast}
               storeSlug={storeSlug}
             />
@@ -2426,7 +2466,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         )}
 
         {/* About */}
-        {designSectionVisible(design, 'about') && (
+        {designSectionVisible(design, 'about') && Boolean(store.description?.trim()) && (
         <section id="store-about" style={{ order: sectionOrder.about }} className="scroll-mt-32 overflow-hidden rounded-[1.7rem] bg-store-primary text-store-on-primary shadow-xl">
           <div className="grid items-center gap-8 p-8 sm:p-12 lg:grid-cols-[auto_1fr]">
             {store.logoDataUrl ? (
@@ -2465,13 +2505,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </section>
         )}
 
-        <div style={{ order: sectionOrder.contact - 0.5 }}>
-          <HelpCenterSection
-            id="help-center"
-            context={`متجر العميل — ${store.name}`}
-            orgId={org.id}
-            storeSlug={store.slug}
-          />
+        <div style={{ order: sectionOrder.contact - 0.5 }} className="text-center">
+          <a href={storefrontHelpPath(storeSlug)}
+            className="inline-flex items-center gap-2 rounded-full border border-store-accent/40 bg-white px-6 py-3 text-sm font-black text-store-accent-ink shadow-sm transition hover:border-store-accent dark:border-stone-700 dark:bg-stone-900 dark:text-store-accent">
+            {t(language, 'مركز المساعدة', 'Help center')}
+          </a>
         </div>
 
         {designSectionVisible(design, 'contact') && (
@@ -2509,9 +2547,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <ul className="mt-4 space-y-2.5 text-sm text-[#6B6252] dark:text-stone-400">
               {navItems.map((item) => (
                 <li key={item.id}>
+                  {'href' in item && item.href ? (
+                    <a href={item.href} className="transition hover:text-store-accent-ink dark:hover:text-store-accent">{t(language, item.ar, item.en)}</a>
+                  ) : (
                   <button type="button" onClick={() => scrollToSection(item.id)} className="transition hover:text-store-accent-ink dark:hover:text-store-accent">
                     {t(language, item.ar, item.en)}
-                  </button>
+                  </button>)}
                 </li>
               ))}
               {!profile.appointments && (

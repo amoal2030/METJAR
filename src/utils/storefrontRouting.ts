@@ -68,7 +68,7 @@ export function extractStoreSlugFromPath(pathname: string, basePath?: string): s
     rest = `/${rest.slice(base.length)}`;
   }
 
-  const match = rest.match(/^\/store\/([^/]+)(?:\/(?:department|doctor|article)\/[^/]+)?\/?$/);
+  const match = rest.match(/^\/store\/([^/]+)(?:\/(?:(?:department|doctor|article)\/[^/]+|help))?\/?$/);
   if (!match) {
     return null;
   }
@@ -92,4 +92,16 @@ export function extractStoreSubRoute(pathname: string, basePath?: string): Store
   const m = rest.match(/^\/store\/[^/]+\/(department|doctor|article)\/([^/]+)\/?$/);
   if (!m) return null;
   try { return { kind: m[1] as StoreSubRoute['kind'], key: decodeURIComponent(m[2]) }; } catch { return null; }
+}
+
+/** Standalone help page for a store: /METJAR/store/<slug>/help */
+export function storefrontHelpPath(slug: string, basePath?: string): string {
+  return `${storefrontPath(slug, basePath)}/help`;
+}
+export function isStorefrontHelpPath(pathname: string, basePath?: string): boolean {
+  if (!pathname) return false;
+  const base = normalizeBasePath(basePath);
+  let rest = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  if (base !== '/' && rest.startsWith(base)) rest = `/${rest.slice(base.length)}`;
+  return /^\/store\/[^/]+\/help\/?$/.test(rest);
 }

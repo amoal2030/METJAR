@@ -85,3 +85,14 @@ test('storefront and dashboard wire the restaurant plan', () => {
   assert.match(qr, /طباعة الملصق/);
   assert.match(qr, /\?branch=/);
 });
+
+test('restaurant optional sections are opt-in and menu comes first', () => {
+  const storefront = readFileSync(new URL('../pages/storefront/CustomerStorefront.tsx', import.meta.url), 'utf8');
+  assert.match(storefront, /featured: 10, menu: 20/);
+  assert.match(storefront, /showTableBooking=\{optionalSectionEnabled\(siteContent, 'tableBooking'\)\}/);
+  assert.match(storefront, /optionalSectionEnabled\(siteContent, 'customOrder'\)/);
+  const editor = readFileSync(new URL('../pages/org/sections/SiteContentSection.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /أقسام اختيارية في صفحتك/);
+  assert.match(editor, /role="switch"/);
+  assert.match(editor, /غير مفعّل — محذوف من صفحتك/);
+});

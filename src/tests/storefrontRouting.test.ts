@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   appHomePath,
   extractStoreSlugFromPath,
+  isStorefrontHelpPath,
+  storefrontHelpPath,
   normalizeBasePath,
   storefrontPath,
   storefrontUrl,
@@ -51,4 +53,11 @@ test('base path normalization tolerates workflow variants', () => {
   assert.equal(normalizeBasePath('METJAR/'), '/METJAR/');
   assert.equal(normalizeBasePath('./'), '/');
   assert.equal(normalizeBasePath(''), '/');
+});
+
+test('store help is a standalone subpage', () => {
+  assert.equal(storefrontHelpPath('borost', PAGES_BASE), '/METJAR/store/borost/help');
+  assert.equal(extractStoreSlugFromPath('/METJAR/store/borost/help', PAGES_BASE), 'borost');
+  assert.equal(isStorefrontHelpPath('/METJAR/store/borost/help', PAGES_BASE), true);
+  assert.equal(isStorefrontHelpPath('/METJAR/store/borost', PAGES_BASE), false);
 });

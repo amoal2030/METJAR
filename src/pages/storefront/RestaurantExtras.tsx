@@ -18,6 +18,8 @@ interface Props {
   branches: Branch[]; activeBranch: Branch | null; mapUrl: string;
   whatsappFor: (branch: Branch | null) => string;
   orderBase: number;
+  showTableBooking: boolean;
+  showBranchMaps: boolean;
   onToast: (m: string, type: 'success' | 'error') => void;
 }
 const inputClass = 'w-full rounded-xl border border-store-accent/25 bg-white px-4 py-3 text-sm outline-none focus:border-store-accent dark:border-stone-700 dark:bg-stone-950';
@@ -72,7 +74,7 @@ export const RestaurantExtras: React.FC<Props> = (p) => {
 
   return (
     <>
-      {supportsTableBooking(p.profileId) && (
+      {p.showTableBooking && supportsTableBooking(p.profileId) && (
         <section id="store-table-booking" className="scroll-mt-32" style={{ order: p.orderBase }}>
           {heading(t(language, 'احجز طاولتك', 'Book your table'),
             t(language, 'اختر اليوم والوقت وعدد الأشخاص، وسيؤكد المطعم حجزك. الحجز طلبٌ يُعتمد بعد رد المطعم.',
@@ -133,7 +135,7 @@ export const RestaurantExtras: React.FC<Props> = (p) => {
         </section>
       )}
 
-      {p.branches.length > 0 && (
+      {p.showBranchMaps && p.branches.length > 0 && (
         <section id="store-branch-maps" className="scroll-mt-32" style={{ order: p.orderBase + 1 }}>
           {heading(t(language, 'فروعنا ومواقعها', 'Our branches & locations'),
             t(language, 'خريطة كل فرع واتجاهات الوصول إليه بضغطة واحدة.', 'Each branch on the map, with one-tap directions.'))}
