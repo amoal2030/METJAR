@@ -1,0 +1,11 @@
+# METJAR public pages. Private dashboards require sign-in and also send noindex at runtime.
+User-agent: *
+Allow: /METJAR/
+Allow: /METJAR/restaurants/
+Allow: /METJAR/cafes/
+Allow: /METJAR/grocery/
+Allow: /METJAR/hospitals/
+Allow: /METJAR/pricing/
+# Customer storefronts are public; account, checkout and order-tracking states are not separate crawlable paths.
+Disallow: /METJAR/*?*
+Sitemap: https://amoal2030.github.io/METJAR/sitemap.xml

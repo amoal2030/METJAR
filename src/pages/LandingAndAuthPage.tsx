@@ -569,6 +569,15 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           </button>
         </div>
 
+        <div className="max-w-3xl mx-auto text-center mb-8">
+          <h1 className="text-3xl sm:text-4xl font-extrabold leading-snug text-[#171512] dark:text-white">
+            {t(language, 'مِتجار — منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والمستشفيات في السعودية', 'METJAR — an online store platform for restaurants, cafes, groceries and hospitals in Saudi Arabia')}
+          </h1>
+          <p className="mt-3 text-base sm:text-lg leading-relaxed text-stone-600 dark:text-stone-300">
+            {t(language, 'أنشئ متجر نشاطك وأدر المنتجات والفروع والطلبات والعروض والموظفين والتقارير من مكان واحد، مع تجربة مجانية 15 يوماً وباقات تبدأ من 99 ريالاً شهرياً.', 'Create your business store and manage products, branches, orders, offers, staff and reports in one place, with a 15-day free trial and plans from SAR 99/month.')}
+          </p>
+        </div>
+
         <div
           id="auth-panel"
           className="max-w-[460px] mx-auto rounded-3xl border border-[#E8E0CF] dark:border-stone-800 bg-white dark:bg-stone-900 p-7 sm:p-8 shadow-[0_18px_45px_rgba(23,21,18,0.08)] space-y-5"
@@ -1267,6 +1276,42 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         )}
       </section>
       )}
+
+      <section id="solutions" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
+        <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
+          {t(language, 'حلول مِتجار حسب نشاطك', 'METJAR solutions by business type')}
+        </h2>
+        <p className="mt-2 text-sm sm:text-base text-stone-600 dark:text-stone-400">
+          {t(language, 'اختر نشاطك لتعرف كيف يخدمك مِتجار في المنيو والطلبات والفروع أو الأقسام والأطباء وحجز المواعيد.', 'Choose your business type to see how METJAR supports menus, orders and branches, or departments, doctors and appointments.')}
+        </p>
+        <nav className="mt-5 grid grid-cols-2 lg:grid-cols-5 gap-3" aria-label={t(language, 'حلول حسب النشاط', 'Solutions by business type')}>
+          {[
+            ['restaurants/', 'منصة المطاعم', 'Restaurants'],
+            ['cafes/', 'منصة الكافيهات', 'Cafes'],
+            ['grocery/', 'البقالة والسوبرماركت', 'Grocery & supermarkets'],
+            ['hospitals/', 'المستشفيات وحجز المواعيد', 'Hospitals & appointments'],
+            ['pricing/', 'الباقات والأسعار', 'Plans & pricing'],
+          ].map(([path, ar, en]) => (
+            <a key={path} href={`${import.meta.env.BASE_URL}${path}`}
+              className="rounded-xl border border-[#E8E0CF] dark:border-stone-800 bg-white dark:bg-stone-900 px-4 py-3 text-center text-sm font-bold text-[#8A6508] dark:text-[#C9A227] hover:border-[#C9A227]">
+              {t(language, ar, en)}
+            </a>
+          ))}
+        </nav>
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[
+            ['ما هي منصة مِتجار؟', 'مِتجار منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والسوبرماركت والمستشفيات، تدير المنتجات والفروع والطلبات والعروض والموظفين والتقارير من لوحة واحدة.', 'What is METJAR?', 'METJAR is an online store platform for restaurants, cafes, groceries, supermarkets and hospitals, managing products, branches, orders, offers, staff and reports in one dashboard.'],
+            ['كم تكلفة الاشتراك في مِتجار؟', 'تبدأ الباقات الشهرية من 99 ريالاً، ثم 249 و499 ريالاً، وباقة المؤسسات بسعر مخصص. الأسعار قبل ضريبة القيمة المضافة إن انطبقت.', 'How much does METJAR cost?', 'Monthly plans start at SAR 99, then SAR 249 and SAR 499, with a custom enterprise plan. Prices are before VAT if applicable.'],
+            ['هل توجد تجربة مجانية؟', 'نعم، تبدأ تجربة مجانية لمدة 15 يوماً عند اعتماد طلب فتح المؤسسة وإنشاء حسابها.', 'Is there a free trial?', 'Yes, a 15-day free trial starts when an organization application is approved and its account is created.'],
+            ['هل يناسب مِتجار المستشفيات؟', 'نعم، في نشاط المستشفى تكون التصنيفات أقساماً طبية والمنتجات أطباء، وتظهر طلبات المواعيد والحجز داخل الطلبات من دون سلة شراء.', 'Does METJAR suit hospitals?', 'Yes. For hospitals, categories become medical departments and products become doctors, with appointment requests inside orders and no shopping cart.'],
+          ].map(([qAr, aAr, qEn, aEn]) => (
+            <article key={qAr} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
+              <h3 className="font-bold text-[#171512] dark:text-white">{t(language, qAr, qEn)}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-400">{t(language, aAr, aEn)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
 
       <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <HelpCenterSection id="help-center" context={t(language, 'الصفحة الرئيسية لمِتجار', 'METJAR landing page')} />

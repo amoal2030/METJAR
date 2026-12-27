@@ -7,6 +7,7 @@ import { PlatformAdminDashboard } from './pages/platform/PlatformAdminDashboard'
 import { OrgDashboard } from './pages/org/OrgDashboard';
 import { CustomerStorefront } from './pages/storefront/CustomerStorefront';
 import { BrandState } from './components/common/BrandState';
+import { applySeo, PRIVATE_SEO, PUBLIC_SEO, storefrontSeo } from './services/seo';
 import {
   appHomePath,
   extractStoreSlugFromPath,
@@ -26,6 +27,17 @@ const AppRouter: React.FC<{
   useEffect(() => {
     setShowLanding(false);
   }, [session?.userId, session?.role, session?.orgId]);
+
+  useEffect(() => {
+    if (activeStoreSlug) {
+      applySeo(storefrontSeo(activeStoreSlug));
+      return;
+    }
+    const privateDashboard =
+      session?.role === 'platform_admin' ||
+      ((session?.role === 'organization_manager' || session?.role === 'employee') && !showLanding);
+    applySeo(privateDashboard ? PRIVATE_SEO : PUBLIC_SEO);
+  }, [activeStoreSlug, session?.role, showLanding]);
 
   // A session check that never settles (e.g. Firestore unreachable) must
   // not spin forever: after a grace period, say so and offer a retry.
