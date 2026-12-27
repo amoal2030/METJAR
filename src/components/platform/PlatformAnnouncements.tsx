@@ -31,7 +31,6 @@ export const OrgHomeAnnouncements: React.FC = () => {
   const { language } = useTheme();
   const { session } = usePlatform();
   const [items, setItems] = useState<PlatformAnnouncement[]>([]);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (session?.role !== 'organization_manager' && session?.role !== 'employee') return;
@@ -39,25 +38,19 @@ export const OrgHomeAnnouncements: React.FC = () => {
       return subscribePlatformAnnouncements(
         (list) => {
           setItems(list);
-          setError(null);
         },
-        (err) => setError(err.message)
+        // Optional section: a failed announcements read must never
+        // banner the home page or block the rest of it.
+        () => undefined,
+        session.role
       );
     } catch {
-      setError('تعذر تحميل إعلانات المنصة.');
       return undefined;
     }
   }, [session?.role]);
 
   if (!session || (session.role !== 'organization_manager' && session.role !== 'employee')) {
     return null;
-  }
-  if (error) {
-    return (
-      <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200" role="status">
-        {error}
-      </div>
-    );
   }
   const visible = visibleAnnouncementsForRole(items, session.role);
   if (visible.length === 0) return null;

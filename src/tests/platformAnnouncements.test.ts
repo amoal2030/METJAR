@@ -89,3 +89,16 @@ test('owner section and org home wiring exist; rules prepared', () => {
   assert.match(rules, /allow create: if isPlatformAdmin\(\)/);
   assert.match(rules, /allow delete: if isPlatformAdmin\(\)/);
 });
+
+test('staff query is constrained to rules; home never banners the error', () => {
+  const service = read('../services/platformAnnouncements.ts');
+  assert.match(service, /where\('status', '==', 'active'\)/);
+  assert.match(service, /where\('audience', 'in', \['all', mine\]\)/);
+  const component = read('../components/platform/PlatformAnnouncements.tsx');
+  const orgHome = component.slice(0, component.indexOf('const EMPTY_INPUT'));
+  assert.match(orgHome, /session\.role\n      \)/);
+  assert.doesNotMatch(orgHome, /رفضت قواعد|amber-300|setError\(err/);
+  const rules = read('../../firestore.rules');
+  assert.match(rules, /allow list: if isPlatformAdmin\(\) \|\| \(isOrgManagerOrEmployee\(\) &&\n        existing\(\)\.status == 'active'/);
+  assert.match(rules, /allow get: if isPlatformAdmin\(\) \|\| \(isOrgManagerOrEmployee\(\) &&\n        existing\(\)\.status == 'active' &&\n        \(existing\(\)\.expiresAt == null/);
+});

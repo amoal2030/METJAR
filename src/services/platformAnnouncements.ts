@@ -5,6 +5,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  where,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -146,13 +147,32 @@ const RULES_HINT =
 
 export function subscribePlatformAnnouncements(
   onData: (items: PlatformAnnouncement[]) => void,
-  onError: (error: Error) => void
+  onError: (error: Error) => void,
+  role?: string
 ): () => void {
   const db = requireDb();
-  const q = query(collection(db, 'platformAnnouncements'), orderBy('createdAt', 'desc'));
+  // Staff rules only allow active announcements addressed to their role,
+  // and Firestore rejects a list query it cannot prove matches the rules.
+  // Constrain the query exactly (status + audience); expiry (incl. null)
+  // cannot be expressed as one query, so it is filtered client-side and
+  // the list rule deliberately does not gate on it. The owner reads all.
+  const mine: AnnouncementAudience | null =
+    role === 'organization_manager' ? 'managers' : role === 'employee' ? 'employees' : null;
+  const q = mine
+    ? query(
+        collection(db, 'platformAnnouncements'),
+        where('status', '==', 'active'),
+        where('audience', 'in', ['all', mine])
+      )
+    : query(collection(db, 'platformAnnouncements'), orderBy('createdAt', 'desc'));
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => announcementFromFirestore(d.id, d.data()))),
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => announcementFromFirestore(d.id, d.data()))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      ),
     (err) => onError(new Error(mapFirebaseErrorToArabic(err, `تعذر تحميل إعلانات المنصة. ${RULES_HINT}`)))
   );
 }

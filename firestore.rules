@@ -580,7 +580,18 @@ service cloud.firestore {
     }
 
     match /platformAnnouncements/{announcementId} {
-      allow get, list: if isPlatformAdmin() || (isOrgManagerOrEmployee() &&
+      // List must be provable from the query constraints alone
+      // (status == 'active' and audience in ['all', <role audience>]),
+      // so expiry is not gated here: null-or-future cannot be one
+      // query, and the client hides expired announcements. Single
+      // document reads keep the expiry gate. Customers never match
+      // isOrgManagerOrEmployee, so announcements stay staff-only.
+      allow list: if isPlatformAdmin() || (isOrgManagerOrEmployee() &&
+        existing().status == 'active' &&
+        (existing().audience == 'all' ||
+          (existing().audience == 'managers' && userDoc().role == 'organization_manager') ||
+          (existing().audience == 'employees' && userDoc().role == 'employee')));
+      allow get: if isPlatformAdmin() || (isOrgManagerOrEmployee() &&
         existing().status == 'active' &&
         (existing().expiresAt == null || existing().expiresAt > request.time) &&
         (existing().audience == 'all' ||
