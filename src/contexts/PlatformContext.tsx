@@ -123,6 +123,7 @@ import { primaryBranchId } from '../services/branchAvailability';
 import { overridesForProductScope, type ProductBranchScope } from '../services/productBranchScope';
 import { activeProductCount, exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import { subscriptionState, trialWindow } from '../services/subscription';
+import { adjustStockDescription, parsePosMarker } from '../services/groceryPos';
 import {
   electronicCheckoutAvailable,
   validatePublishableKey,
@@ -169,6 +170,10 @@ export interface PlaceOrderInput {
   testPaymentOutcome?: TestPaymentOutcome;
   idempotencyKey: string;
   cartItems: CartSelectionInput[];
+  /** Delivery-area fee (customer's neighborhood) instead of branch fee. */
+  deliveryFeeOverride?: number;
+  /** Manual POS discount entered by the cashier. */
+  extraDiscount?: number;
 }
 
 interface PlatformContextValue {
@@ -2430,6 +2435,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       overrides: db.branchOverrides,
       offers: db.offers,
       branches: db.branches,
+      deliveryFeeOverride: input.deliveryFeeOverride,
+      extraDiscount: input.extraDiscount,
     });
 
     const now = new Date().toISOString();
@@ -2536,6 +2543,53 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       note
     );
     recordAudit(orgId, 'org.order_status_updated', `${targetOrder.orderNumber} -> ${nextStatus}`);
+    // Stock sync (محمد 2026-12-27, every activity): confirming an
+    // order — online or POS cashier — decrements tracked stock so
+    // the storefront and cashier never sell what ran out; cancelling
+    // a confirmed order returns it. POS returns restock on cancel of
+    // their return order. Best-effort per product: an employee
+    // without products.manage cannot write products under the
+    // published rules (prepared rules widen this), so a failure is
+    // logged, never hidden as success in the UI copy.
+    const isReturn = parsePosMarker(targetOrder.notes)?.kind === 'return';
+    const stockDelta =
+      targetOrder.status === 'new' && nextStatus === 'confirming'
+        ? isReturn ? 1 : -1
+        : nextStatus === 'cancelled' && targetOrder.status !== 'new'
+          ? isReturn ? -1 : 1
+          : 0;
+    if (stockDelta !== 0) {
+      const byProduct = new Map<string, number>();
+      for (const item of targetOrder.items) {
+        byProduct.set(item.productId, (byProduct.get(item.productId) ?? 0) + item.quantity);
+      }
+      const adjusted: typeof db.products = [];
+      for (const [productId, qty] of byProduct) {
+        const product = db.products.find((pr) => pr.id === productId && pr.orgId === orgId);
+        if (!product) continue;
+        const result = adjustStockDescription(product.description, stockDelta * qty);
+        if (!result.changed) continue;
+        const next = {
+          ...product,
+          description: result.description,
+          isAvailable: result.stock !== null && result.stock <= 0 ? false : product.isAvailable || stockDelta > 0,
+        };
+        try {
+          await saveProductDoc(next);
+          adjusted.push(next);
+        } catch (error) {
+          console.error('[METJAR] Stock sync failed for', product.name, error);
+        }
+      }
+      if (adjusted.length > 0) {
+        setDb((prev) => ({
+          ...prev,
+          products: prev.products.map(
+            (pr) => adjusted.find((a) => a.id === pr.id && a.orgId === pr.orgId) ?? pr
+          ),
+        }));
+      }
+    }
     setDb((prev) => ({
       ...prev,
       orders: prev.orders.map((o) => (o.id === orderId && o.orgId === orgId ? updated : o)),

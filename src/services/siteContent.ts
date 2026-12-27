@@ -1,4 +1,5 @@
 import type { BusinessTypeId } from './businessTypes';
+import type { DeliveryArea } from './groceryPos';
 
 /**
  * Editable website sections for EVERY business type (محمد
@@ -88,6 +89,8 @@ export interface SiteContent {
   hoursText: string;
   /** Sections the owner hid; absent = visible when it has content. */
   hiddenSections: SiteSectionId[];
+  /** Delivery neighborhoods with min order + fee (محمد 2026-12-27). */
+  deliveryAreas: DeliveryArea[];
 }
 
 export const SITE_SECTION_IDS: SiteSectionId[] = [
@@ -175,7 +178,7 @@ export function emptySiteContent(): SiteContent {
     aboutTitle: '', aboutBody: '', mission: '', vision: '',
     services: [], team: [], facilities: [], gallery: [], faqs: [], insurance: [], articles: [], mapUrl: '',
     emergencyPhone: '', contactEmail: '', hoursText: '',
-    hiddenSections: [],
+    hiddenSections: [], deliveryAreas: [],
   };
 }
 
@@ -185,7 +188,7 @@ const imageUrl = (v: unknown) =>
 
 /** Caps keep palette.siteJson small enough for the free read quota. */
 export const SITE_LIMITS = {
-  services: 12, team: 24, facilities: 12, gallery: 12, faqs: 12, insurance: 30, articles: 12,
+  services: 12, team: 24, facilities: 12, gallery: 12, faqs: 12, insurance: 30, articles: 12, deliveryAreas: 40,
 } as const;
 
 export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
@@ -250,6 +253,15 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
     hiddenSections: list<SiteSectionId>(raw.hiddenSections).filter((id) =>
       SITE_SECTION_IDS.includes(id)
     ),
+    deliveryAreas: list<DeliveryArea>(raw.deliveryAreas)
+      .map((a) => ({
+        name: text(a?.name, 60),
+        minOrder: Math.min(100000, Math.max(0, Number(a?.minOrder) || 0)),
+        fee: Math.min(1000, Math.max(0, Number(a?.fee) || 0)),
+        branchId: text(a?.branchId, 80),
+      }))
+      .filter((a) => a.name)
+      .slice(0, SITE_LIMITS.deliveryAreas),
   };
 }
 
@@ -278,6 +290,7 @@ export function encodeSiteContent(content: SiteContent): string {
   put('ce', c.contactEmail);
   put('hr', c.hoursText);
   put('hd', c.hiddenSections);
+  put('da', c.deliveryAreas.map((a) => [a.name, String(a.minOrder), String(a.fee), a.branchId]));
   return JSON.stringify(out);
 }
 
@@ -309,6 +322,9 @@ export function decodeSiteContent(encoded: string | null | undefined): SiteConte
       contactEmail: r.ce as string,
       hoursText: r.hr as string,
       hiddenSections: Array.isArray(r.hd) ? (r.hd as SiteSectionId[]) : [],
+      deliveryAreas: rows(r.da).map(([name, minOrder, fee, branchId]) => ({
+        name, minOrder: Number(minOrder) || 0, fee: Number(fee) || 0, branchId: branchId ?? '',
+      })),
     });
   } catch {
     return emptySiteContent();

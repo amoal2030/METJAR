@@ -10,6 +10,7 @@ import {
   ProductOptionGroup,
 } from '../types/metjar';
 import { primaryBranchId } from './branchAvailability';
+import { productStock } from './groceryPos';
 
 export interface PricedProductResult {
   effectiveBasePrice: number;
@@ -257,6 +258,11 @@ export function verifyAndBuildOrderPricing(params: {
   /** All org branches: extra branches are empty unless explicitly
    * synced, so order verification matches the storefront. */
   branches?: Branch[];
+  /** Delivery-area fee chosen by the customer (محمد 2026-12-27);
+   * absent = the branch fee. Prepared rules allow an area fee. */
+  deliveryFeeOverride?: number;
+  /** Extra manual discount (POS cashier), capped at the subtotal. */
+  extraDiscount?: number;
 }): {
   items: OrderItem[];
   subtotal: number;
@@ -407,6 +413,15 @@ export function verifyAndBuildOrderPricing(params: {
     if (!priced.isAvailableInBranch) {
       throw new Error(`Product "${product.name}" is currently unavailable in branch "${branch.name}".`);
     }
+    // Tracked stock (grocery/POS sync): never sell more than remains.
+    const stock = productStock(product.description);
+    if (stock !== null && qty > stock) {
+      throw new Error(
+        stock <= 0
+          ? `نفد «${product.name}» من المخزون.`
+          : `المتبقي من «${product.name}» في المخزون ${stock} فقط.`
+      );
+    }
 
     const unitPreDiscount = round2(priced.effectiveBasePrice + extrasTotal);
     const unitFinal = priced.discountedPrice;
@@ -440,9 +455,14 @@ export function verifyAndBuildOrderPricing(params: {
     throw new Error(`Branch "${branch.name}" does not support pickup.`);
   }
 
-  const deliveryFee = fulfillmentType === 'delivery' ? round2(Math.max(0, branch.deliveryFee)) : 0;
+  const deliveryFee = fulfillmentType === 'delivery'
+    ? round2(Math.max(0, params.deliveryFeeOverride ?? branch.deliveryFee))
+    : 0;
   const roundedSubtotal = round2(subtotal);
-  const roundedDiscount = round2(discountTotal);
+  const roundedDiscount = round2(Math.min(
+    roundedSubtotal,
+    discountTotal + Math.max(0, params.extraDiscount ?? 0)
+  ));
   const grandTotal = round2(Math.max(0, roundedSubtotal - roundedDiscount + deliveryFee));
 
   return {

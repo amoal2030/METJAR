@@ -66,6 +66,10 @@ import {
   ALLERGENS, allergenLabel, isFoodBusiness, productAllergens,
   stripAllergenMarker, withAllergenMarker,
 } from '../../../services/restaurantPlan';
+import {
+  SALE_UNITS, productLowThreshold, productStock, productUnit,
+  stripGroceryMarkers, withStockMarkers, withUnitMarker, type SaleUnit,
+} from '../../../services/groceryPos';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
@@ -660,6 +664,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [description, setDescription] = useState('');
   const [barcode, setBarcode] = useState('');
   const [allergens, setAllergens] = useState<string[]>([]);
+  const [saleUnit, setSaleUnit] = useState<SaleUnit | ''>('');
+  const [stockQty, setStockQty] = useState('');
+  const [lowQty, setLowQty] = useState('5');
   const [specialty, setSpecialty] = useState('');
   const [doctorQual, setDoctorQual] = useState('');
   const [doctorExp, setDoctorExp] = useState('');
@@ -677,7 +684,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setEditing(prod ?? null);
     setName(prod?.name ?? '');
     // The barcode marker never shows in the description field.
-    setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripAllergenMarker(stripBarcodeMarker(prod?.description)));
+    setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(prod?.description))));
     setSpecialty(doctorSpecialty(prod?.description));
     setDoctorQual(doctorExtra(prod?.description, 'qualifications'));
     setDoctorExp(doctorExtra(prod?.description, 'experienceYears'));
@@ -685,6 +692,9 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setDoctorLang(doctorExtra(prod?.description, 'languages'));
     setBarcode(productBarcode(prod?.description));
     setAllergens(productAllergens(prod?.description));
+    setSaleUnit(productUnit(prod?.description));
+    setStockQty(productStock(prod?.description) === null ? '' : String(productStock(prod?.description)));
+    setLowQty(String(productLowThreshold(prod?.description)));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
     setImageDataUrl(prod?.imageDataUrl ?? null);
@@ -1099,6 +1109,36 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                 {t(language, 'رقم الباركود المطبوع على المنتج، للبحث السريع عنه. اتركه فارغاً إن لم يوجد.', 'The barcode printed on the product, for quick lookup. Leave empty if there is none.')}
               </p>
             </div>
+          )}
+
+          {!isHospital && (
+            <fieldset className="rounded-xl border border-stone-200 dark:border-stone-700 p-3.5">
+              <legend className="px-1 text-sm font-black">{t(language, 'وحدة البيع والمخزون', 'Sale unit & stock')}</legend>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'يباع بـ', 'Sold by')}</label>
+                  <select value={saleUnit} onChange={(e) => setSaleUnit(e.target.value as SaleUnit | '')}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm">
+                    <option value="">{t(language, 'بدون وحدة', 'No unit')}</option>
+                    {SALE_UNITS.map((u) => <option key={u.id} value={u.id}>{language === 'ar' ? u.ar : u.en}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'المخزون الحالي', 'Stock now')}</label>
+                  <input type="text" inputMode="decimal" value={stockQty} onChange={(e) => setStockQty(e.target.value)}
+                    placeholder={t(language, 'فارغ = بلا تتبع', 'Empty = untracked')}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'نبّهني عند', 'Alert at')}</label>
+                  <input type="text" inputMode="decimal" value={lowQty} onChange={(e) => setLowQty(e.target.value)}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+                </div>
+              </div>
+              <p className="text-[11px] text-stone-500 mt-1">
+                {t(language, 'السعر أعلاه سعر الوحدة. بيع الكاشير وتأكيد الطلبات ينقصان المخزون تلقائياً، وعند نفادِه يختفي من البيع.', 'The price above is per unit. Cashier sales and confirmed orders decrement stock; at zero it stops selling.')}
+              </p>
+            </fieldset>
           )}
 
           <div className="flex items-center gap-4">

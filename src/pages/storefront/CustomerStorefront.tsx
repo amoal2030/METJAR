@@ -93,6 +93,10 @@ import {
 } from '../../services/restaurantPlan';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { mergeDoctors } from '../../services/doctorCatalog';
+import {
+  areasForBranch, deliveryAreaError, isOutOfStock, productStock, productUnit,
+  searchSuggestions, smartSearchMatch, stripGroceryMarkers, unitLabel, unitPerLabel,
+} from '../../services/groceryPos';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
 interface CartLineItem {
@@ -220,6 +224,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
+  const [deliveryAreaName, setDeliveryAreaName] = useState('');
   const [payChoice, setPayChoice] = useState<'cod' | 'electronic'>('cod');
   const [testOutcome, setTestOutcome] = useState<TestPaymentOutcome>('paid_test');
   const [serverIntent, setServerIntent] = useState<ServerPaymentIntent | null>(null);
@@ -501,13 +506,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     if (!productWithoutAllergens(product.description, excludedAllergens)) return false;
     if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        product.name.toLowerCase().includes(q) ||
-        stripAllergenMarker(stripBarcodeMarker(product.description)).toLowerCase().includes(q) ||
-        // Grocery/pharmacy shelves are searched by barcode too; other
-        // types (a buffet above all) never match on a barcode.
-        (profile.barcode && productBarcode(product.description).toLowerCase().includes(q))
+      // Smart Arabic search: hamza/taa forms and small typos match,
+      // barcode too for grocery/pharmacy shelves.
+      return smartSearchMatch(
+        searchQuery,
+        `${product.name} ${stripGroceryMarkers(stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(product.description))))}`,
+        profile.barcode ? productBarcode(product.description) : ''
       );
     }
     return true;
@@ -900,9 +904,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     (sum, item) => sum + item.unitEstimatedPrice * item.quantity,
     0
   );
+  const deliveryAreas = activeBranch
+    ? areasForBranch(decodeSiteContent(store.palette.siteJson).deliveryAreas, activeBranch.id)
+    : [];
+  const selectedArea = deliveryAreas.find((a) => a.name === deliveryAreaName) ?? null;
   const deliveryEstimate =
     activeBranch && fulfillmentType === 'delivery' && activeBranch.supportsDelivery
-      ? activeBranch.deliveryFee
+      ? selectedArea ? selectedArea.fee : activeBranch.deliveryFee
       : 0;
 
   const handleCheckout = async (e: React.FormEvent) => {
@@ -910,6 +918,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     if (placingOrder) return;
     if (!activeBranch) {
       showToast(t(language, 'لا يوجد فرع مفتوح حالياً.', 'No open branch available.'), 'error');
+      return;
+    }
+    if (fulfillmentType === 'delivery' && deliveryAreas.length > 0 && !selectedArea) {
+      showToast(t(language, 'اختر حي التوصيل أولاً.', 'Pick your delivery neighborhood first.'), 'error');
+      return;
+    }
+    const areaError = fulfillmentType === 'delivery' ? deliveryAreaError(selectedArea, cartSubtotalEstimate) : '';
+    if (areaError) {
+      setCheckoutError(areaError);
+      showToast(areaError, 'error');
       return;
     }
     setPlacingOrder(true);
@@ -923,7 +941,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           fulfillmentType,
           customerName,
           customerPhone,
-          customerAddress,
+          customerAddress: selectedArea ? `حي ${selectedArea.name} — ${customerAddress}` : customerAddress,
           notes: orderNotes,
           idempotencyKey,
           cartItems: cart.map((c) => ({
@@ -953,8 +971,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         fulfillmentType,
         customerName,
         customerPhone,
-        customerAddress,
+        customerAddress: selectedArea && fulfillmentType === 'delivery'
+          ? `حي ${selectedArea.name} — ${customerAddress}` : customerAddress,
         notes: orderNotes,
+        deliveryFeeOverride: selectedArea && fulfillmentType === 'delivery' ? selectedArea.fee : undefined,
         paymentMethod: payChoice === 'electronic' ? 'moyasar_test' : 'cash_on_delivery',
         testPaymentOutcome: payChoice === 'electronic' ? testOutcome : undefined,
         idempotencyKey,
@@ -1064,6 +1084,73 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center' },
       ];
 
+
+  // Quick add (+): straight to cart when no required choices, else
+  // open the product to choose. Stock caps the quantity.
+  const quickAdd = (product: Product, pricing: (typeof visibleBranchProducts)[number]['pricing']) => {
+    const needsChoice =
+      optionGroups.some((g) => product.optionGroupIds.includes(g.id) && optionGroupBounds(g).minSelect > 0) ||
+      addonGroups.some((g) => product.addonGroupIds.includes(g.id) && addonGroupBounds(g).minSelect > 0);
+    if (needsChoice) { openProductDetail(product); return; }
+    const inCart = cart.filter((c) => c.productId === product.id).reduce((sum, c) => sum + c.quantity, 0);
+    const stock = productStock(product.description);
+    if (stock !== null && inCart + 1 > stock) {
+      showToast(t(language, `المتبقي من «${product.name}» ${stock} فقط.`, 'Not enough stock.'), 'error');
+      return;
+    }
+    setCart((prev) => addCartLine(prev, {
+      id: generateId('ci'), productId: product.id, productName: product.name, quantity: 1,
+      selectedOptionChoices: {}, selectedAddonIds: {},
+      unitEstimatedPrice: pricing.discountedPrice, summaryText: '',
+    }));
+    showToast(t(language, `أُضيف «${product.name}» للسلة.`, 'Added to cart.'), 'success');
+  };
+  const cartQtyOf = (productId: string) =>
+    cart.filter((c) => c.productId === productId).reduce((sum, c) => sum + c.quantity, 0);
+  const quickRemove = (productId: string) =>
+    setCart((prev) => {
+      const idx = [...prev].reverse().findIndex((c) => c.productId === productId);
+      if (idx < 0) return prev;
+      const at = prev.length - 1 - idx;
+      return prev.map((c, i) => i === at ? { ...c, quantity: c.quantity - 1 } : c).filter((c) => c.quantity > 0);
+    });
+
+  // Reorder a previous basket in one tap (grocery weekly shop).
+  const reorder = (order: (typeof myOrders)[number]) => {
+    if (order.branchId !== activeBranch?.id) {
+      const target = branches.find((b) => b.id === order.branchId);
+      if (target) switchBranch(target.id);
+    }
+    let added = 0, skipped = 0;
+    const lines: CartLineItem[] = [];
+    for (const item of order.items) {
+      const found = allBranchProducts.find((x) => x.product.id === item.productId);
+      if (!found || isOutOfStock(found.product.description)) { skipped++; continue; }
+      const stock = productStock(found.product.description);
+      const qty = stock !== null ? Math.min(item.quantity, stock) : item.quantity;
+      if (qty < 1) { skipped++; continue; }
+      lines.push({
+        id: generateId('ci'), productId: item.productId, productName: item.productName,
+        quantity: qty, selectedOptionChoices: {}, selectedAddonIds: {},
+        unitEstimatedPrice: found.pricing.discountedPrice, summaryText: '',
+      });
+      added++;
+    }
+    if (added === 0) {
+      showToast(t(language, 'منتجات هذا الطلب غير متاحة الآن.', 'Those items are unavailable now.'), 'error');
+      return;
+    }
+    setCart(lines);
+    setTrackingOpen(false);
+    setCartOpen(true);
+    showToast(
+      t(language,
+        `أُعيدت سلة ${order.orderNumber} (${added} منتجاً)${skipped ? `، وتُرك ${skipped} غير متاح` : ''}. راجعها ثم أرسل الطلب.`,
+        `Basket restored (${added} items). Review and submit.`),
+      'success'
+    );
+  };
+
   const renderProductCard = (
     { product, pricing }: (typeof visibleBranchProducts)[number],
     featured = false
@@ -1141,9 +1228,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <div className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex-1">
           <h3 className={`text-base font-black leading-7 ${cardLayout === 'royal' || cardLayout === 'modern' ? 'text-stone-50' : 'text-store-primary dark:text-white'}`}>{product.name}</h3>
-          {stripAllergenMarker(stripBarcodeMarker(product.description)) ? (
+          {stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(product.description))) ? (
             <p className="mt-1 line-clamp-2 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
-              {stripAllergenMarker(stripBarcodeMarker(product.description))}
+              {stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(product.description)))}
             </p>
           ) : (
             <p className="mt-1 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
@@ -1160,6 +1247,22 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-store-surface px-2.5 py-1 text-[11px] font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
               <Barcode className="h-3.5 w-3.5" />
               <span dir="ltr" className="font-mono-num">{productBarcode(product.description)}</span>
+            </span>
+          )}
+          {(productUnit(product.description) || productStock(product.description) !== null) && (
+            <span className="mt-2 flex flex-wrap gap-1.5">
+              {productUnit(product.description) && (
+                <span className="rounded-full bg-store-surface px-2.5 py-1 text-[11px] font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
+                  {t(language, `يباع ${unitPerLabel(productUnit(product.description))}`, `Per ${unitLabel(productUnit(product.description), 'en')}`)}
+                </span>
+              )}
+              {productStock(product.description) !== null && (
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isOutOfStock(product.description) ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'}`}>
+                  {isOutOfStock(product.description)
+                    ? t(language, 'نفد من المخزون', 'Out of stock')
+                    : t(language, `متوفر: ${productStock(product.description)}`, `In stock: ${productStock(product.description)}`)}
+                </span>
+              )}
             </span>
           )}
           {productAllergens(product.description).length > 0 && (
@@ -1184,13 +1287,24 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => openProductDetail(product)}
-            className={`${btnRadius} bg-store-primary px-4 py-2 text-xs font-black text-store-on-primary transition hover:bg-store-accent-ink dark:bg-store-accent dark:text-store-on-accent dark:hover:bg-store-accent-ink`}
-          >
-            {t(language, 'اطلب الآن', 'Order now')}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {cartQtyOf(product.id) > 0 && (
+              <>
+                <button type="button" aria-label={t(language, 'إنقاص', 'Decrease')} onClick={() => quickRemove(product.id)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-store-accent/40 text-base font-black">−</button>
+                <span className="min-w-6 text-center font-black">{cartQtyOf(product.id)}</span>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => quickAdd(product, pricing)}
+              aria-label={`${t(language, 'إضافة سريعة', 'Quick add')} ${product.name}`}
+              className={`${btnRadius} flex items-center gap-1 bg-store-primary px-4 py-2 text-xs font-black text-store-on-primary transition hover:bg-store-accent-ink dark:bg-store-accent dark:text-store-on-accent dark:hover:bg-store-accent-ink`}
+            >
+              <span className="text-base leading-none">+</span>
+              {t(language, 'أضف', 'Add')}
+            </button>
+          </div>
         </div>
       </div>
     </article>
@@ -2005,6 +2119,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   }
                   className="w-full rounded-full border border-store-accent/20 bg-white py-2.5 pe-4 ps-10 text-sm outline-none transition focus:border-store-accent focus:ring-4 focus:ring-store-accent/15 dark:border-stone-700 dark:bg-stone-900"
                 />
+                {searchSuggestions(searchQuery, allBranchProducts.map((i) => i.product.name)).length > 0 && (
+                  <div className="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-store-accent/25 bg-white shadow-xl dark:border-stone-700 dark:bg-stone-900" role="listbox" aria-label={t(language, 'اقتراحات البحث', 'Search suggestions')}>
+                    {searchSuggestions(searchQuery, allBranchProducts.map((i) => i.product.name)).map((name) => (
+                      <button key={name} type="button" role="option" aria-selected="false"
+                        onClick={() => setSearchQuery(name)}
+                        className="block w-full px-4 py-2.5 text-start text-sm font-bold hover:bg-store-surface dark:hover:bg-stone-800">
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -2869,6 +2994,30 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
                         />
+                        {fulfillmentType === 'delivery' && deliveryAreas.length > 0 && (
+                          <div>
+                            <label className="mb-1 block text-xs font-bold">{t(language, 'حي التوصيل *', 'Delivery neighborhood *')}</label>
+                            <select
+                              required
+                              value={deliveryAreaName}
+                              onChange={(e) => setDeliveryAreaName(e.target.value)}
+                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                            >
+                              <option value="">{t(language, 'اختر حيك…', 'Pick your neighborhood…')}</option>
+                              {deliveryAreas.map((area) => (
+                                <option key={area.name} value={area.name}>
+                                  {area.name} — {t(language, 'رسوم', 'fee')} {formatCurrency(area.fee, org.currency, language)}
+                                  {area.minOrder > 0 ? ` · ${t(language, 'حد أدنى', 'min')} ${formatCurrency(area.minOrder, org.currency, language)}` : ''}
+                                </option>
+                              ))}
+                            </select>
+                            {selectedArea && deliveryAreaError(selectedArea, cartSubtotalEstimate) && (
+                              <p role="alert" className="mt-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                                {deliveryAreaError(selectedArea, cartSubtotalEstimate)}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {fulfillmentType === 'delivery' && (
                           <input
                             type="text"
@@ -3084,8 +3233,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 ) : (
                   <div className="space-y-2 max-h-52 overflow-y-auto">
                     {myOrders.map((ord) => (
+                      <div key={ord.id} className="space-y-1">
                       <button
-                        key={ord.id}
                         type="button"
                         onClick={() => setTrackingQuery(ord.orderNumber)}
                         className="w-full text-start p-3 rounded-lg border border-stone-200 dark:border-stone-800 hover:border-store-accent flex items-center justify-between gap-2 text-xs"
@@ -3099,6 +3248,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           <div className="font-mono-num font-bold">{formatCurrency(ord.grandTotal, org.currency, language)}</div>
                         </div>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => reorder(ord)}
+                        className="w-full rounded-lg bg-store-primary px-3 py-2 text-xs font-black text-store-on-primary"
+                      >
+                        {t(language, 'إعادة طلب هذه السلة بضغطة', 'Reorder this basket')}
+                      </button>
+                      </div>
                     ))}
                   </div>
                 )}

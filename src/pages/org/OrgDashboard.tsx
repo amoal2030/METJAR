@@ -16,6 +16,7 @@ import {
   Settings,
   Shield,
   ShoppingBag,
+  ScanBarcode,
   Smartphone,
   Store,
   Tag,
@@ -48,6 +49,8 @@ import {
 } from './sections/CatalogAndMarketingSections';
 import { SiteContentSection } from './sections/SiteContentSection';
 import { MobileAppSection } from './sections/MobileAppSection';
+import { PosSection } from './sections/PosSection';
+import { posTerms } from '../../services/groceryPos';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
@@ -108,6 +111,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'banners', labelAr: 'البنرات', labelEn: 'Banners', icon: ImageIcon, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'staff', labelAr: 'الموظفون', labelEn: 'Staff', icon: Users, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'permissions', labelAr: 'الصلاحيات', labelEn: 'Permissions', icon: Shield, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
+      { id: 'pos', labelAr: posTerms(profile.id).titleAr, labelEn: 'POS Cashier', icon: ScanBarcode, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin || (hasPermission('orders.view') && hasPermission('products.manage')) },
       { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', badgeCount: newOrdersCount, allowed: isOrgAdmin || hasPermission('orders.view') },
       { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Layers, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'payment', labelAr: 'الدفع', labelEn: 'Payments', icon: CreditCard, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
@@ -305,6 +309,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       {currentSection === 'banners' && <BannersSection org={org} />}
       {currentSection === 'staff' && <StaffSection org={org} />}
       {currentSection === 'permissions' && <PermissionsSection org={org} />}
+      {currentSection === 'pos' && <PosSection org={org} store={store} />}
       {currentSection === 'orders' && <OrdersSection org={org} />}
       {currentSection === 'customers' && <CustomersSection org={org} />}
       {currentSection === 'payment' && <PaymentSettingsSection org={org} store={store} />}

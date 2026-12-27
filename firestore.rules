@@ -462,7 +462,11 @@ service cloud.firestore {
             data.fulfillmentType == 'delivery' &&
             get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsDelivery == true &&
             data.customerAddress.size() >= 3 &&
-            approxEqual(data.deliveryFee, get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.deliveryFee)
+            // Delivery neighborhoods (محمد 2026-12-27): the fee is the
+            // chosen area's fee, not always the branch fee. Capped;
+            // the org confirms every COD order before preparing, and
+            // server re-pricing remains the deferred Blaze stage.
+            data.deliveryFee <= 1000
           )
         ) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
@@ -1133,7 +1137,13 @@ service cloud.firestore {
           isValidProduct(incoming(), orgId, productId);
         allow update: if isValidId(productId) &&
           isOrgActive(orgId) &&
-          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage') ||
+            // Stock sync (محمد 2026-12-27): an employee who confirms
+            // orders may only move stock markers/availability, so a
+            // POS sale or confirmed online order decrements stock
+            // even without full product management.
+            (employeeHasPermission(orgId, 'orders.update_status') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['description', 'isAvailable']))) &&
           isValidProduct(incoming(), orgId, productId) &&
           incoming().id == existing().id &&
           incoming().orgId == existing().orgId &&
