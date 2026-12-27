@@ -59,6 +59,8 @@ import {
   doctorSpecialty,
   stripSpecialtyMarker,
   withSpecialtyMarker,
+  doctorExtra,
+  withDoctorExtras,
 } from '../../../services/doctorCatalog';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
@@ -654,6 +656,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [description, setDescription] = useState('');
   const [barcode, setBarcode] = useState('');
   const [specialty, setSpecialty] = useState('');
+  const [doctorQual, setDoctorQual] = useState('');
+  const [doctorExp, setDoctorExp] = useState('');
+  const [doctorHours, setDoctorHours] = useState('');
+  const [doctorLang, setDoctorLang] = useState('');
   const [basePrice, setBasePrice] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -668,6 +674,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     // The barcode marker never shows in the description field.
     setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripBarcodeMarker(prod?.description));
     setSpecialty(doctorSpecialty(prod?.description));
+    setDoctorQual(doctorExtra(prod?.description, 'qualifications'));
+    setDoctorExp(doctorExtra(prod?.description, 'experienceYears'));
+    setDoctorHours(doctorExtra(prod?.description, 'clinicHours'));
+    setDoctorLang(doctorExtra(prod?.description, 'languages'));
     setBarcode(productBarcode(prod?.description));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
@@ -706,7 +716,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
         // Barcode rides in the description marker within current rules.
         // Types without a barcode field keep any existing marker intact.
         description: isHospital
-          ? withSpecialtyMarker(description, specialty)
+          ? withDoctorExtras(withSpecialtyMarker(description, specialty), {
+              qualifications: doctorQual, experienceYears: doctorExp,
+              clinicHours: doctorHours, languages: doctorLang,
+            })
           : profile.barcode
             ? withBarcodeMarker(description, barcode)
             : withBarcodeMarker(description, productBarcode(editing?.description)),
@@ -1007,6 +1020,23 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               ))}
             </select>
           </div>
+          {isHospital && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {([
+                [t(language, 'المؤهلات', 'Qualifications'), doctorQual, setDoctorQual, t(language, 'مثال: بكالوريوس طب، زمالة…', 'e.g. MBBS, fellowship…')],
+                [t(language, 'سنوات الخبرة', 'Years of experience'), doctorExp, setDoctorExp, '10'],
+                [t(language, 'مواعيد العيادة', 'Clinic hours'), doctorHours, setDoctorHours, t(language, 'مثال: الأحد–الخميس 9ص–5م', 'e.g. Sun–Thu 9am–5pm')],
+                [t(language, 'اللغات', 'Languages'), doctorLang, setDoctorLang, t(language, 'العربية، الإنجليزية', 'Arabic, English')],
+              ] as const).map(([label, value, setter, placeholder]) => (
+                <div key={label}>
+                  <label className="block text-xs font-medium mb-1">{label}</label>
+                  <input type="text" value={value} placeholder={placeholder}
+                    onChange={(e) => setter(e.target.value)}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+                </div>
+              ))}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium mb-1">{t(language, isHospital ? 'نبذة عن الطبيب' : 'وصف المنتج', isHospital ? 'Doctor bio' : 'Description')}</label>

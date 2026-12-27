@@ -112,6 +112,8 @@ export const SiteContentSection: React.FC<{
       case 'gallery': return t(language, labels.galleryAr, labels.galleryEn);
       case 'booking': return t(language, labels.bookingAr, labels.bookingEn);
       case 'faq': return t(language, labels.faqAr, labels.faqEn);
+      case 'insurance': return t(language, 'شركات التأمين المعتمدة', 'Approved insurance');
+      case 'blog': return t(language, 'المقالات الطبية', 'Health articles');
       case 'contact': return t(language, labels.contactAr, labels.contactEn);
     }
   };
@@ -380,6 +382,19 @@ export const SiteContentSection: React.FC<{
                       textarea
                     />
                   </div>
+                  {profile.appointments && (<>
+                    <Field label={t(language, 'المؤهلات', 'Qualifications')} value={member.qualifications ?? ''}
+                      onChange={(v) => edit({ team: content.team.map((m, j) => (j === i ? { ...m, qualifications: v } : m)) })}
+                      placeholder={t(language, 'مثال: بكالوريوس طب، زمالة…', 'e.g. MBBS, fellowship…')} />
+                    <Field label={t(language, 'سنوات الخبرة', 'Years of experience')} value={member.experienceYears ?? ''}
+                      onChange={(v) => edit({ team: content.team.map((m, j) => (j === i ? { ...m, experienceYears: v } : m)) })} placeholder="10" />
+                    <Field label={t(language, 'مواعيد العيادة', 'Clinic hours')} value={member.clinicHours ?? ''}
+                      onChange={(v) => edit({ team: content.team.map((m, j) => (j === i ? { ...m, clinicHours: v } : m)) })}
+                      placeholder={t(language, 'مثال: الأحد–الخميس 9ص–5م', 'e.g. Sun–Thu 9am–5pm')} />
+                    <Field label={t(language, 'اللغات', 'Languages')} value={member.languages ?? ''}
+                      onChange={(v) => edit({ team: content.team.map((m, j) => (j === i ? { ...m, languages: v } : m)) })}
+                      placeholder={t(language, 'العربية، الإنجليزية', 'Arabic, English')} />
+                  </>)}
                 </div>
                 <button
                   type="button"
@@ -528,6 +543,58 @@ export const SiteContentSection: React.FC<{
           </div>
         </div>
 
+        {profile.appointments && (
+          <div className={cardClass}>
+            {sectionHead('insurance', t(language, 'اكتب اسم كل شركة تأمين تتعاملون معها، وتظهر للمراجع في موقعك.', 'List each insurer you work with; patients see them on your site.'))}
+            <div className="space-y-3">
+              {content.insurance.map((name, i) => (
+                <div key={i} className="flex items-end gap-2">
+                  <div className="flex-1"><Field label={t(language, 'شركة التأمين', 'Insurer')} value={name}
+                    onChange={(v) => edit({ insurance: content.insurance.map((x, j) => (j === i ? v : x)) })} /></div>
+                  <button type="button" className={removeButtonClass}
+                    onClick={() => edit({ insurance: content.insurance.filter((_, j) => j !== i) })}>
+                    <Trash2 className="h-3.5 w-3.5" /> {t(language, 'حذف', 'Remove')}
+                  </button>
+                </div>
+              ))}
+              <button type="button" className={addButtonClass} disabled={content.insurance.length >= SITE_LIMITS.insurance}
+                onClick={() => edit({ insurance: [...content.insurance, ''] })}>
+                <Plus className="h-4 w-4" /> {t(language, 'أضف شركة تأمين', 'Add an insurer')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {profile.appointments && (
+          <div className={cardClass}>
+            {sectionHead('blog', t(language, 'انشر مقالاً توعوياً بعنوان وصورة ونص، وله صفحة مستقلة في موقعك.', 'Publish a health article with title, photo and text; it gets its own page.'))}
+            <div className="space-y-4">
+              {content.articles.map((a, i) => (
+                <div key={i} className="rounded-xl border border-stone-200 p-4 dark:border-stone-800">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label={t(language, 'عنوان المقال', 'Article title')} value={a.title}
+                      onChange={(v) => edit({ articles: content.articles.map((x, j) => (j === i ? { ...x, title: v } : x)) })} />
+                    <Field label={t(language, 'رابط الصورة (اختياري)', 'Photo URL (optional)')} value={a.imageUrl} dir="ltr" placeholder="https://…"
+                      onChange={(v) => edit({ articles: content.articles.map((x, j) => (j === i ? { ...x, imageUrl: v } : x)) })} />
+                    <div className="sm:col-span-2">
+                      <Field label={t(language, 'نص المقال', 'Article text')} value={a.body} textarea
+                        onChange={(v) => edit({ articles: content.articles.map((x, j) => (j === i ? { ...x, body: v } : x)) })} />
+                    </div>
+                  </div>
+                  <button type="button" className={`${removeButtonClass} mt-3`}
+                    onClick={() => edit({ articles: content.articles.filter((_, j) => j !== i) })}>
+                    <Trash2 className="h-3.5 w-3.5" /> {t(language, 'حذف المقال', 'Remove article')}
+                  </button>
+                </div>
+              ))}
+              <button type="button" className={addButtonClass} disabled={content.articles.length >= SITE_LIMITS.articles}
+                onClick={() => edit({ articles: [...content.articles, { title: '', imageUrl: '', body: '', date: new Date().toISOString().slice(0, 10) }] })}>
+                <Plus className="h-4 w-4" /> {t(language, 'انشر مقالاً جديداً', 'New article')}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Contact */}
         <div className={cardClass}>
           {sectionHead('contact', profile.appointments
@@ -545,6 +612,13 @@ export const SiteContentSection: React.FC<{
               value={content.contactEmail}
               onChange={(v) => edit({ contactEmail: v })}
               placeholder="info@example.com"
+              dir="ltr"
+            />
+            <Field
+              label={t(language, 'رابط موقعك في خرائط Google (اختياري)', 'Google Maps link (optional)')}
+              value={content.mapUrl}
+              onChange={(v) => edit({ mapUrl: v })}
+              placeholder="https://maps.app.goo.gl/…"
               dir="ltr"
             />
             {profile.appointments && (

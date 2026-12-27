@@ -1840,6 +1840,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               whatsappNumber={branchWhatsappNumber}
               orderBase={sectionOrder.rest}
               onToast={showToast}
+              storeSlug={storeSlug}
             />
             <SiteSections
               part="booking"
@@ -1852,6 +1853,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               whatsappNumber={branchWhatsappNumber}
               orderBase={sectionOrder.rest + 10}
               onToast={showToast}
+              storeSlug={storeSlug}
             />
           </>
         )}
@@ -2208,6 +2210,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               whatsappNumber={branchWhatsappNumber}
               orderBase={sectionOrder.about - 20}
               onToast={showToast}
+              storeSlug={storeSlug}
             />
             <SiteSections
               part="booking"
@@ -2220,6 +2223,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               whatsappNumber={branchWhatsappNumber}
               orderBase={sectionOrder.about - 10}
               onToast={showToast}
+              storeSlug={storeSlug}
             />
           </>
         )}

@@ -33,6 +33,9 @@ import {
 import { createAppointmentRequest } from '../../services/firestoreDataService';
 import { Modal } from '../../components/common/Modal';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
+import { HospitalExtras, HospitalSubPage, rememberBooking } from './HospitalExtras';
+import { extractStoreSubRoute, storefrontSubPath } from '../../utils/storefrontRouting';
+import { siteSlug } from '../../services/siteContent';
 
 /**
  * Editable website sections on the customer storefront (محمد
@@ -56,6 +59,7 @@ export interface SiteSectionsProps {
   /** Which group to render: info sections or the booking form, so
    * the storefront can place booking where its nav expects it. */
   part: 'info' | 'booking';
+  storeSlug: string;
 }
 
 const heading = (title: string, sub?: string) => (
@@ -81,6 +85,7 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
   orderBase,
   onToast,
   part,
+  storeSlug,
 }) => {
   const labels = siteLabels(profile.id);
   const [teamQuery, setTeamQuery] = useState('');
@@ -177,6 +182,7 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
             : 'أُرسل طلبك إلى واتساب الفرع، وسيؤكدونه لك.',
           'Your request was sent to branch WhatsApp; it is confirmed once they reply.'
         );
+    rememberBooking(orgId, { doctor: booking.doctor, date: booking.date, time: booking.time, name: booking.name, phone: booking.phone });
     setBookingDone(done);
     onToast(done, 'success');
   };
@@ -405,6 +411,10 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
     );
   }
 
+  const subRoute = typeof window !== 'undefined' ? extractStoreSubRoute(window.location.pathname) : null;
+  if (subRoute && profile.appointments) {
+    return <HospitalSubPage content={content} language={language} orgId={orgId} storeName={storeName} storeSlug={storeSlug} branch={branch} whatsappNumber={whatsappNumber} orderBase={orderBase} onToast={onToast} subRoute={subRoute} />;
+  }
   return (
     <>
       {siteSectionVisible(content, 'about') && (
@@ -462,6 +472,12 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
                   <h3 className="text-lg font-black">{service.title}</h3>
                   {service.description && (
                     <p className="mt-2 text-sm leading-7 text-[#6B6252] dark:text-stone-400">{service.description}</p>
+                  )}
+                  {profile.appointments && (
+                    <a href={storefrontSubPath(storeSlug, 'department', siteSlug(service.title))}
+                       className="mt-4 me-2 inline-block rounded-full border border-store-accent/50 px-5 py-2 text-xs font-black">
+                      {t(language, 'صفحة القسم', 'Department page')}
+                    </a>
                   )}
                   <button
                     type="button"
@@ -549,7 +565,18 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
                     {member.bio && (
                       <p className="mt-3 line-clamp-3 text-sm leading-7 text-[#6B6252] dark:text-stone-400">{member.bio}</p>
                     )}
+                    {(member.experienceYears || member.clinicHours) && (
+                      <p className="mt-2 text-xs font-black text-[#6B6252] dark:text-stone-400">
+                        {[member.experienceYears ? `${t(language, 'خبرة', 'Experience')} ${member.experienceYears} ${t(language, 'سنة', 'years')}` : '', member.clinicHours ?? ''].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
                     <div className="mt-5 flex justify-center gap-2">
+                      {profile.appointments ? (
+                        <a href={storefrontSubPath(storeSlug, 'doctor', siteSlug(member.name))}
+                           className="rounded-full border border-store-accent/50 px-4 py-2 text-xs font-black text-store-accent-ink dark:text-store-accent">
+                          {t(language, 'الملف الشخصي', 'Profile')}
+                        </a>
+                      ) : (
                       <button
                         type="button"
                         onClick={() => setProfileMember(member)}
@@ -557,6 +584,7 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
                       >
                         {t(language, 'الملف الشخصي', 'Profile')}
                       </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => scrollToBooking(member.name)}
@@ -645,6 +673,9 @@ export const SiteSections: React.FC<SiteSectionsProps> = ({
         </section>
       )}
 
+      {profile.appointments && (
+        <HospitalExtras content={content} language={language} orgId={orgId} storeName={storeName} storeSlug={storeSlug} branch={branch} whatsappNumber={whatsappNumber} orderBase={orderBase} onToast={onToast} />
+      )}
       <Modal
         isOpen={Boolean(profileMember)}
         onClose={() => setProfileMember(null)}

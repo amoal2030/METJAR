@@ -31,6 +31,17 @@ export interface SiteTeamMember {
   department: string;
   bio: string;
   imageUrl: string;
+  qualifications?: string;
+  experienceYears?: string;
+  clinicHours?: string;
+  languages?: string;
+}
+
+export interface SiteArticle {
+  title: string;
+  imageUrl: string;
+  body: string;
+  date: string;
 }
 
 export interface SiteFacility {
@@ -52,6 +63,8 @@ export type SiteSectionId =
   | 'gallery'
   | 'booking'
   | 'faq'
+  | 'insurance'
+  | 'blog'
   | 'contact';
 
 export interface SiteContent {
@@ -67,6 +80,9 @@ export interface SiteContent {
   facilities: SiteFacility[];
   gallery: string[];
   faqs: SiteFaq[];
+  insurance: string[];
+  articles: SiteArticle[];
+  mapUrl: string;
   emergencyPhone: string;
   contactEmail: string;
   hoursText: string;
@@ -75,7 +91,7 @@ export interface SiteContent {
 }
 
 export const SITE_SECTION_IDS: SiteSectionId[] = [
-  'about', 'services', 'team', 'facilities', 'gallery', 'booking', 'faq', 'contact',
+  'about', 'services', 'team', 'facilities', 'gallery', 'booking', 'faq', 'insurance', 'blog', 'contact',
 ];
 
 /** Per-type wording: doctors for a hospital, team for everyone else. */
@@ -157,7 +173,7 @@ export function emptySiteContent(): SiteContent {
   return {
     heroImageUrl: '', heroTitle: '', heroText: '',
     aboutTitle: '', aboutBody: '', mission: '', vision: '',
-    services: [], team: [], facilities: [], gallery: [], faqs: [],
+    services: [], team: [], facilities: [], gallery: [], faqs: [], insurance: [], articles: [], mapUrl: '',
     emergencyPhone: '', contactEmail: '', hoursText: '',
     hiddenSections: [],
   };
@@ -169,7 +185,7 @@ const imageUrl = (v: unknown) =>
 
 /** Caps keep palette.siteJson small enough for the free read quota. */
 export const SITE_LIMITS = {
-  services: 12, team: 24, facilities: 12, gallery: 12, faqs: 12,
+  services: 12, team: 24, facilities: 12, gallery: 12, faqs: 12, insurance: 30, articles: 12,
 } as const;
 
 export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefined): SiteContent {
@@ -199,6 +215,10 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
         department: text(m?.department, 80),
         bio: text(m?.bio, 400),
         imageUrl: imageUrl(m?.imageUrl),
+        qualifications: text(m?.qualifications, 200),
+        experienceYears: text(m?.experienceYears, 20),
+        clinicHours: text(m?.clinicHours, 120),
+        languages: text(m?.languages, 80),
       }))
       .filter((m) => m.name)
       .slice(0, SITE_LIMITS.team),
@@ -218,6 +238,12 @@ export function normalizeSiteContent(raw: Partial<SiteContent> | null | undefine
       .map((f) => ({ question: text(f?.question, 160), answer: text(f?.answer, 500) }))
       .filter((f) => f.question && f.answer)
       .slice(0, SITE_LIMITS.faqs),
+    insurance: list<string>(raw.insurance).map((v) => text(v, 80)).filter(Boolean).slice(0, SITE_LIMITS.insurance),
+    articles: list<SiteArticle>(raw.articles)
+      .map((a) => ({ title: text(a?.title, 120), imageUrl: imageUrl(a?.imageUrl), body: text(a?.body, 3000), date: text(a?.date, 20) }))
+      .filter((a) => a.title && a.body)
+      .slice(0, SITE_LIMITS.articles),
+    mapUrl: /^https:\/\/(www\.)?(google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)\S*$/.test(String(raw.mapUrl ?? '').trim()) ? String(raw.mapUrl).trim().slice(0, 400) : '',
     emergencyPhone: text(raw.emergencyPhone, 32),
     contactEmail: text(raw.contactEmail, 120),
     hoursText: text(raw.hoursText, 200),
@@ -241,10 +267,13 @@ export function encodeSiteContent(content: SiteContent): string {
   put('mi', c.mission);
   put('vi', c.vision);
   put('sv', c.services.map((s) => [s.title, s.description, s.imageUrl]));
-  put('tm', c.team.map((m) => [m.name, m.role, m.department, m.bio, m.imageUrl]));
+  put('tm', c.team.map((m) => [m.name, m.role, m.department, m.bio, m.imageUrl, m.qualifications ?? '', m.experienceYears ?? '', m.clinicHours ?? '', m.languages ?? '']));
   put('fc', c.facilities.map((f) => [f.title, f.description, f.imageUrl]));
   put('gl', c.gallery);
   put('fq', c.faqs.map((f) => [f.question, f.answer]));
+  put('ins', c.insurance);
+  put('art', c.articles.map((a) => [a.title, a.imageUrl, a.body, a.date]));
+  put('map', c.mapUrl);
   put('em', c.emergencyPhone);
   put('ce', c.contactEmail);
   put('hr', c.hoursText);
@@ -267,12 +296,15 @@ export function decodeSiteContent(encoded: string | null | undefined): SiteConte
       mission: r.mi as string,
       vision: r.vi as string,
       services: rows(r.sv).map(([title, description, img]) => ({ title, description, imageUrl: img })),
-      team: rows(r.tm).map(([name, role, department, bio, img]) => ({
-        name, role, department, bio, imageUrl: img,
+      team: rows(r.tm).map(([name, role, department, bio, img, qualifications, experienceYears, clinicHours, languages]) => ({
+        name, role, department, bio, imageUrl: img, qualifications, experienceYears, clinicHours, languages,
       })),
       facilities: rows(r.fc).map(([title, description, img]) => ({ title, description, imageUrl: img })),
       gallery: Array.isArray(r.gl) ? r.gl.map(String) : [],
       faqs: rows(r.fq).map(([question, answer]) => ({ question, answer })),
+      insurance: Array.isArray(r.ins) ? r.ins.map(String) : [],
+      articles: rows(r.art).map(([title, img, body, date]) => ({ title, imageUrl: img, body, date })),
+      mapUrl: r.map as string,
       emergencyPhone: r.em as string,
       contactEmail: r.ce as string,
       hoursText: r.hr as string,
@@ -300,6 +332,10 @@ export function siteSectionVisible(content: SiteContent, id: SiteSectionId): boo
       return content.gallery.length > 0;
     case 'faq':
       return content.faqs.length > 0;
+    case 'insurance':
+      return content.insurance.length > 0;
+    case 'blog':
+      return content.articles.length > 0;
     case 'booking':
     case 'contact':
       return true;
@@ -362,4 +398,14 @@ export function appointmentWhatsappLines(
     `الوقت: ${input.time}`,
     ...(input.message.trim() ? [`رسالة: ${input.message.trim()}`] : []),
   ];
+}
+
+/** URL key for a department/doctor/article subpage (Arabic kept). */
+export function siteSlug(value: string): string {
+  return value.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'page';
+}
+export function googleMapEmbedUrl(mapUrl: string, address: string): string {
+  const q = address.trim();
+  if (q) return `https://www.google.com/maps?q=${encodeURIComponent(q)}&output=embed`;
+  return mapUrl ? `https://www.google.com/maps?q=${encodeURIComponent(mapUrl)}&output=embed` : '';
 }
