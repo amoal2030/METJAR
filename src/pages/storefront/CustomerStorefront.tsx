@@ -1125,7 +1125,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const lines: CartLineItem[] = [];
     for (const item of order.items) {
       const found = allBranchProducts.find((x) => x.product.id === item.productId);
-      if (!found || isOutOfStock(found.product.description)) { skipped++; continue; }
+      const needsChoice = found && (
+        optionGroups.some((g) => found.product.optionGroupIds.includes(g.id) && optionGroupBounds(g).minSelect > 0) ||
+        addonGroups.some((g) => found.product.addonGroupIds.includes(g.id) && addonGroupBounds(g).minSelect > 0));
+      if (!found || needsChoice || isOutOfStock(found.product.description)) { skipped++; continue; }
       const stock = productStock(found.product.description);
       const qty = stock !== null ? Math.min(item.quantity, stock) : item.quantity;
       if (qty < 1) { skipped++; continue; }
