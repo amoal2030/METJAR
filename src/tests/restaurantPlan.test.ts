@@ -92,7 +92,12 @@ test('restaurant optional sections are opt-in and menu comes first', () => {
   assert.match(storefront, /showTableBooking=\{optionalSectionEnabled\(siteContent, 'tableBooking'\)\}/);
   assert.match(storefront, /optionalSectionEnabled\(siteContent, 'customOrder'\)/);
   const editor = readFileSync(new URL('../pages/org/sections/SiteContentSection.tsx', import.meta.url), 'utf8');
-  assert.match(editor, /أقسام اختيارية في صفحتك/);
+  // The organization itself decides (محمد 2026-12-27 correction):
+  // clear switches, saved at once, no platform-owner control.
+  assert.match(editor, /أنت تحدد ما يظهر في صفحتك/);
+  assert.match(editor, /المناسبات والحجز العام/);
+  assert.match(editor, /يُحفظ تلقائياً دون زر حفظ/);
+  assert.match(editor, /ظهر القسم الآن في صفحتك/);
   assert.match(editor, /role="switch"/);
   assert.match(editor, /غير مفعّل — محذوف من صفحتك/);
 });

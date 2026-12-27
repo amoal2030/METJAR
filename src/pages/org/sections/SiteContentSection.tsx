@@ -100,12 +100,45 @@ export const SiteContentSection: React.FC<{
   };
   const enabled = effectiveEnabledSections(content, profile.appointments);
   const isEnabled = (id: SiteSectionId) => enabled.includes(id);
+  // The organization itself decides (محمد 2026-12-27 correction):
+  // flipping a switch saves at once and reflects on its page —
+  // no separate save step, no platform-owner control.
   const toggleSection = (id: SiteSectionId) => {
-    const next = isEnabled(id) ? enabled.filter((x) => x !== id) : [...enabled, id];
-    edit({
+    const turningOn = !isEnabled(id);
+    const next = turningOn ? [...enabled, id] : enabled.filter((x) => x !== id);
+    const nextContent: SiteContent = {
+      ...content,
       enabledSections: next,
       hiddenSections: SITE_SECTION_IDS.filter((x) => !next.includes(x)),
-    });
+    };
+    setContent(nextContent);
+    void (async () => {
+      setSaving(true);
+      try {
+        const clean = normalizeSiteContent(nextContent);
+        await updateStoreProfile(org.id, {
+          palette: { ...store.palette, siteJson: encodeSiteContent(clean) },
+        });
+        setContent(clean);
+        setDirty(false);
+        showToast(
+          turningOn
+            ? t(language, 'ظهر القسم الآن في صفحتك ويراه عميلك.', 'The section now shows on your page.')
+            : t(language, 'حُذف القسم من صفحتك ولن يراه عميلك.', 'The section was removed from your page.'),
+          'success'
+        );
+      } catch (err) {
+        setContent(content);
+        showToast(
+          err instanceof Error
+            ? err.message
+            : t(language, 'تعذر الحفظ، حاول مرة أخرى.', 'Could not save, please try again.'),
+          'error'
+        );
+      } finally {
+        setSaving(false);
+      }
+    })();
   };
   const sectionLabel = (id: SiteSectionId): string => {
     switch (id) {
@@ -114,7 +147,10 @@ export const SiteContentSection: React.FC<{
       case 'team': return t(language, labels.teamAr, labels.teamEn);
       case 'facilities': return t(language, labels.facilitiesAr, labels.facilitiesEn);
       case 'gallery': return t(language, labels.galleryAr, labels.galleryEn);
-      case 'booking': return t(language, labels.bookingAr, labels.bookingEn);
+      case 'booking':
+        return profile.appointments
+          ? t(language, labels.bookingAr, labels.bookingEn)
+          : t(language, 'المناسبات والحجز العام', 'Occasions & general booking');
       case 'faq': return t(language, labels.faqAr, labels.faqEn);
       case 'insurance': return t(language, 'شركات التأمين المعتمدة', 'Approved insurance');
       case 'blog': return t(language, 'المقالات الطبية', 'Health articles');
@@ -224,21 +260,21 @@ export const SiteContentSection: React.FC<{
 
         {/* Optional features: off by default, owner opts in (محمد 2026-12-27) */}
         <div className={cardClass}>
-          <h3 className="text-base font-black">{t(language, 'أقسام اختيارية في صفحتك', 'Optional sections on your page')}</h3>
+          <h3 className="text-base font-black">{t(language, 'أنت تحدد ما يظهر في صفحتك', 'You decide what shows on your page')}</h3>
           <p className="mt-1 text-xs leading-6 text-stone-500 dark:text-stone-400">
-            {t(language, 'هذه الأقسام لا تظهر للعميل أبداً إلا إذا فعّلتها أنت هنا وحفظت. إن لم تفعّلها تُحذف من صفحتك وقائمة التنقل.', 'These never show to customers unless you enable them here and save. Off means removed from your page and navigation.')}
+            {t(language, 'حجز الطاولة والمناسبات وبقية الأقسام الاختيارية بيدك أنت: شغّل المفتاح فيظهر القسم في صفحتك فوراً، وأطفئه فيُحذف منها ومن قائمة التنقل. يُحفظ تلقائياً دون زر حفظ.', 'Table booking, occasions and the other optional sections are yours: switch one on and it shows on your page at once; switch it off and it is removed. Saved automatically.')}
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {([
               ...(profile.id === 'restaurant' || profile.id === 'buffet'
-                ? [{ id: 'tableBooking' as SiteSectionId, hint: t(language, 'نموذج حجز طاولة يصلك واتساب ولوحة الحجوزات.', 'Table booking form reaching WhatsApp and your bookings.') }]
+                ? [{ id: 'tableBooking' as SiteSectionId, hint: t(language, 'نموذج «احجز طاولتك» في صفحتك، ويصلك الحجز واتساب ولوحة الحجوزات.', '“Book your table” form on your page; bookings reach WhatsApp and your dashboard.') }]
                 : []),
               ...(profile.customOrder
                 ? [{ id: 'customOrder' as SiteSectionId, hint: t(language, 'كيكة مناسبة باسم مكتوب وطلبات خاصة.', 'Occasion cakes and custom orders.') }]
                 : []),
               { id: 'booking' as SiteSectionId, hint: profile.appointments
                 ? t(language, 'نموذج حجز موعد المريض.', 'Patient appointment form.')
-                : t(language, 'نموذج طلب وحجز عام ومناسبات.', 'General request, booking and occasions form.') },
+                : t(language, 'نموذج مناسبات وحجز عام (ولائم، حفلات، طلبات خاصة) يصلك واتساب ولوحة الحجوزات.', 'Occasions and general booking form reaching WhatsApp and your dashboard.') },
               ...(profile.id === 'restaurant' || profile.id === 'buffet' || profile.id === 'bakery'
                 ? [{ id: 'branchMaps' as SiteSectionId, hint: t(language, 'خريطة Google واتجاهات لكل فرع.', 'Google map and directions per branch.') }]
                 : []),
@@ -248,7 +284,7 @@ export const SiteContentSection: React.FC<{
                   <div className="text-sm font-black">{sectionLabel(item.id)}</div>
                   <p className="mt-1 text-xs leading-6 text-stone-500 dark:text-stone-400">{item.hint}</p>
                   <p className="mt-1 text-[11px] font-black text-[#8A6508] dark:text-[#C9A227]">
-                    {isEnabled(item.id) ? t(language, 'مفعّل الآن', 'On now') : t(language, 'غير مفعّل', 'Off')}
+                    {isEnabled(item.id) ? t(language, 'يظهر الآن في صفحتك', 'Showing on your page now') : t(language, 'محذوف من صفحتك', 'Removed from your page')}
                   </p>
                 </div>
                 <button type="button" role="switch" aria-checked={isEnabled(item.id)}
