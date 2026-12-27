@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  normalizeAnnouncementSlideSeconds,
   validateAnnouncement,
   visibleAnnouncementsForRole,
   type PlatformAnnouncement,
@@ -101,4 +102,44 @@ test('staff query is constrained to rules; home never banners the error', () => 
   const rules = read('../../firestore.rules');
   assert.match(rules, /allow list: if isPlatformAdmin\(\) \|\| \(isOrgManagerOrEmployee\(\) &&\n        existing\(\)\.status == 'active'/);
   assert.match(rules, /allow get: if isPlatformAdmin\(\) \|\| \(isOrgManagerOrEmployee\(\) &&\n        existing\(\)\.status == 'active' &&\n        \(existing\(\)\.expiresAt == null/);
+});
+
+test('slide interval defaults to 5s and clamps to 2-60', () => {
+  assert.equal(normalizeAnnouncementSlideSeconds(undefined), 5);
+  assert.equal(normalizeAnnouncementSlideSeconds('x'), 5);
+  assert.equal(normalizeAnnouncementSlideSeconds(1), 2);
+  assert.equal(normalizeAnnouncementSlideSeconds(90), 60);
+  assert.equal(normalizeAnnouncementSlideSeconds(7.6), 8);
+});
+
+test('org home announcements are one auto-rotating slider, owner sets the interval', () => {
+  const component = read('../components/platform/PlatformAnnouncements.tsx');
+  const orgHome = component.slice(0, component.indexOf('const EMPTY_INPUT'));
+  // One current slide, not stacked cards.
+  assert.match(orgHome, /const current = visible\[/);
+  assert.doesNotMatch(orgHome, /visible\.map\(\(a\) => \(\s*<article/);
+  // Auto-advance on the owner-set interval, paused on hover/touch/focus,
+  // and never auto-rotating under reduced motion.
+  assert.match(orgHome, /setInterval\(/);
+  assert.match(orgHome, /slideSeconds \* 1000/);
+  assert.match(orgHome, /db\.platformSettings\.announcementSlideSeconds/);
+  assert.match(orgHome, /onMouseEnter=\{\(\) => setPaused\(true\)\}/);
+  assert.match(orgHome, /onTouchStart/);
+  assert.match(orgHome, /prefers-reduced-motion: reduce/);
+  assert.match(orgHome, /visible\.length < 2 \|\| paused \|\| reducedMotion/);
+  // Dots + arrows + swipe, full image without distorted cropping.
+  assert.match(orgHome, /aria-label=\{t\(language, `الإعلان \$\{i \+ 1\}`/);
+  assert.match(orgHome, /الإعلان التالي/);
+  assert.match(orgHome, /الإعلان السابق/);
+  assert.match(orgHome, /object-contain/);
+  assert.doesNotMatch(orgHome, /object-cover/);
+  // Owner field saves through platform settings.
+  assert.match(component, /كل كم ثانية يقلب الإعلان؟/);
+  assert.match(component, /updatePlatformSettings\(\{ announcementSlideSeconds: seconds \}\)/);
+  // Rules prepared: optional validated field, old clients keep working.
+  const rules = read('../../firestore.rules');
+  assert.match(rules, /'announcementSlideSeconds'/);
+  assert.match(rules, /data\.announcementSlideSeconds is int/);
+  assert.match(rules, /data\.announcementSlideSeconds >= 2/);
+  assert.match(rules, /data\.announcementSlideSeconds <= 60/);
 });

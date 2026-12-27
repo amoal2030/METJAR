@@ -27,6 +27,16 @@ import { mapFirebaseErrorToArabic } from './firebaseErrors';
  * fail and the UI says so honestly.
  */
 
+/** Default seconds each announcement slide stays before auto-advancing. */
+export const DEFAULT_ANNOUNCEMENT_SLIDE_SECONDS = 5;
+
+/** Owner-set slide interval, clamped to a sane 2–60 seconds. */
+export function normalizeAnnouncementSlideSeconds(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_ANNOUNCEMENT_SLIDE_SECONDS;
+  return Math.min(60, Math.max(2, Math.round(n)));
+}
+
 export type AnnouncementAudience = 'all' | 'managers' | 'employees';
 export type AnnouncementStatus = 'active' | 'paused';
 

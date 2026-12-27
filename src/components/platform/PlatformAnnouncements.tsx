@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ExternalLink, Megaphone, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, Megaphone, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -10,6 +10,7 @@ import {
   deletePlatformAnnouncement,
   savePlatformAnnouncement,
   setAnnouncementStatus,
+  normalizeAnnouncementSlideSeconds,
   subscribePlatformAnnouncements,
   validateAnnouncement,
   visibleAnnouncementsForRole,
@@ -22,15 +23,23 @@ const inputCls =
   'w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-2 text-sm';
 
 /**
- * Announcement cards on the organization home page (manager and
- * employee), below the subscription strip and welcome heading.
- * Managers/employees cannot hide it; it stays until the owner
+ * Announcement slider on the organization home page (manager and
+ * employee), below the subscription strip and welcome heading — one
+ * large card like the reference محمد sent (2026-12-27): full-width
+ * image, title bar beneath it and navigation dots. It auto-advances
+ * every owner-set interval (platformSettings.announcementSlideSeconds,
+ * default 5s), pauses on hover/touch/focus, honours reduced motion,
+ * and managers/employees cannot hide it; it stays until the owner
  * pauses/deletes it or it expires.
  */
 export const OrgHomeAnnouncements: React.FC = () => {
   const { language } = useTheme();
-  const { session } = usePlatform();
+  const { session, db } = usePlatform();
   const [items, setItems] = useState<PlatformAnnouncement[]>([]);
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     if (session?.role !== 'organization_manager' && session?.role !== 'employee') return;
@@ -49,49 +58,162 @@ export const OrgHomeAnnouncements: React.FC = () => {
     }
   }, [session?.role]);
 
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => setReducedMotion(media.matches);
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, []);
+
+  const visible =
+    session && (session.role === 'organization_manager' || session.role === 'employee')
+      ? visibleAnnouncementsForRole(items, session.role)
+      : [];
+  const slideSeconds = normalizeAnnouncementSlideSeconds(db.platformSettings.announcementSlideSeconds);
+
+  // Keep the index inside the list when announcements come and go.
+  useEffect(() => {
+    if (index >= visible.length) setIndex(0);
+  }, [index, visible.length]);
+
+  // Auto-advance; depending on index restarts the timer after any
+  // manual navigation too.
+  useEffect(() => {
+    if (visible.length < 2 || paused || reducedMotion) return;
+    const timer = window.setInterval(
+      () => setIndex((i) => (i + 1) % visible.length),
+      slideSeconds * 1000
+    );
+    return () => window.clearInterval(timer);
+  }, [visible.length, paused, reducedMotion, slideSeconds, index]);
+
   if (!session || (session.role !== 'organization_manager' && session.role !== 'employee')) {
     return null;
   }
-  const visible = visibleAnnouncementsForRole(items, session.role);
   if (visible.length === 0) return null;
 
+  const current = visible[Math.min(index, visible.length - 1)];
+  const go = (next: number) => setIndex(((next % visible.length) + visible.length) % visible.length);
+  const rtl = language === 'ar';
+
   return (
-    <section aria-label={t(language, 'إعلانات المنصة', 'Platform announcements')} className="space-y-3">
-      {visible.map((a) => (
-        <article
-          key={a.id}
-          className="overflow-hidden rounded-xl border border-[#E8E0CF] bg-[#FAF7F0] dark:border-stone-700 dark:bg-stone-900"
-        >
-          {a.imageUrl && (
-            <img src={a.imageUrl} alt="" className="max-h-56 w-full object-cover" loading="lazy" />
-          )}
-          <div className="flex items-start gap-3 px-4 py-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#C9A227] text-[#171512]">
-              <Megaphone className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-[#8A6508] dark:text-[#C9A227]">
-                {t(language, 'إعلان من صاحب مِتجار', 'Announcement from the METJAR owner')}
-              </div>
-              <h3 className="mt-0.5 font-black text-[#171512] dark:text-white">{a.title}</h3>
-              <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-stone-600 dark:text-stone-300">
-                {a.body}
-              </p>
-              {a.linkUrl && (
-                <a
-                  href={a.linkUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#C9A227] px-3.5 py-1.5 text-xs font-black text-[#171512] hover:bg-[#A67F1A]"
-                >
-                  {a.linkLabel || t(language, 'افتح الرابط', 'Open link')}
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+    <section
+      aria-label={t(language, 'إعلانات المنصة', 'Platform announcements')}
+      aria-roledescription="carousel"
+      className="overflow-hidden rounded-2xl border border-[#E8E0CF] bg-white shadow-sm dark:border-stone-700 dark:bg-stone-900"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      onTouchStart={(e) => {
+        setPaused(true);
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        const startX = touchStartX.current;
+        touchStartX.current = null;
+        setPaused(false);
+        if (startX === null || visible.length < 2) return;
+        const dx = (e.changedTouches[0]?.clientX ?? startX) - startX;
+        if (Math.abs(dx) < 40) return;
+        // Swipe towards the reading direction moves to the next slide.
+        go(index + ((dx < 0) !== rtl ? 1 : -1));
+      }}
+    >
+      <div className="flex items-center justify-between px-4 pt-3 sm:px-5">
+        <h2 className="border-b-[3px] border-[#C9A227] pb-1.5 text-base font-black text-[#171512] dark:text-white">
+          {t(language, 'الإعلانات', 'Announcements')}
+        </h2>
+        {visible.length > 1 && (
+          <span className="text-xs font-bold text-stone-400" dir="ltr">
+            {Math.min(index, visible.length - 1) + 1} / {visible.length}
+          </span>
+        )}
+      </div>
+
+      <div className="relative px-3 pt-3 sm:px-4">
+        <article key={current.id} className="metjar-announcement-slide overflow-hidden rounded-xl">
+          {current.imageUrl ? (
+            <div className="flex aspect-[16/8] w-full items-center justify-center bg-[#171512] sm:aspect-[21/9]">
+              <img
+                src={current.imageUrl}
+                alt=""
+                className="h-full w-full object-contain"
+                loading="lazy"
+                draggable={false}
+              />
             </div>
+          ) : (
+            <div className="flex aspect-[16/8] w-full flex-col items-center justify-center gap-3 bg-gradient-to-bl from-[#171512] via-[#2A2519] to-[#8A6508] px-6 text-center sm:aspect-[21/9]">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#C9A227] text-[#171512]">
+                <Megaphone className="h-7 w-7" />
+              </span>
+              <div className="text-xl font-black text-white sm:text-2xl">{current.title}</div>
+            </div>
+          )}
+          <div className="bg-[#171512] px-4 py-3.5 sm:px-5">
+            <div className="text-[11px] font-bold text-[#C9A227]">
+              {t(language, 'إعلان من صاحب مِتجار', 'Announcement from the METJAR owner')}
+            </div>
+            <h3 className="mt-0.5 text-base font-black text-white sm:text-lg">{current.title}</h3>
+            <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm leading-relaxed text-stone-300">
+              {current.body}
+            </p>
+            {current.linkUrl && (
+              <a
+                href={current.linkUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#C9A227] px-3.5 py-1.5 text-xs font-black text-[#171512] hover:bg-[#A67F1A]"
+              >
+                {current.linkLabel || t(language, 'افتح الرابط', 'Open link')}
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
           </div>
         </article>
-      ))}
+
+        {visible.length > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label={t(language, 'الإعلان السابق', 'Previous announcement')}
+              onClick={() => go(index - 1)}
+              className="absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/70 start-5"
+            >
+              {rtl ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
+              aria-label={t(language, 'الإعلان التالي', 'Next announcement')}
+              onClick={() => go(index + 1)}
+              className="absolute top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/70 end-5"
+            >
+              {rtl ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+            </button>
+          </>
+        )}
+      </div>
+
+      {visible.length > 1 && (
+        <div className="flex items-center justify-center gap-2 py-3.5">
+          {visible.map((a, i) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-label={t(language, `الإعلان ${i + 1}`, `Announcement ${i + 1}`)}
+              aria-current={i === Math.min(index, visible.length - 1)}
+              onClick={() => go(i)}
+              className={`h-2.5 rounded-full transition-all ${
+                i === Math.min(index, visible.length - 1)
+                  ? 'w-7 bg-[#C9A227]'
+                  : 'w-2.5 bg-stone-300 hover:bg-stone-400 dark:bg-stone-600'
+              }`}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 };
@@ -110,7 +232,7 @@ const EMPTY_INPUT: AnnouncementInput = {
 /** Owner section: add, publish, pause, edit and delete announcements. */
 export const PlatformAnnouncementsAdmin: React.FC = () => {
   const { language } = useTheme();
-  const { session } = usePlatform();
+  const { session, db, updatePlatformSettings } = usePlatform();
   const { showToast } = useToast();
   const [items, setItems] = useState<PlatformAnnouncement[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +240,45 @@ export const PlatformAnnouncementsAdmin: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [slideSecondsInput, setSlideSecondsInput] = useState(
+    String(normalizeAnnouncementSlideSeconds(db.platformSettings.announcementSlideSeconds))
+  );
+  const [savingSlideSeconds, setSavingSlideSeconds] = useState(false);
+
+  // Follow the saved value as the settings subscription delivers it.
+  useEffect(() => {
+    setSlideSecondsInput(
+      String(normalizeAnnouncementSlideSeconds(db.platformSettings.announcementSlideSeconds))
+    );
+  }, [db.platformSettings.announcementSlideSeconds]);
+
+  const saveSlideSeconds = async () => {
+    const seconds = normalizeAnnouncementSlideSeconds(Number(slideSecondsInput));
+    setSlideSecondsInput(String(seconds));
+    setSavingSlideSeconds(true);
+    try {
+      await updatePlatformSettings({ announcementSlideSeconds: seconds });
+      showToast(
+        t(
+          language,
+          `حُفظ: الإعلان يقلب كل ${seconds} ثوانٍ في رئيسية المؤسسات والموظفين.`,
+          `Saved: announcements advance every ${seconds} seconds.`
+        ),
+        'success'
+      );
+    } catch {
+      showToast(
+        t(
+          language,
+          'تعذر حفظ وقت التقليب؛ قد يحتاج نشر قواعد مِتجار المحدّثة بإذنك أولاً على قاعدة مِتجار فقط.',
+          'Could not save the slide interval; the updated METJAR rules may need publishing first.'
+        ),
+        'error'
+      );
+    } finally {
+      setSavingSlideSeconds(false);
+    }
+  };
 
   useEffect(() => {
     if (session?.role !== 'platform_admin') return;
@@ -203,6 +364,51 @@ export const PlatformAnnouncementsAdmin: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6">
+        <h2 className="text-lg font-bold text-[#171512] dark:text-white">
+          {t(language, 'تقليب الإعلانات تلقائياً', 'Automatic announcement rotation')}
+        </h2>
+        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+          {t(
+            language,
+            'إعلاناتك تظهر سلايدر واحداً في رئيسية مدير المؤسسة والموظف ويقلب بينها تلقائياً. حدّد كل كم ثانية ينتقل للإعلان التالي (من 2 إلى 60).',
+            'Your announcements show as one auto-rotating slider on manager and employee home pages. Choose how many seconds each stays (2–60).'
+          )}
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-bold">
+              {t(language, 'كل كم ثانية يقلب الإعلان؟', 'Seconds per announcement')}
+            </span>
+            <input
+              className={`${inputCls} w-32 text-center`}
+              type="number"
+              min={2}
+              max={60}
+              step={1}
+              inputMode="numeric"
+              value={slideSecondsInput}
+              onChange={(e) => setSlideSecondsInput(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={savingSlideSeconds}
+            onClick={() => void saveSlideSeconds()}
+            className="rounded-lg bg-[#C9A227] px-4 py-2 text-sm font-black text-[#171512] hover:bg-[#A67F1A] disabled:opacity-50"
+          >
+            {savingSlideSeconds ? t(language, 'جارٍ الحفظ...', 'Saving...') : t(language, 'احفظ وقت التقليب', 'Save interval')}
+          </button>
+          <span className="pb-2 text-xs text-stone-500">
+            {t(
+              language,
+              `يعمل الآن: كل ${normalizeAnnouncementSlideSeconds(db.platformSettings.announcementSlideSeconds)} ثوانٍ`,
+              `Currently: every ${normalizeAnnouncementSlideSeconds(db.platformSettings.announcementSlideSeconds)} seconds`
+            )}
+          </span>
+        </div>
+      </div>
+
       <form
         onSubmit={(e) => { e.preventDefault(); void submit('active'); }}
         className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 space-y-4"

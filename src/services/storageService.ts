@@ -17,6 +17,7 @@ export function createEmptyDatabaseState(): MetjarDatabaseState {
       allowPublicStoreDirectory: true,
       defaultCurrency: 'SAR',
       maintenanceMode: false,
+      announcementSlideSeconds: 5,
     },
     organizations: [],
     stores: [],

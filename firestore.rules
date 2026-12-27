@@ -133,12 +133,16 @@ service cloud.firestore {
     // --- Validation Blueprints (Pure shape/type/bound checks; no existing()/diff()) ---
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
-        data.keys().hasOnly(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
+        data.keys().hasOnly(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'announcementSlideSeconds', 'updatedAt']) &&
         data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120 &&
         data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 200 &&
         data.allowPublicStoreDirectory is bool &&
         data.defaultCurrency is string && data.defaultCurrency.size() >= 2 && data.defaultCurrency.size() <= 10 &&
         data.maintenanceMode is bool &&
+        (!('announcementSlideSeconds' in data) ||
+          (data.announcementSlideSeconds is int &&
+            data.announcementSlideSeconds >= 2 &&
+            data.announcementSlideSeconds <= 60)) &&
         data.updatedAt == request.time;
     }
 

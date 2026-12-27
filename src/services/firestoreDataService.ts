@@ -47,6 +47,7 @@ import {
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
 import { mapFirebaseErrorToArabic } from './firebaseErrors';
+import { normalizeAnnouncementSlideSeconds } from './platformAnnouncements';
 import { isValidOrderTransition } from './orderStatus';
 import {
   decodePaymentGateway,
@@ -1390,6 +1391,7 @@ export function platformSettingsToFirestore(
     allowPublicStoreDirectory: settings.allowPublicStoreDirectory,
     defaultCurrency: settings.defaultCurrency.trim(),
     maintenanceMode: settings.maintenanceMode,
+    announcementSlideSeconds: normalizeAnnouncementSlideSeconds(settings.announcementSlideSeconds),
     updatedAt,
   };
 }
@@ -1404,6 +1406,7 @@ export function platformSettingsFromFirestore(
     allowPublicStoreDirectory: asBool(d.allowPublicStoreDirectory, true),
     defaultCurrency: asString(d.defaultCurrency, 'SAR'),
     maintenanceMode: asBool(d.maintenanceMode),
+    announcementSlideSeconds: normalizeAnnouncementSlideSeconds(d.announcementSlideSeconds),
   };
 }
 

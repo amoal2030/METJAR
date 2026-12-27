@@ -170,6 +170,10 @@
     animation: metjar-page-enter 260ms ease both;
   }
 
+  .metjar-announcement-slide {
+    animation: metjar-announcement-slide 450ms ease both;
+  }
+
   .metjar-glass {
     background: rgb(255 255 255 / 0.82);
     border: 1px solid rgb(232 224 207 / 0.9);
@@ -185,6 +189,11 @@
      descendants, trapping modal overlays inside the page instead of
      the viewport (dimmed page, confirmation off-screen). */
   to { opacity: 1; transform: none; }
+}
+
+@keyframes metjar-announcement-slide {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

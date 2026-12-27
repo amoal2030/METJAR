@@ -186,14 +186,16 @@ test('platform settings persist to Firestore and gate the landing directory', ()
   const data = platformSettingsToFirestore(
     {
       platformName: 'مِتجار | METJAR', supportEmail: 'support@metjar.local',
-      allowPublicStoreDirectory: false, defaultCurrency: 'SAR', maintenanceMode: false,
+      allowPublicStoreDirectory: false, defaultCurrency: 'SAR', maintenanceMode: false, announcementSlideSeconds: 7,
     },
     'SERVER_TIME'
   );
   assert.deepEqual(Object.keys(data).sort(), [
-    'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode',
-    'platformName', 'supportEmail', 'updatedAt',
+    'allowPublicStoreDirectory', 'announcementSlideSeconds', 'defaultCurrency',
+    'maintenanceMode', 'platformName', 'supportEmail', 'updatedAt',
   ]);
+  assert.equal(data.announcementSlideSeconds, 7);
+  assert.equal(platformSettingsFromFirestore({}).announcementSlideSeconds, 5);
   assert.equal(data.updatedAt, 'SERVER_TIME');
   assert.equal(
     platformSettingsFromFirestore({ allowPublicStoreDirectory: false }).allowPublicStoreDirectory,

@@ -390,6 +390,8 @@ export interface PlatformSettings {
   allowPublicStoreDirectory: boolean;
   defaultCurrency: string;
   maintenanceMode: boolean;
+  /** Seconds between platform-announcement slides on org home (owner-set). */
+  announcementSlideSeconds: number;
 }
 
 export interface UserSession {
