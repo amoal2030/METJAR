@@ -25,6 +25,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { usePlatform } from '../contexts/PlatformContext';
 import { useToast } from '../contexts/ToastContext';
 import { BrandMark } from '../components/common/BrandMark';
+import { HelpCenterSection } from '../components/help/HelpCenter';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { RoleInvitation } from '../types/metjar';
 import { t } from '../utils/i18n';
@@ -520,6 +521,9 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             )}
             <a href="#architecture" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
               {t(language, 'الأمان وFirebase', 'Security & Firebase')}
+            </a>
+            <a href="#help-center" className="hover:text-[#8A6508] dark:hover:text-[#C9A227] transition-colors whitespace-nowrap shrink-0">
+              {t(language, 'مركز المساعدة', 'Help center')}
             </a>
           </nav>
 
@@ -1263,6 +1267,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         )}
       </section>
       )}
+
+      <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
+        <HelpCenterSection id="help-center" context={t(language, 'الصفحة الرئيسية لمِتجار', 'METJAR landing page')} />
+      </section>
 
       {/* Architecture & Firebase Status */}
       <section id="architecture" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10 pb-16">

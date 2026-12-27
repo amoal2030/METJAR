@@ -597,6 +597,75 @@ service cloud.firestore {
       allow delete: if isPlatformAdmin();
     }
 
+    // --- Help center (owner articles + support requests) ---
+    // Prepared 2026-12-27, publish only to the METJAR database in
+    // metjar-platform with the owner's approval, never to the locks
+    // database ai-studio-aleqfal. Built-in guides need no rules;
+    // published owner articles are public, drafts are owner-only,
+    // and support requests are readable only by the platform owner.
+    function isValidHelpCategory(categoryId) {
+      return categoryId in ['start', 'catalog', 'orders', 'templates', 'subscription', 'staff', 'reports', 'mobile', 'payment', 'hospital'];
+    }
+
+    function isValidHelpArticle(data, articleId) {
+      return data.keys().hasOnly(['id', 'categoryId', 'title', 'summary', 'stepsText', 'keywords', 'status', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'categoryId', 'title', 'summary', 'stepsText', 'keywords', 'status', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.id == articleId &&
+        isValidHelpCategory(data.categoryId) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 500 &&
+        data.stepsText is string && data.stepsText.size() >= 1 && data.stepsText.size() <= 10000 &&
+        data.keywords is string && data.keywords.size() <= 300 &&
+        data.status in ['published', 'draft'] &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /helpArticles/{articleId} {
+      allow get, list: if isPlatformAdmin() || existing().status == 'published';
+      allow create: if isPlatformAdmin() && isValidId(articleId) &&
+        isValidHelpArticle(incoming(), articleId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isPlatformAdmin() && isValidId(articleId) &&
+        isValidHelpArticle(incoming(), articleId) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isPlatformAdmin();
+    }
+
+    function isValidHelpRequestCreate(data, requestId) {
+      return data.keys().hasOnly(['id', 'name', 'contact', 'categoryId', 'subject', 'message', 'context', 'orgId', 'storeSlug', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'name', 'contact', 'categoryId', 'subject', 'message', 'context', 'orgId', 'storeSlug', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.id == requestId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.contact is string && data.contact.size() >= 5 && data.contact.size() <= 200 &&
+        isValidHelpCategory(data.categoryId) &&
+        data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 2000 &&
+        data.context is string && data.context.size() <= 200 &&
+        data.orgId is string && data.orgId.size() <= 128 &&
+        data.storeSlug is string && data.storeSlug.size() <= 128 &&
+        data.status == 'new' &&
+        (data.createdByUid == null ||
+          (isSignedIn() && data.createdByUid == request.auth.uid)) &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    match /helpRequests/{requestId} {
+      allow get, list: if isPlatformAdmin();
+      allow create: if isValidId(requestId) &&
+        isValidHelpRequestCreate(incoming(), requestId);
+      allow update: if isPlatformAdmin() && isValidId(requestId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status in ['new', 'in_progress', 'resolved'] &&
+        incoming().updatedAt == request.time;
+      allow delete: if isPlatformAdmin();
+    }
+
     // --- 3. Users & Role Bindings ---
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (

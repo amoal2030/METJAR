@@ -86,6 +86,7 @@ import {
   siteSectionVisible,
 } from '../../services/siteContent';
 import { SiteSections } from './SiteSections';
+import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { mergeDoctors } from '../../services/doctorCatalog';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
@@ -1029,6 +1030,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           ? [{ id: 'store-booking', ar: siteLabel.bookingAr, en: siteLabel.bookingEn }]
           : []),
         { id: 'store-contact', ar: siteLabel.contactAr, en: siteLabel.contactEn },
+        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center' },
       ]
     : [
         { id: 'store-home', ar: 'الرئيسية', en: 'Home' },
@@ -1044,6 +1046,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           : []),
         { id: 'store-about', ar: 'من نحن', en: 'About' },
         { id: 'store-contact', ar: 'تواصل معنا', en: 'Contact' },
+        { id: 'help-center', ar: 'مركز المساعدة', en: 'Help center' },
       ];
 
   const renderProductCard = (
@@ -2260,6 +2263,15 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </section>
         )}
+
+        <div style={{ order: sectionOrder.contact - 0.5 }}>
+          <HelpCenterSection
+            id="help-center"
+            context={`متجر العميل — ${store.name}`}
+            orgId={org.id}
+            storeSlug={store.slug}
+          />
+        </div>
 
         {designSectionVisible(design, 'contact') && (
         <footer id="store-contact" style={{ order: sectionOrder.contact }} className="scroll-mt-32 -mx-4 border-t border-store-accent/20 bg-store-surface dark:border-stone-800 dark:bg-store-primary sm:-mx-6">

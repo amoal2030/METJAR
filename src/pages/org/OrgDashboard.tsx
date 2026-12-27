@@ -7,6 +7,7 @@ import {
   Globe,
   History,
   Home,
+  LifeBuoy,
   Image as ImageIcon,
   Layers,
   ListPlus,
@@ -47,6 +48,7 @@ import {
 } from './sections/CatalogAndMarketingSections';
 import { SiteContentSection } from './sections/SiteContentSection';
 import { MobileAppSection } from './sections/MobileAppSection';
+import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
   CustomersSection,
@@ -116,6 +118,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       // the section is shown only when it can actually load data.
       { id: 'reports', labelAr: 'التقارير', labelEn: 'Reports', icon: BarChart3, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin || (hasPermission('reports.view') && hasPermission('orders.view')) },
       { id: 'org_settings', labelAr: 'إعدادات المؤسسة', labelEn: 'Organization Settings', icon: Settings, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
+      { id: 'help_center', labelAr: 'مركز المساعدة', labelEn: 'Help Center', icon: LifeBuoy, groupAr: 'المساعدة', groupEn: 'Help', allowed: true },
     ];
     return items.filter((i) => i.allowed);
   }, [isOrgAdmin, hasPermission, newOrdersCount, org?.businessType]);
@@ -308,6 +311,13 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       {currentSection === 'domains' && <DomainsSection org={org} store={store} />}
       {currentSection === 'reports' && <ReportsSection org={org} />}
       {currentSection === 'org_settings' && <OrgSettingsSection org={org} />}
+      {currentSection === 'help_center' && (
+        <HelpCenterSection
+          context={`${isOrgAdmin ? 'لوحة مدير المؤسسة' : 'لوحة الموظف'} — ${org.name}`}
+          orgId={org.id}
+          storeSlug={store.slug}
+        />
+      )}
     </DashboardLayout>
   );
 };

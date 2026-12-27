@@ -8,6 +8,7 @@ import {
   GitBranch,
   Eye,
   LayoutDashboard,
+  LifeBuoy,
   Inbox,
   MailPlus,
   MapPin,
@@ -51,6 +52,7 @@ import { resolveBusinessType } from '../../services/businessTypes';
 import { subscriptionLabelAr, subscriptionState } from '../../services/subscription';
 import { OrganizationDetail } from './OrganizationDetail';
 import { PlatformAnnouncementsAdmin } from '../../components/platform/PlatformAnnouncements';
+import { HelpCenterAdmin } from '../../components/help/HelpCenterAdmin';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
 
 interface PlatformAdminDashboardProps {
@@ -312,6 +314,12 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       labelAr: 'الاشتراكات والفوترة',
       labelEn: 'Subscriptions',
       icon: CreditCard,
+    },
+    {
+      id: 'helpCenter',
+      labelAr: 'مركز المساعدة',
+      labelEn: 'Help Center',
+      icon: LifeBuoy,
     },
     { id: 'settings', labelAr: 'إعدادات المنصة', labelEn: 'Platform Settings', icon: Settings },
   ];
@@ -1025,6 +1033,8 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
       )}
 
       {activeSection === 'announcements' && <PlatformAnnouncementsAdmin />}
+
+      {activeSection === 'helpCenter' && <HelpCenterAdmin />}
 
       {activeSection === 'managers' && (
         <div className="space-y-6">
