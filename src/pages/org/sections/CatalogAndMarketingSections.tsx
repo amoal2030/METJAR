@@ -62,6 +62,10 @@ import {
   doctorExtra,
   withDoctorExtras,
 } from '../../../services/doctorCatalog';
+import {
+  ALLERGENS, allergenLabel, isFoodBusiness, productAllergens,
+  stripAllergenMarker, withAllergenMarker,
+} from '../../../services/restaurantPlan';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
@@ -655,6 +659,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [barcode, setBarcode] = useState('');
+  const [allergens, setAllergens] = useState<string[]>([]);
   const [specialty, setSpecialty] = useState('');
   const [doctorQual, setDoctorQual] = useState('');
   const [doctorExp, setDoctorExp] = useState('');
@@ -672,13 +677,14 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setEditing(prod ?? null);
     setName(prod?.name ?? '');
     // The barcode marker never shows in the description field.
-    setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripBarcodeMarker(prod?.description));
+    setDescription(isHospital ? stripSpecialtyMarker(prod?.description) : stripAllergenMarker(stripBarcodeMarker(prod?.description)));
     setSpecialty(doctorSpecialty(prod?.description));
     setDoctorQual(doctorExtra(prod?.description, 'qualifications'));
     setDoctorExp(doctorExtra(prod?.description, 'experienceYears'));
     setDoctorHours(doctorExtra(prod?.description, 'clinicHours'));
     setDoctorLang(doctorExtra(prod?.description, 'languages'));
     setBarcode(productBarcode(prod?.description));
+    setAllergens(productAllergens(prod?.description));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
     setImageDataUrl(prod?.imageDataUrl ?? null);
@@ -721,8 +727,10 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               clinicHours: doctorHours, languages: doctorLang,
             })
           : profile.barcode
-            ? withBarcodeMarker(description, barcode)
-            : withBarcodeMarker(description, productBarcode(editing?.description)),
+            ? withBarcodeMarker(withAllergenMarker(description, allergens), barcode)
+            : withBarcodeMarker(
+                withAllergenMarker(description, isFoodBusiness(profile.id) ? allergens : productAllergens(editing?.description)),
+                productBarcode(editing?.description)),
         imageDataUrl,
         basePrice: isHospital ? 0 : Number(basePrice) || 0,
         categoryId,
@@ -894,13 +902,18 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                         : t(language, isHospital ? 'غير متاح للحجز' : 'غير متوفر', isHospital ? 'Not available' : 'Unavailable')}
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
-                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{isHospital ? stripSpecialtyMarker(prod.description) : stripBarcodeMarker(prod.description)}</p>
+                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{isHospital ? stripSpecialtyMarker(prod.description) : stripAllergenMarker(stripBarcodeMarker(prod.description))}</p>
                     <span className="mt-1.5 me-1.5 inline-block rounded-full bg-[#C9A227]/15 text-[#8A6508] dark:text-[#C9A227] px-2 py-0.5 text-[11px] font-bold">
                       {productScopeLabelAr({ product: prod, branches, overrides: db.branchOverrides })}
                     </span>
                     {profile.barcode && productBarcode(prod.description) && (
                       <span className="mt-1.5 inline-block rounded-full bg-stone-100 dark:bg-stone-800 px-2 py-0.5 text-[11px] font-mono-num" dir="ltr">
                         {t(language, 'باركود', 'Barcode')}: {productBarcode(prod.description)}
+                      </span>
+                    )}
+                    {productAllergens(prod.description).length > 0 && (
+                      <span className="mt-1.5 inline-block rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 px-2 py-0.5 text-[11px] font-bold">
+                        {t(language, 'يحتوي على', 'Contains')}: {productAllergens(prod.description).map((id) => allergenLabel(id, language)).join('، ')}
                       </span>
                     )}
                   </div>
@@ -1047,6 +1060,28 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
             />
           </div>
+
+          {isFoodBusiness(profile.id) && (
+            <fieldset className="rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-stone-950 p-3.5">
+              <legend className="px-1 text-sm font-black">{t(language, 'مكونات الحساسية في هذا الطبق', 'Allergens in this dish')}</legend>
+              <p className="mb-2.5 text-[11px] text-stone-500">
+                {t(language, 'اختر ما يحتويه الطبق؛ تظهر شاراته للعميل ويستطيع تصفية المنيو «بدون مكسرات» مثلاً. اتركها فارغة إن لم يحتوِ شيئاً منها.',
+                  'Pick what the dish contains; customers see badges and can filter the menu, e.g. “without nuts”. Leave empty if none.')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {ALLERGENS.map((a) => {
+                  const checked = allergens.includes(a.id);
+                  return (
+                    <button key={a.id} type="button" aria-pressed={checked}
+                      onClick={() => setAllergens(checked ? allergens.filter((x) => x !== a.id) : [...allergens, a.id])}
+                      className={`rounded-full border-2 px-3.5 py-1.5 text-xs font-black ${checked ? 'border-amber-500 bg-amber-400 text-stone-900' : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900'}`}>
+                      {checked ? '✓ ' : ''}{language === 'ar' ? a.ar : a.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
 
           {profile.barcode && (
             <div>

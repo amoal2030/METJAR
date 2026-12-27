@@ -35,6 +35,7 @@ import {
 import { ORDER_STATUS_LABELS } from '../../../utils/i18n';
 import { storefrontUrl } from '../../../utils/storefrontRouting';
 import { catalogTerms, resolveBusinessType } from '../../../services/businessTypes';
+import { MenuQrCard } from '../../../components/org/MenuQrCard';
 import {
   SUBSCRIPTION_PLANS,
   createServiceRequest,
@@ -1309,7 +1310,8 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   const branches = db.branches.filter((b) => b.orgId === org.id);
-  const storeName = db.stores.find((s) => s.orgId === org.id)?.name;
+  const orgStore = db.stores.find((s) => s.orgId === org.id);
+  const storeName = orgStore?.name;
   const isFirstBranch = branches.length === 0;
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Branch | null>(null);
@@ -1432,6 +1434,16 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
         <p className="text-xs text-stone-500 leading-relaxed">
           {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ينشئه صاحب مِتجار بعد الدفع، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم في الطلب.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), created by the METJAR owner after payment, starting empty unless you choose sync in the request.')}
         </p>
+      )}
+
+      {orgStore && (
+        <MenuQrCard
+          language={language}
+          storeName={orgStore.name}
+          storeSlug={orgStore.slug}
+          branches={branches}
+          showToast={showToast}
+        />
       )}
 
       {branches.length === 0 ? (

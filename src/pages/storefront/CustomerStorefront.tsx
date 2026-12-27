@@ -86,6 +86,11 @@ import {
   siteSectionVisible,
 } from '../../services/siteContent';
 import { SiteSections } from './SiteSections';
+import { RestaurantExtras } from './RestaurantExtras';
+import {
+  allergenLabel, catalogAllergens, isFoodBusiness, productAllergens,
+  productWithoutAllergens, stripAllergenMarker, whatsappNumberForPhone,
+} from '../../services/restaurantPlan';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { mergeDoctors } from '../../services/doctorCatalog';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
@@ -186,10 +191,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   }, [db.branches, org, resolved, liveCatalogLoaded]);
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
+  // Menu QR for one branch opens ?branch=<id> (محمد 2026-12-27).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('branch');
+    if (wanted && branches.some((b) => b.id === wanted) && selectedBranchId !== wanted) {
+      setSelectedBranchId(wanted);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branches.map((b) => b.id).join(',')]);
   const activeBranch = branches.find((b) => b.id === selectedBranchId) ?? branches[0];
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [excludedAllergens, setExcludedAllergens] = useState<string[]>([]);
   const [highlightedOfferId, setHighlightedOfferId] = useState<string | null>(null);
   const [activeProductModal, setActiveProductModal] = useState<Product | null>(null);
 
@@ -484,12 +498,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     .filter(({ pricing }) => pricing.isAvailableInBranch);
 
   const visibleBranchProducts = allBranchProducts.filter(({ product }) => {
+    if (!productWithoutAllergens(product.description, excludedAllergens)) return false;
     if (selectedCategoryId !== 'all' && product.categoryId !== selectedCategoryId) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       return (
         product.name.toLowerCase().includes(q) ||
-        stripBarcodeMarker(product.description).toLowerCase().includes(q) ||
+        stripAllergenMarker(stripBarcodeMarker(product.description)).toLowerCase().includes(q) ||
         // Grocery/pharmacy shelves are searched by barcode too; other
         // types (a buffet above all) never match on a barcode.
         (profile.barcode && productBarcode(product.description).toLowerCase().includes(q))
@@ -1126,9 +1141,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       <div className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex-1">
           <h3 className={`text-base font-black leading-7 ${cardLayout === 'royal' || cardLayout === 'modern' ? 'text-stone-50' : 'text-store-primary dark:text-white'}`}>{product.name}</h3>
-          {stripBarcodeMarker(product.description) ? (
+          {stripAllergenMarker(stripBarcodeMarker(product.description)) ? (
             <p className="mt-1 line-clamp-2 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
-              {stripBarcodeMarker(product.description)}
+              {stripAllergenMarker(stripBarcodeMarker(product.description))}
             </p>
           ) : (
             <p className="mt-1 text-xs leading-6 text-[#6B6252] dark:text-stone-400">
@@ -1145,6 +1160,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-store-surface px-2.5 py-1 text-[11px] font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">
               <Barcode className="h-3.5 w-3.5" />
               <span dir="ltr" className="font-mono-num">{productBarcode(product.description)}</span>
+            </span>
+          )}
+          {productAllergens(product.description).length > 0 && (
+            <span className="mt-2 flex flex-wrap gap-1.5" aria-label={t(language, 'مكونات الحساسية', 'Allergens')}>
+              <span className="text-[11px] font-black text-amber-700 dark:text-amber-300">{t(language, 'يحتوي على:', 'Contains:')}</span>
+              {productAllergens(product.description).map((id) => (
+                <span key={id} className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                  {allergenLabel(id, language)}
+                </span>
+              ))}
             </span>
           )}
         </div>
@@ -1984,17 +2009,46 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             </div>
           </div>
 
+          {isFoodBusiness(profile.id) && catalogAllergens(allBranchProducts.map((i) => i.product.description)).length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-5 lg:col-span-2" role="group"
+              aria-label={t(language, 'تصفية المنيو حسب الحساسية', 'Filter menu by allergen')}>
+              <span className="text-xs font-black text-amber-700 dark:text-amber-300">
+                {t(language, 'حساسية؟ اعرض الأطباق:', 'Allergy? Show dishes:')}
+              </span>
+              {catalogAllergens(allBranchProducts.map((i) => i.product.description)).map((a) => {
+                const excluded = excludedAllergens.includes(a.id);
+                return (
+                  <button key={a.id} type="button" aria-pressed={excluded}
+                    onClick={() => setExcludedAllergens(excluded
+                      ? excludedAllergens.filter((x) => x !== a.id)
+                      : [...excludedAllergens, a.id])}
+                    className={`rounded-full border-2 px-3.5 py-1.5 text-xs font-black transition ${excluded
+                      ? 'border-amber-500 bg-amber-400 text-stone-900'
+                      : 'border-store-accent/25 bg-white hover:border-amber-400 dark:border-stone-700 dark:bg-stone-900'}`}>
+                    {excluded ? '✓ ' : ''}{t(language, `بدون ${a.ar}`, `Without ${a.en.toLowerCase()}`)}
+                  </button>
+                );
+              })}
+              {excludedAllergens.length > 0 && (
+                <button type="button" onClick={() => setExcludedAllergens([])}
+                  className="text-xs font-black text-store-accent-ink underline dark:text-store-accent">
+                  {t(language, 'إلغاء التصفية', 'Clear filter')}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="pt-8 lg:col-span-2">
             {visibleBranchProducts.length === 0 ? (
               <div className="rounded-[1.4rem] border border-dashed border-store-accent/50 bg-white px-6 py-14 text-center dark:bg-stone-900">
                 <Search className="mx-auto h-10 w-10 text-store-accent" />
                 <h3 className="mt-4 text-lg font-black">
-                  {searchQuery.trim() || selectedCategoryId !== 'all'
+                  {searchQuery.trim() || selectedCategoryId !== 'all' || excludedAllergens.length > 0
                     ? t(language, 'لا نتائج مطابقة', 'No matching results')
                     : t(language, `لا عناصر بعد في ${profile.catalogAr}`, `Nothing yet in ${profile.catalogEn.toLowerCase()}`)}
                 </h3>
                 <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#6B6252] dark:text-stone-400">
-                  {searchQuery.trim() || selectedCategoryId !== 'all'
+                  {searchQuery.trim() || selectedCategoryId !== 'all' || excludedAllergens.length > 0
                     ? profile.barcode
                       ? t(language, 'جرّب اسماً أو رقم باركود آخر، أو اعرض كل التصنيفات.', 'Try another name or barcode, or view all categories.')
                       : t(language, 'جرّب كلمة بحث أخرى أو اعرض كل التصنيفات.', 'Try another search or view all categories.')
@@ -2004,12 +2058,13 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                         `${profile.catalogEn} appears here once items are added and enabled for this branch.`
                       )}
                 </p>
-                {(searchQuery.trim() || selectedCategoryId !== 'all') && (
+                {(searchQuery.trim() || selectedCategoryId !== 'all' || excludedAllergens.length > 0) && (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
                       setSelectedCategoryId('all');
+                      setExcludedAllergens([]);
                     }}
                     className="mt-5 rounded-full bg-store-primary px-6 py-2.5 text-xs font-black text-store-accent-on-primary"
                   >
@@ -2029,7 +2084,21 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </>
         )}
 
-        {/* Org-added banner (shape editor) */}
+        {/* Restaurant plan: table booking + branch maps. */}
+        {isFoodBusiness(profile.id) && (
+          <RestaurantExtras
+            language={language}
+            orgId={org.id}
+            storeName={store.name}
+            profileId={profile.id}
+            branches={branches}
+            activeBranch={activeBranch ?? null}
+            mapUrl={siteContent.mapUrl}
+            whatsappFor={(branch) => whatsappNumberForPhone(branch?.phone)}
+            orderBase={sectionOrder.rest + 2}
+            onToast={showToast}
+          />
+        )}
 
         {/* Org-added banner (shape editor) */}
         {designSectionVisible(design, 'banner') && (design.bannerTitle || design.bannerText || design.bannerImageUrl) && (
@@ -2393,7 +2462,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         onClose={() => setActiveProductModal(null)}
         title={activeProductModal?.name ?? ''}
         subtitle={
-          activeProductModal ? stripBarcodeMarker(activeProductModal.description) || undefined : undefined
+          activeProductModal ? stripAllergenMarker(stripBarcodeMarker(activeProductModal.description)) || undefined : undefined
         }
       >
         {activeProductModal && !activeBranch && (
@@ -2427,6 +2496,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-full h-52 object-cover rounded-xl"
               />
+            )}
+            {productAllergens(activeProductModal.description).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 dark:bg-stone-950">
+                <span className="text-xs font-black text-amber-800 dark:text-amber-200">
+                  {t(language, 'مكونات الحساسية — يحتوي على:', 'Allergens — contains:')}
+                </span>
+                {productAllergens(activeProductModal.description).map((id) => (
+                  <span key={id} className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-900">
+                    {allergenLabel(id, language)}
+                  </span>
+                ))}
+              </div>
             )}
             {profile.barcode && productBarcode(activeProductModal.description) && (
               <div className="inline-flex items-center gap-1.5 rounded-full bg-store-surface px-3 py-1.5 text-xs font-bold text-store-accent-ink dark:bg-stone-800 dark:text-store-accent">

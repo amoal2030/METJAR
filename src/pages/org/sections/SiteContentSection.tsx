@@ -766,6 +766,7 @@ const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, { ar: string; en: str
  * WhatsApp and this list explains that honestly. */
 export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boolean }> = ({ org, embedded }) => {
   const { language } = useTheme();
+  const isHospital = resolveBusinessType(org.businessType).appointments;
   const { showToast } = useToast();
   const [items, setItems] = useState<AppointmentRequest[]>([]);
   const [error, setError] = useState('');
@@ -804,7 +805,7 @@ export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boole
         </h2>
         )}
         <p className="mt-1 text-sm leading-7 text-stone-500 dark:text-stone-400">
-          {t(language, 'طلبات حجز المواعيد من موقعك. الموعد لا يُعدّ مؤكداً إلا بعد تأكيدك أنت للمريض.', 'Booking requests from your site. An appointment is only confirmed once you confirm it with the patient.')}
+          {t(language, isHospital ? 'طلبات حجز المواعيد من موقعك. الموعد لا يُعدّ مؤكداً إلا بعد تأكيدك أنت للمريض.' : 'طلبات حجز الطاولات والرسائل من موقعك. الحجز لا يُعدّ مؤكداً إلا بعد تأكيدك أنت للضيف.', isHospital ? 'Booking requests from your site. An appointment is only confirmed once you confirm it with the patient.' : 'Table bookings and messages from your site. A booking is only confirmed once you confirm it with the guest.')}
         </p>
       </div>
       {error && (
@@ -815,8 +816,8 @@ export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boole
       {!error && items.length === 0 && (
         <EmptyState
           icon={CalendarClock}
-          title={t(language, 'لا طلبات مواعيد بعد', 'No appointment requests yet')}
-          description={t(language, 'عندما يملأ مريض نموذج الحجز في موقعك سيظهر طلبه هنا ويصلك واتساب الفرع.', 'When a patient fills the booking form on your site, the request appears here and on branch WhatsApp.')}
+          title={t(language, isHospital ? 'لا طلبات مواعيد بعد' : 'لا طلبات حجز بعد', isHospital ? 'No appointment requests yet' : 'No booking requests yet')}
+          description={t(language, isHospital ? 'عندما يملأ مريض نموذج الحجز في موقعك سيظهر طلبه هنا ويصلك واتساب الفرع.' : 'عندما يحجز عميل طاولة من موقعك سيظهر طلبه هنا ويصلك واتساب الفرع.', isHospital ? 'When a patient fills the booking form on your site, the request appears here and on branch WhatsApp.' : 'When a customer books a table on your site, the request appears here and on branch WhatsApp.')}
         />
       )}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -852,7 +853,7 @@ export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boole
               )}
               {item.message && (
                 <div className="col-span-2">
-                  <dt className="text-xs font-black text-stone-400">{t(language, 'رسالة المريض', 'Patient message')}</dt>
+                  <dt className="text-xs font-black text-stone-400">{t(language, isHospital ? 'رسالة المريض' : 'ملاحظة الضيف', isHospital ? 'Patient message' : 'Guest note')}</dt>
                   <dd className="mt-0.5 leading-7">{item.message}</dd>
                 </div>
               )}
@@ -876,7 +877,7 @@ export const AppointmentsSection: React.FC<{ org: Organization; embedded?: boole
                 rel="noreferrer"
                 className="rounded-full bg-[#171512] px-4 py-2 text-xs font-black text-white transition hover:bg-[#8A6508] dark:bg-[#C9A227] dark:text-[#171512]"
               >
-                {t(language, 'واتساب المريض', 'WhatsApp patient')}
+                {t(language, isHospital ? 'واتساب المريض' : 'واتساب الضيف', isHospital ? 'WhatsApp patient' : 'WhatsApp guest')}
               </a>
             </div>
           </article>
