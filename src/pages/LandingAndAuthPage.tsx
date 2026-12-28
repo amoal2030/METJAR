@@ -1060,7 +1060,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             {t(language, 'باقات الاشتراك في مِتجار', 'METJAR Subscription Plans')}
           </h2>
           <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
-            {t(language, 'للمطاعم والمقاهي والسوبرماركت ومتاجر التجزئة. ابدأ بتجربة مجانية 15 يوماً، والأسعار شهرية قبل ضريبة القيمة المضافة إن انطبقت، ودون أجهزة كاشير POS في أي باقة.', 'For restaurants, cafes, supermarkets and retail stores. Start with a 15-day free trial; monthly prices before VAT if applicable, with no POS cashier devices in any plan.')}
+            {t(language, 'للمطاعم والمقاهي والسوبرماركت ومتاجر التجزئة. ابدأ بتجربة مجانية 15 يوماً، والأسعار شهرية قبل ضريبة القيمة المضافة إن انطبقت، والكاشير POS خدمة إضافية مدفوعة 40 ر.س شهرياً ليست مشمولة في أي باقة.', 'For restaurants, cafes, supermarkets and retail stores. Start with a 15-day free trial; monthly prices before VAT if applicable, with the POS cashier as a paid add-on at 40 SAR/month, not included in any plan.')}
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -1111,7 +1111,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         <div className="mt-6 rounded-2xl border border-[#E8E0CF] dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
           <h3 className="font-bold text-[#171512] dark:text-white">{t(language, 'شروط الاشتراك', 'Subscription terms')}</h3>
           <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm text-stone-600 dark:text-stone-400">
-            {(language === 'ar' ? PLAN_TERMS_AR : PLAN_TERMS_EN).map((term) => (
+            {(language === 'ar' ? PLAN_TERMS_AR : PLAN_TERMS_EN).map((term) => term.replace('40', String(db.platformSettings.posFeeSarMonthly ?? 40))).map((term) => (
               <li key={term} className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 mt-0.5 text-[#C9A227] shrink-0" />{term}
               </li>

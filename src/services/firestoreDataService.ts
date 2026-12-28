@@ -1370,6 +1370,11 @@ export async function deleteBannerDoc(orgId: string, bannerId: string): Promise<
  * key sets; server-timestamp fields use serverTimestamp() because the
  * rules require them to equal request.time.
  */
+export function normalizePosFeeSar(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 100000 ? Math.round(n) : 40;
+}
+
 export function platformSettingsToFirestore(
   settings: PlatformSettings,
   updatedAt: unknown = serverTimestamp()
@@ -1392,6 +1397,11 @@ export function platformSettingsToFirestore(
     defaultCurrency: settings.defaultCurrency.trim(),
     maintenanceMode: settings.maintenanceMode,
     announcementSlideSeconds: normalizeAnnouncementSlideSeconds(settings.announcementSlideSeconds),
+    // Prepared rules accept posFeeSarMonthly; until they are published
+    // omit the default (40) so other settings saves keep working.
+    ...(normalizePosFeeSar(settings.posFeeSarMonthly) !== 40
+      ? { posFeeSarMonthly: normalizePosFeeSar(settings.posFeeSarMonthly) }
+      : {}),
     updatedAt,
   };
 }
@@ -1407,6 +1417,7 @@ export function platformSettingsFromFirestore(
     defaultCurrency: asString(d.defaultCurrency, 'SAR'),
     maintenanceMode: asBool(d.maintenanceMode),
     announcementSlideSeconds: normalizeAnnouncementSlideSeconds(d.announcementSlideSeconds),
+    posFeeSarMonthly: normalizePosFeeSar(d.posFeeSarMonthly),
   };
 }
 
@@ -2725,7 +2736,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
 
 export const PLAN_TERMS_AR: string[] = [
   'تجربة مجانية 15 يوماً لكل متجر جديد.',
-  'لا توجد أجهزة كاشير POS في أي باقة.',
+  'الكاشير POS خدمة إضافية مدفوعة: 40 ر.س شهرياً، ليست مشمولة في أي باقة، وتُفعَّل بطلب بعد الدفع. لا تشمل أجهزة كاشير.',
   'الأسعار شهرية وقبل ضريبة القيمة المضافة إن انطبقت.',
   'كل متجر يبدأ فارغاً، وصاحب النشاط يضيف منتجاته.',
   'بيانات كل مؤسسة مستقلة عن غيرها.',
@@ -2733,7 +2744,7 @@ export const PLAN_TERMS_AR: string[] = [
 ];
 export const PLAN_TERMS_EN: string[] = [
   '15-day free trial for every new store.',
-  'No POS cashier devices in any plan.',
+  'The POS cashier is a paid add-on: 40 SAR/month, not included in any plan, activated on request after payment. Cashier devices are not included.',
   'Monthly prices, before VAT if applicable.',
   'Every store starts empty; the owner adds their products.',
   'Each organization\'s data is fully independent.',
@@ -2932,7 +2943,8 @@ export type ServiceRequestKind =
   | 'auto_images'
   | 'premium_template'
   | 'custom_template'
-  | 'mobile_app';
+  | 'mobile_app'
+  | 'pos_cashier';
 export type ServiceRequestStatus = 'pending' | 'approved' | 'rejected' | 'activated' | 'used';
 
 export interface ServiceRequest {
@@ -2952,7 +2964,7 @@ function serviceRequestFromFirestore(id: string, data: DocumentData): ServiceReq
   return {
     id,
     orgId: asString(d.orgId),
-    kind: (['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app'].includes(
+    kind: (['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app', 'pos_cashier'].includes(
       d.kind as string
     )
       ? d.kind

@@ -166,3 +166,43 @@ export function mobileAppStatusLabelAr(status: string): string {
     : status === 'activated' ? 'نُشر التطبيق'
     : status === 'rejected' ? 'مرفوض' : status;
 }
+
+/** POS cashier add-on (محمد 2026-12-28): a paid extra service for
+ * EVERY activity at 40 SAR/month, request-only like the extra
+ * branch — the organization requests it, محمد activates it from his
+ * panel after payment, never self-activated. Organizations that
+ * already existed before this decision keep the cashier open
+ * (grandfathered) so nobody is locked suddenly without notice. */
+export const POS_FEE_SAR_MONTHLY = 40;
+export const POS_FEE_LABEL_AR = `${POS_FEE_SAR_MONTHLY} ر.س شهرياً`;
+export const POS_GRANDFATHER_BEFORE = '2026-12-28';
+
+export type PosAccess = 'grandfathered' | 'activated' | 'pending' | 'none';
+export function posAccess(
+  orgCreatedAt: string | undefined,
+  requests: { kind: string; status: string }[]
+): PosAccess {
+  if (requests.some((r) => r.kind === 'pos_cashier' && r.status === 'activated')) return 'activated';
+  if (orgCreatedAt && orgCreatedAt.slice(0, 10) < POS_GRANDFATHER_BEFORE) return 'grandfathered';
+  if (requests.some((r) => r.kind === 'pos_cashier' && (r.status === 'pending' || r.status === 'approved'))) return 'pending';
+  return 'none';
+}
+export function posRequestDetails(feeSar: number = POS_FEE_SAR_MONTHLY): string {
+  return `طلب تفعيل الكاشير POS (خدمة إضافية ${feeSar} ر.س شهرياً) · يُفعَّل بعد الدفع وتفعيل صاحب مِتجار`;
+}
+export function posRequestUrl(input: { orgName: string; storeName?: string; feeSar?: number }): string {
+  const fee = input.feeSar ?? POS_FEE_SAR_MONTHLY;
+  return whatsappRequestUrl([
+    'طلب تفعيل الكاشير POS في مِتجار',
+    `المؤسسة: ${input.orgName}`,
+    ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
+    `الرسوم: ${fee} ر.س شهرياً (خدمة إضافية، ليست ضمن الباقة)`,
+    'أرجو التفعيل بعد إتمام الدفع.',
+  ]);
+}
+export function posStatusLabelAr(status: string): string {
+  return status === 'pending' ? 'بانتظار الدفع'
+    : status === 'approved' ? 'بانتظار تفعيل صاحب مِتجار'
+    : status === 'activated' ? 'الكاشير مفعّل'
+    : status === 'rejected' ? 'مرفوض' : status;
+}

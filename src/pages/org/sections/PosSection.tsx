@@ -15,7 +15,13 @@ import {
   posNotes, posTerms, productStock, productUnit, shiftTotals, smartSearchMatch,
   stripGroceryMarkers, unitLabel, type PosPayment,
 } from '../../../services/groceryPos';
-import { createAppointmentRequest } from '../../../services/firestoreDataService';
+import {
+  createAppointmentRequest, createServiceRequest, subscribeOrgServiceRequests,
+  type ServiceRequest,
+} from '../../../services/firestoreDataService';
+import {
+  posAccess, posRequestDetails, posRequestUrl, posStatusLabelAr,
+} from '../../../services/serviceRequests';
 import { generateId } from '../../../services/storageService';
 import { GroceryTools } from './GroceryTools';
 
@@ -54,7 +60,7 @@ function printReceipt(title: string, lines: string[], footer: string) {
 interface Shift { id: string; openedAt: string; openingCash: number; cashier: string }
 interface CartLine { productId: string; qty: number }
 
-export const PosSection: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
+const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
   const { language } = useTheme();
   const { db, session, placeCustomerOrder, updateOrderStatus, saveProduct } = usePlatform();
   const { showToast } = useToast();
@@ -644,3 +650,91 @@ const HospitalBilling: React.FC<{
   );
 };
 
+
+/**
+ * POS is a paid add-on (محمد 2026-12-28, 40 SAR/month): a new
+ * organization requests it and it opens only after payment and the
+ * platform owner's activation — no self-activation. Organizations
+ * that already existed keep it open (grandfathered, with a notice)
+ * so nobody is locked suddenly.
+ */
+export const PosSection: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
+  const { language } = useTheme();
+  const { db, session } = usePlatform();
+  const { showToast } = useToast();
+  const [requests, setRequests] = useState<ServiceRequest[] | null>(null);
+  const [sending, setSending] = useState(false);
+  const fee = db.platformSettings.posFeeSarMonthly ?? 40;
+  const isManager = session?.role === 'organization_manager';
+
+  useEffect(() => {
+    try {
+      return subscribeOrgServiceRequests(org.id, setRequests, () => setRequests([]));
+    } catch {
+      setRequests([]);
+      return undefined;
+    }
+  }, [org.id]);
+
+  const access = posAccess(org.createdAt, requests ?? []);
+  if (requests === null && access !== 'grandfathered') {
+    return <div className={cardClass}>{t(language, 'جارٍ التحقق من تفعيل الكاشير…', 'Checking cashier activation…')}</div>;
+  }
+  if (access === 'activated' || access === 'grandfathered') {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-[#E8D9A8] bg-[#FBF6E3] px-4 py-3 text-sm font-bold text-[#6B5200] dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          {access === 'activated'
+            ? t(language, `الكاشير POS مفعّل لمؤسستك (خدمة إضافية ${fee} ر.س شهرياً).`, `POS cashier is activated for your organization (add-on ${fee} SAR/month).`)
+            : t(language, `الكاشير مفتوح لمؤسستك الحالية ولن يُقفل فجأة. للمؤسسات الجديدة هو خدمة إضافية مدفوعة ${fee} ر.س شهرياً تُفعَّل بطلب بعد الدفع.`, `The cashier stays open for your existing organization and will not lock suddenly. For new organizations it is a paid add-on at ${fee} SAR/month, activated on request after payment.`)}
+        </div>
+        <PosCashierInner org={org} store={store} />
+      </div>
+    );
+  }
+
+  const latest = (requests ?? []).find((r) => r.kind === 'pos_cashier');
+  const requestPos = async () => {
+    setSending(true);
+    let recorded = true;
+    try {
+      await createServiceRequest({
+        orgId: org.id, kind: 'pos_cashier', amountSar: fee,
+        details: posRequestDetails(fee), createdByUid: session?.userId ?? '',
+      });
+    } catch { recorded = false; }
+    setSending(false);
+    showToast(recorded
+      ? t(language, 'سُجّل طلبك: بانتظار الدفع ثم تفعيل صاحب مِتجار. الكاشير لا يعمل قبل التفعيل.', 'Request recorded: awaiting payment, then owner activation. The cashier stays off until then.')
+      : t(language, 'تعذر تسجيل الطلب في المنصة الآن؛ أرسله واتساب وسيُفعَّل بعد الدفع.', 'Could not record the request in the platform now; send it on WhatsApp and it activates after payment.'),
+    recorded ? 'success' : 'error');
+    window.open(posRequestUrl({ orgName: org.name, storeName: store.name, feeSar: fee }), '_blank', 'noopener');
+  };
+
+  return (
+    <div className={`${cardClass} mx-auto max-w-xl space-y-4 text-center`}>
+      <ScanBarcode className="mx-auto h-12 w-12 text-[#C9A227]" />
+      <h2 className="text-xl font-black">{t(language, 'الكاشير POS خدمة إضافية مدفوعة', 'POS cashier is a paid add-on')}</h2>
+      <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+        {t(language,
+          `الكاشير والمزامنة اللحظية للمخزون ليستا ضمن باقتك. الرسوم ${fee} ر.س شهرياً، وتُفعَّل لمؤسستك بعد الدفع وتفعيل صاحب مِتجار من لوحته — لا تفعيل ذاتياً.`,
+          `The cashier and live stock sync are not in your plan. The fee is ${fee} SAR/month, activated for your organization after payment and owner activation — no self-activation.`)}
+      </p>
+      {latest && (
+        <p className="rounded-xl bg-[#FAF7F0] px-4 py-3 text-sm font-black dark:bg-stone-950">
+          {t(language, 'حالة طلبك:', 'Your request status:')} {posStatusLabelAr(latest.status)}
+        </p>
+      )}
+      {isManager ? (
+        <button type="button" disabled={sending || access === 'pending'} onClick={() => void requestPos()}
+          className="w-full rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
+          {access === 'pending'
+            ? t(language, 'طلبك مسجل — بانتظار الدفع والتفعيل', 'Request recorded — awaiting payment & activation')
+            : t(language, `اطلب تفعيل الكاشير (${fee} ر.س شهرياً)`, `Request cashier activation (${fee} SAR/month)`)}
+        </button>
+      ) : (
+        <p className="text-sm font-bold">{t(language, 'اطلب من مدير مؤسستك طلب تفعيل الكاشير.', 'Ask your organization manager to request cashier activation.')}</p>
+      )}
+    </div>
+  );
+};

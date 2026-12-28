@@ -133,7 +133,7 @@ service cloud.firestore {
     // --- Validation Blueprints (Pure shape/type/bound checks; no existing()/diff()) ---
     function isValidPlatformSettings(data) {
       return data.keys().hasAll(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'updatedAt']) &&
-        data.keys().hasOnly(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'announcementSlideSeconds', 'updatedAt']) &&
+        data.keys().hasOnly(['platformName', 'supportEmail', 'allowPublicStoreDirectory', 'defaultCurrency', 'maintenanceMode', 'announcementSlideSeconds', 'posFeeSarMonthly', 'updatedAt']) &&
         data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120 &&
         data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 200 &&
         data.allowPublicStoreDirectory is bool &&
@@ -143,6 +143,10 @@ service cloud.firestore {
           (data.announcementSlideSeconds is int &&
             data.announcementSlideSeconds >= 2 &&
             data.announcementSlideSeconds <= 60)) &&
+        (!('posFeeSarMonthly' in data) ||
+          (data.posFeeSarMonthly is number &&
+            data.posFeeSarMonthly >= 0 &&
+            data.posFeeSarMonthly <= 100000)) &&
         data.updatedAt == request.time;
     }
 
@@ -948,7 +952,7 @@ service cloud.firestore {
         data.keys().hasAll(['id', 'orgId', 'kind', 'amountSar', 'details', 'status', 'createdByUid', 'createdAt', 'updatedAt']) &&
         data.id == reqId &&
         isValidId(data.orgId) &&
-        data.kind in ['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app'] &&
+        data.kind in ['extra_branch', 'auto_images', 'premium_template', 'custom_template', 'mobile_app', 'pos_cashier'] &&
         (data.amountSar == null || (data.amountSar is number && data.amountSar >= 0 && data.amountSar <= 100000)) &&
         data.details is string && data.details.size() <= 1000 &&
         data.status == 'pending' &&
@@ -959,7 +963,11 @@ service cloud.firestore {
 
     match /serviceRequests/{reqId} {
       allow get, list: if isPlatformAdmin() ||
-        (isSignedIn() && isOrgManager(existing().orgId));
+        (isSignedIn() && isOrgManager(existing().orgId)) ||
+        // Staff may read their org's POS activation state only, so an
+        // activated cashier opens for employees too (query must filter
+        // kind == 'pos_cashier' for list to be provable).
+        (existing().kind == 'pos_cashier' && isOrgStaffOrAdmin(existing().orgId));
       allow create: if isValidId(reqId) &&
         isValidServiceRequestCreate(incoming(), reqId) &&
         isOrgManager(incoming().orgId);

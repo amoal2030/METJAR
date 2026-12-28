@@ -983,7 +983,7 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 const template = paidTemplateById(templateIdFromDetails(req.details));
                 const isTemplate = req.kind === 'premium_template' || req.kind === 'custom_template';
                 const statusAr = req.kind === 'mobile_app' ? (req.status === 'pending' ? 'بانتظار الاتفاق والدفع' : req.status === 'approved' ? 'قيد التغليف والنشر' : req.status === 'activated' ? 'نُشر التطبيق' : 'مرفوض') : req.status === 'pending' ? 'بانتظار الدفع' : req.status === 'approved' ? 'بانتظار تفعيلك' : req.status === 'activated' ? 'مفعّل' : req.status === 'used' ? 'استُخدم' : 'مرفوض';
-                const kindAr = req.kind === 'extra_branch' ? 'طلب إضافة فرع' : req.kind === 'auto_images' ? 'طلب صور تلقائية (5 ر.س)' : req.kind === 'mobile_app' ? 'طلب تطبيق جوال' : null;
+                const kindAr = req.kind === 'extra_branch' ? 'طلب إضافة فرع' : req.kind === 'auto_images' ? 'طلب صور تلقائية (5 ر.س)' : req.kind === 'mobile_app' ? 'طلب تطبيق جوال' : req.kind === 'pos_cashier' ? `طلب تفعيل الكاشير POS (${req.amountSar ?? 40} ر.س شهرياً)` : null;
                 return (
                   <div key={req.id} className="rounded-xl border border-stone-200 dark:border-stone-800 p-4 flex flex-wrap items-center gap-3">
                     <div className="min-w-0 flex-1">
@@ -1017,6 +1017,11 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                     {req.status === 'approved' && req.kind === 'auto_images' && (
                       <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
                         {t(language, 'تفعيل تشغيل الصور مرة واحدة', 'Activate one photo run')}
+                      </button>
+                    )}
+                    {req.status === 'approved' && req.kind === 'pos_cashier' && (
+                      <button type="button" onClick={() => void handleServiceRequestStatus(req, 'activated')} className="px-4 py-2 rounded-lg bg-[#C9A227] text-[#171512] text-sm font-black hover:bg-[#A67F1A]">
+                        {t(language, 'تفعيل الكاشير للمؤسسة بعد الدفع', 'Activate cashier for organization (paid)')}
                       </button>
                     )}
                     {req.status === 'approved' && req.kind === 'mobile_app' && (
@@ -1299,6 +1304,21 @@ export const PlatformAdminDashboard: React.FC<PlatformAdminDashboardProps> = ({
                 <option value="KWD">KWD - دينار كويتي</option>
                 <option value="USD">USD - دولار أمريكي</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">
+                {t(language, 'سعر الكاشير POS الشهري (ر.س) — خدمة إضافية', 'Monthly POS cashier fee (SAR) — paid add-on')}
+              </label>
+              <input
+                type="number" min={0} step={1}
+                value={settingsDraft.posFeeSarMonthly ?? 40}
+                onChange={(e) => setSettingsDraft({ ...settingsDraft, posFeeSarMonthly: Number(e.target.value) })}
+                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3.5 py-2 text-sm"
+              />
+              <p className="mt-1 text-xs text-stone-500">
+                {t(language, 'يظهر في صفحة الباقات وطلب تفعيل الكاشير. المؤسسات الحالية لا تُقفل فجأة.', 'Shown on pricing and the cashier activation request. Existing organizations are not locked suddenly.')}
+              </p>
             </div>
 
             <label className="flex items-center gap-2.5 text-sm cursor-pointer">

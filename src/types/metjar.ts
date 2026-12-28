@@ -392,6 +392,8 @@ export interface PlatformSettings {
   maintenanceMode: boolean;
   /** Seconds between platform-announcement slides on org home (owner-set). */
   announcementSlideSeconds: number;
+  /** Monthly POS cashier add-on fee in SAR (owner-set, default 40). */
+  posFeeSarMonthly?: number;
 }
 
 export interface UserSession {
