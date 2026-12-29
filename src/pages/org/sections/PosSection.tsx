@@ -397,6 +397,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           selectedAddonIds: x.line.selectedAddonIds,
         })),
         extraDiscount: discountValue,
+        posSale: true,
       });
       // Walk the normal lifecycle: confirming decrements tracked
       // stock (sync with the storefront), completed closes the sale.

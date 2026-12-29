@@ -864,6 +864,50 @@ test('7. Orders enforce arithmetic consistency, paymentStatus lock, active org/o
   );
 });
 
+
+test('7b. POS sale by org manager/authorized employee needs no verified email; customer cannot fake cashier', async () => {
+  const posOrder = (uid: string) => ({
+    orgId: 'org_a', storeSlug: 'org_a', branchId: 'br_1', branchName: 'Branch 1',
+    customerId: uid, customerUid: uid, customerName: 'عميل الكاشير',
+    customerPhone: '0500000000', customerAddress: '', fulfillmentType: 'pickup',
+    items: [{ productId: 'prd_1', productName: 'Latte', quantity: 1, unitBasePrice: 18, optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 18, selectedOptions: [], selectedAddons: [] }],
+    subtotal: 18, discountTotal: 0, deliveryFee: 0, grandTotal: 18,
+    status: 'new', paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery',
+    notes: '[pos:cash|shift_1|sale] كاشير موقعي الإلكتروني — Manager A — دفع نقدي عند الكاشير',
+    idempotencyKey: `idem_pos_${uid}`, orderNumber: 'MJ-POS12345',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Manager A', actorRole: 'organization_manager', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  // Manager, password sign-in, email NOT verified: POS sale succeeds.
+  const mgrUnverifiedDb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_mgr'), posOrder('mgr_a_uid')));
+  // ...and may walk its lifecycle.
+  await assertSucceeds(updateDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_mgr'), {
+    status: 'confirming',
+    timeline: [...posOrder('mgr_a_uid').timeline, { status: 'confirming', timestamp: new Date().toISOString(), actorName: 'Manager A', actorRole: 'organization_manager', note: 'بيع كاشير' }],
+    updatedAt: serverTimestamp(),
+  }));
+  // Authorized employee on assigned branch, unverified: succeeds.
+  const empUnverifiedDb = testEnv.authenticatedContext('emp_a_br1_uid', {
+    email: 'emp-a1@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(doc(empUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_emp'), posOrder('emp_a_br1_uid')));
+  // Customer faking the POS marker: still rejected.
+  const pwdCustDb = testEnv.authenticatedContext('cust_pwd_uid', {
+    email: 'cust-pwd@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertFails(setDoc(doc(pwdCustDb, 'organizations', 'org_a', 'orders', 'ord_pos_fake'), posOrder('cust_pwd_uid')));
+  // Manager unverified creating a NON-POS order: still rejected.
+  await assertFails(setDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_mgr_nonpos'), {
+    ...posOrder('mgr_a_uid'), notes: '',
+  }));
+});
+
 test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
   const wrongUserDb = testEnv.authenticatedContext('wrong_uid', {
     email: 'attacker@metjar.test',

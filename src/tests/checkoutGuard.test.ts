@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkoutEligibility, ORDER_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
+import { checkoutEligibility, posSaleEligibility, ORDER_PERMISSION_DENIED_AR, POS_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
 import { addCartLine } from '../services/storefrontLogic';
 import { mapFirebaseErrorToArabic } from '../services/firebaseErrors';
 import type { UserSession } from '../types/metjar';
@@ -48,4 +48,20 @@ test('permission error never surfaces raw English', () => {
   const msg = mapFirebaseErrorToArabic(new Error('Missing or insufficient permissions.'), 'بديل');
   assert.doesNotMatch(msg, /Missing or insufficient/);
   assert.match(ORDER_PERMISSION_DENIED_AR, /سلتك محفوظة/);
+});
+
+test('POS: org manager with unverified email may sell; customer guard still blocks him as customer', () => {
+  const mgr = { ...base, role: 'organization_manager' as const, orgId: 'org1' };
+  assert.equal(posSaleEligibility(mgr, 'org1', 'br1').allowed, true);
+  assert.equal(checkoutEligibility(mgr, 'org1').allowed, false);
+  assert.equal(posSaleEligibility(mgr, 'org2', 'br1').allowed, false);
+});
+
+test('POS: authorized employee on assigned branch may sell unverified; others may not', () => {
+  const emp = { ...base, role: 'employee' as const, orgId: 'org1', branchIds: ['br1'], permissions: ['orders.update_status'] as never[] };
+  assert.equal(posSaleEligibility(emp, 'org1', 'br1').allowed, true);
+  assert.equal(posSaleEligibility(emp, 'org1', 'br2').allowed, false);
+  assert.equal(posSaleEligibility({ ...emp, permissions: [] }, 'org1', 'br1').allowed, false);
+  assert.equal(posSaleEligibility(base, 'org1', 'br1').allowed, false);
+  assert.doesNotMatch(POS_PERMISSION_DENIED_AR, /بريدك موثّق|Google/);
 });

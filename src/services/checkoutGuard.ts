@@ -57,3 +57,40 @@ export function checkoutEligibility(
 /** Arabic, customer-safe message for a denied order write. */
 export const ORDER_PERMISSION_DENIED_AR =
   'لم نتمكن من إرسال طلبك بحسابك الحالي. تأكد أن بريدك موثّق، أو سجّل الدخول بحساب Google ثم حاول مجدداً. سلتك محفوظة كما هي.';
+
+/**
+ * POS cashier sale eligibility (محمد 2026-12-29): a sale rung up by
+ * the organization's own manager, or an employee authorized for
+ * order-status work on that branch, is NOT a customer checkout, so
+ * the customer email-verification / Google guard must not block it.
+ * Identity comes from the session resolved from the users/{uid}
+ * record (never self-claimed), and firestore.rules re-checks the
+ * same record server-side for POS-marked orders only — a regular
+ * customer cannot claim to be a cashier.
+ */
+export function posSaleEligibility(
+  session: UserSession | null,
+  orgId: string,
+  branchId: string
+): CheckoutEligibility {
+  const denied: CheckoutEligibility = {
+    allowed: false,
+    reason: 'google-required',
+    messageAr:
+      'بيع الكاشير يكون بحساب مدير المؤسسة أو موظف مخوّل بتغيير حالة الطلبات في هذا الفرع. سجّل الدخول بذلك الحساب ثم حاول مجدداً. سلة البيع محفوظة كما هي.',
+  };
+  if (!session || session.orgId !== orgId) return denied;
+  if (session.role === 'organization_manager') return { allowed: true };
+  if (
+    session.role === 'employee' &&
+    session.permissions.includes('orders.update_status') &&
+    (session.branchIds.length === 0 || session.branchIds.includes(branchId))
+  ) {
+    return { allowed: true };
+  }
+  return denied;
+}
+
+/** Arabic message for a denied POS sale write (never mentions email). */
+export const POS_PERMISSION_DENIED_AR =
+  'لم نتمكن من إتمام البيع بحسابك الحالي. تأكد أن حسابك مدير هذه المؤسسة أو موظف مخوّل فيها، ثم حاول مجدداً. سلة البيع محفوظة كما هي.';

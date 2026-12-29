@@ -101,6 +101,40 @@ service cloud.firestore {
       return isPlatformAdmin() || isOrgManager(orgId) || isOrgEmployee(orgId);
     }
 
+    // POS cashier sale by the organization's OWN staff (محمد
+    // 2026-12-29): identity comes from the users/{uid} record —
+    // active manager of this org, or active employee of this org
+    // authorized for order-status work on this branch. Unlike
+    // isOrgManager/isOrgEmployee this deliberately has NO
+    // email-verified condition: a cashier sale is not a customer
+    // checkout. It is only ever combined below with a POS-marked
+    // pickup order, so a regular customer (role customer, or staff
+    // of another org) gains nothing by faking the POS marker.
+    function isOrgStaffRecord(orgId) {
+      return isStaffAuthProvider() &&
+        !hasActivePlatformAdminRecord(request.auth.uid) &&
+        isActiveUser() &&
+        userDoc().role in ['employee', 'organization_manager'] &&
+        userDoc().organizationId == orgId;
+    }
+
+    function canPosSell(orgId, branchId) {
+      return isOrgStaffRecord(orgId) && (
+        userDoc().role == 'organization_manager' ||
+        (
+          userDoc().permissions is list &&
+          'orders.update_status' in userDoc().permissions &&
+          userDoc().branchIds is list &&
+          (userDoc().branchIds.size() == 0 || (branchId in userDoc().branchIds))
+        )
+      );
+    }
+
+    function isPosOrderNotes(notes) {
+      return notes is string &&
+        notes.matches('^\\[pos:(cash|card)\\|[^|\\]]+\\|(sale|return)(\\|[^\\]]+)?\\].*');
+    }
+
     function employeeHasPermission(orgId, perm) {
       return isOrgEmployee(orgId) &&
         userDoc().permissions is list &&
@@ -1244,23 +1278,32 @@ service cloud.firestore {
           existing().customerUid == request.auth.uid ||
           isPlatformAdmin() ||
           isOrgManager(orgId) ||
-          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId))
+          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId)) ||
+          (isPosOrderNotes(existing().notes) && canPosSell(orgId, existing().branchId))
         );
 
         allow list: if isSignedIn() && (
           existing().customerUid == request.auth.uid ||
           isPlatformAdmin() ||
           isOrgManager(orgId) ||
-          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId))
+          (employeeHasPermission(orgId, 'orders.view') && employeeAssignedToBranch(orgId, existing().branchId)) ||
+          (isPosOrderNotes(existing().notes) && canPosSell(orgId, existing().branchId))
         );
 
-        // Customers must authenticate via Google ONLY; invited staff/managers of the org may also place orders via verified Email/Password or Google
+        // Customers must authenticate via Google ONLY; invited staff/managers of the org may also place orders via verified Email/Password or Google.
+        // POS exception (محمد 2026-12-29): the org's own manager, or an
+        // employee authorized for order-status work on this branch, may
+        // create a POS-marked pickup sale WITHOUT the customer
+        // email-verified condition. Staff identity is read from the
+        // users/{uid} record, never from the order, so a customer
+        // cannot claim to be a cashier by adding the POS marker.
         allow create: if isSignedIn() &&
           isValidId(orderId) &&
           (!hasUserDoc() || userDoc().isActive == true) &&
           (
             isGoogleSignIn() ||
-            (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId)
+            (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId) ||
+            (canPosSell(orgId, incoming().branchId) && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes))
           ) &&
           isOrgSubscriptionOpen(orgId) &&
           isValidOrderCreate(incoming(), orgId);
@@ -1271,7 +1314,10 @@ service cloud.firestore {
           isValidOrderShapeForUpdate(incoming(), orgId) &&
           !(existing().status in ['completed', 'cancelled']) && (
             isOrgManager(orgId) ||
-            (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId))
+            (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId)) ||
+            // POS lifecycle walk by the org's own authorized staff,
+            // POS-marked orders only, no email-verified condition.
+            (isPosOrderNotes(existing().notes) && canPosSell(orgId, existing().branchId))
           ) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt']) &&
           isValidOrderTransition(existing().status, incoming().status, existing().fulfillmentType) &&

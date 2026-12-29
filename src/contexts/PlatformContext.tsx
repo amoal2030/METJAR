@@ -52,7 +52,7 @@ import {
   signOutFirebase,
   subscribeFirebaseAuthSession,
 } from '../services/authService';
-import { checkoutEligibility, ORDER_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
+import { checkoutEligibility, posSaleEligibility, ORDER_PERMISSION_DENIED_AR, POS_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
 import { firebaseErrorCode, mapFirebaseErrorToArabic } from '../services/firebaseErrors';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { menuNameKey } from '../services/menuPdfImport';
@@ -174,6 +174,10 @@ export interface PlaceOrderInput {
   deliveryFeeOverride?: number;
   /** Manual POS discount entered by the cashier. */
   extraDiscount?: number;
+  /** True only for a sale rung up in the org's own POS cashier by its
+   *  manager/authorized employee — bypasses the CUSTOMER email/Google
+   *  checkout guard; firestore.rules re-checks the staff record. */
+  posSale?: boolean;
 }
 
 interface PlatformContextValue {
@@ -2381,8 +2385,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
   };
 
   const placeCustomerOrder = async (input: PlaceOrderInput): Promise<Order> => {
-    // Enforce authenticated Firebase Google session for customer orders
-    const eligibility = checkoutEligibility(session, input.orgId);
+    // Customer orders enforce the Google/verified-email guard; a POS
+    // sale by the org's own manager/authorized employee does not
+    // (محمد 2026-12-29) — rules re-check the staff record server-side.
+    const eligibility = input.posSale
+      ? posSaleEligibility(session, input.orgId, input.branchId)
+      : checkoutEligibility(session, input.orgId);
     if (!session || !eligibility.allowed) {
       throw new Error(eligibility.messageAr ?? 'سجّل الدخول بحساب Google لإتمام الطلب.');
     }
@@ -2493,7 +2501,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     } catch (error) {
       throw new Error(
         firebaseErrorCode(error) === 'permission-denied'
-          ? ORDER_PERMISSION_DENIED_AR
+          ? (input.posSale ? POS_PERMISSION_DENIED_AR : ORDER_PERMISSION_DENIED_AR)
           : mapFirebaseErrorToArabic(error, 'تعذر إرسال الطلب؛ تحقق من اتصالك وحاول مجدداً. سلتك محفوظة كما هي.')
       );
     }
