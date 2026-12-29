@@ -883,6 +883,12 @@ test('7b. POS sale by org manager/authorized employee needs no verified email; c
     email: 'mgr-a@metjar.test', email_verified: false,
     firebase: { sign_in_provider: 'password' },
   }).firestore();
+  // The exact UI flow first READS the not-yet-created order for
+  // idempotency; that read is denied for this manager (every
+  // allow-get branch needs an existing document or a verified
+  // manager), so saveCustomerOrder must fall through to the create
+  // instead of dying on the pre-read (محمد 2026-12-29).
+  await assertFails(getDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_mgr')));
   await assertSucceeds(setDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_mgr'), posOrder('mgr_a_uid')));
   // ...and may walk its lifecycle.
   await assertSucceeds(updateDoc(doc(mgrUnverifiedDb, 'organizations', 'org_a', 'orders', 'ord_pos_mgr'), {

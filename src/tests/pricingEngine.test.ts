@@ -445,3 +445,34 @@ test('POS asks for size/options in Arabic and sends selections to pricing', asyn
   assert.doesNotMatch(pos, /selectedOptionChoices: \{\}, selectedAddonIds: \{\}/);
   assert.doesNotMatch(pos, /err instanceof Error \? err\.message/);
 });
+
+test('POS manual discount is folded into lines so the order shape satisfies firestore.rules', () => {
+  const plain: Product = { ...product, id: 'prd_plain', basePrice: 31, optionGroupIds: [], addonGroupIds: [] };
+  const second: Product = { ...product, id: 'prd_second', basePrice: 20, optionGroupIds: [], addonGroupIds: [] };
+  for (const cartItems of [
+    [{ productId: 'prd_plain', quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} }],
+    [
+      { productId: 'prd_plain', quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+      { productId: 'prd_second', quantity: 3, selectedOptionChoices: {}, selectedAddonIds: {} },
+    ],
+  ]) {
+    const priced = verifyAndBuildOrderPricing({
+      orgId: 'org_1', branch, fulfillmentType: 'pickup',
+      cartItems, products: [plain, second],
+      optionGroups: [], addonGroups: [], overrides: [], offers: [],
+      extraDiscount: 10,
+    });
+    // Rules equations, بنداً بنداً:
+    // items[0].lineTotal == qty*(base+options+addons-discountPerUnit)
+    const first = priced.items[0];
+    assert.ok(Math.abs(first.lineTotal - first.quantity *
+      (first.unitBasePrice + first.optionsTotal + first.addonsTotal - first.discountPerUnit)) <= 0.01);
+    // subtotal - discountTotal >= items[0].lineTotal - 0.01
+    assert.ok(priced.subtotal - priced.discountTotal >= first.lineTotal - 0.01);
+    // grandTotal == subtotal - discountTotal + deliveryFee (pickup: 0)
+    assert.equal(priced.deliveryFee, 0);
+    assert.ok(Math.abs(priced.grandTotal - (priced.subtotal - priced.discountTotal)) <= 0.01);
+    assert.ok(priced.items.every((i) => i.lineTotal >= 0));
+    assert.ok(Math.abs(priced.discountTotal - 10) <= 0.05, `discount ${priced.discountTotal}`);
+  }
+});

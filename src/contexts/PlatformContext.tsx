@@ -312,7 +312,7 @@ interface PlatformContextValue {
 
   // Orders & Customer Storefront
   placeCustomerOrder: (input: PlaceOrderInput) => Promise<Order>;
-  updateOrderStatus: (orgId: string, orderId: string, nextStatus: OrderStatus, note?: string) => Promise<void>;
+  updateOrderStatus: (orgId: string, orderId: string, nextStatus: OrderStatus, note?: string, knownOrder?: Order) => Promise<Order>;
 
   // Maintenance
   resetCatalogCache: () => void;
@@ -2525,13 +2525,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     orgId: string,
     orderId: string,
     nextStatus: OrderStatus,
-    note = ''
-  ): Promise<void> => {
+    note = '',
+    knownOrder?: Order
+  ): Promise<Order> => {
     requireRole(['organization_manager', 'employee'], orgId);
     if (session?.role === 'employee' && !hasPermission('orders.update_status')) {
       throw new Error('لا تملك صلاحية تغيير حالة الطلب.');
     }
-    const targetOrder = db.orders.find((o) => o.id === orderId && o.orgId === orgId);
+    // A just-created POS sale is not in this closure's db.orders yet
+    // (the provider re-renders after setDb, but the running sell()
+    // still holds the pre-sale functions), so the caller passes the
+    // order it just created and chains the returned order through
+    // the lifecycle walk (محمد 2026-12-29).
+    const targetOrder =
+      knownOrder && knownOrder.id === orderId && knownOrder.orgId === orgId
+        ? knownOrder
+        : db.orders.find((o) => o.id === orderId && o.orgId === orgId);
     if (!targetOrder) throw new Error('الطلب غير موجود.');
     if (
       session?.role === 'employee' &&
@@ -2600,8 +2609,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     }
     setDb((prev) => ({
       ...prev,
-      orders: prev.orders.map((o) => (o.id === orderId && o.orgId === orgId ? updated : o)),
+      orders: prev.orders.some((o) => o.id === orderId && o.orgId === orgId)
+        ? prev.orders.map((o) => (o.id === orderId && o.orgId === orgId ? updated : o))
+        : [updated, ...prev.orders],
     }));
+    return updated;
   };
 
   const resetCatalogCache = () => {

@@ -447,10 +447,37 @@ export function verifyAndBuildOrderPricing(params: {
     ? round2(Math.max(0, params.deliveryFeeOverride ?? branch.deliveryFee))
     : 0;
   const roundedSubtotal = round2(subtotal);
-  const roundedDiscount = round2(Math.min(
-    roundedSubtotal,
-    discountTotal + Math.max(0, params.extraDiscount ?? 0)
+  // Manual POS discount must be folded INTO the lines, not only into
+  // discountTotal: firestore.rules requires
+  // subtotal - discountTotal >= items[0].lineTotal and each line to
+  // equal qty*(base+options+addons-discountPerUnit), so a discount
+  // that lives only in the totals makes every discounted cashier
+  // sale rules-invalid (محمد 2026-12-29). Distribute it across the
+  // lines proportionally, remainder on the last line, then derive
+  // discountTotal from the lines so all three equations hold exact.
+  const offerDiscount = round2(discountTotal);
+  const extra = round2(Math.min(
+    Math.max(0, roundedSubtotal - offerDiscount),
+    Math.max(0, params.extraDiscount ?? 0)
   ));
+  if (extra > 0) {
+    const linesTotal = round2(orderItems.reduce((sum, i) => sum + i.lineTotal, 0));
+    let remaining = extra;
+    orderItems.forEach((item, index) => {
+      const share = Math.min(item.lineTotal, index === orderItems.length - 1
+        ? remaining
+        : round2(Math.min(remaining, linesTotal > 0 ? (extra * item.lineTotal) / linesTotal : 0)));
+      remaining = round2(remaining - share);
+      if (share <= 0) return;
+      item.discountPerUnit = round2(item.discountPerUnit + share / item.quantity);
+      item.lineTotal = round2(
+        item.quantity * (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)
+      );
+    });
+  }
+  const roundedDiscount = round2(
+    roundedSubtotal - orderItems.reduce((sum, i) => sum + i.lineTotal, 0)
+  );
   const grandTotal = round2(Math.max(0, roundedSubtotal - roundedDiscount + deliveryFee));
 
   return {

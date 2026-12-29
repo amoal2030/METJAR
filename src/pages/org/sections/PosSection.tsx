@@ -383,7 +383,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         branchId: branch.id,
         fulfillmentType: 'pickup',
         customerName: customerName.trim() || `${terms.customerAr} الكاشير`,
-        customerPhone: customerPhone.trim() || branch.phone || '0500000000',
+        // Rules require 6-32 chars; a branch phone stored in an odd
+        // format must not make every cashier sale rules-invalid.
+        customerPhone: [customerPhone.trim(), (branch.phone ?? '').trim()]
+          .find((p) => p.length >= 6 && p.length <= 32) ?? '0500000000',
         customerAddress: '',
         notes: posNotes({
           payment, shiftId: activeShift.id, kind: 'sale', ofOrder: '',
@@ -401,10 +404,11 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       });
       // Walk the normal lifecycle: confirming decrements tracked
       // stock (sync with the storefront), completed closes the sale.
-      await updateOrderStatus(org.id, order.id, 'confirming', 'بيع كاشير');
-      await updateOrderStatus(org.id, order.id, 'preparing', 'بيع كاشير');
-      await updateOrderStatus(org.id, order.id, 'ready_for_pickup', 'بيع كاشير');
-      await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل');
+      let current = order;
+      current = await updateOrderStatus(org.id, order.id, 'confirming', 'بيع كاشير', current);
+      current = await updateOrderStatus(org.id, order.id, 'preparing', 'بيع كاشير', current);
+      current = await updateOrderStatus(org.id, order.id, 'ready_for_pickup', 'بيع كاشير', current);
+      current = await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل', current);
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
       showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');

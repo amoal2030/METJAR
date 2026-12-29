@@ -148,3 +148,15 @@ test('rules mirror the lifecycle and COD-only payment, with the re-pricing limit
   assert.match(rules, /existing\(\)\.customerUid == request\.auth\.uid/);
   assert.match(rules, /employeeAssignedToBranch\(orgId, existing\(\)\.branchId\)/);
 });
+
+test('POS sale path: denied pre-read of a new order falls through to create; lifecycle walk chains the created order', () => {
+  const service = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreDataService.ts'), 'utf8');
+  // getDoc on a not-yet-created order is permission-denied for an
+  // unverified manager; saveCustomerOrder must not die there.
+  assert.match(service, /firebaseErrorCode\(error\) !== 'permission-denied'\) throw error/);
+  const context = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'), 'utf8');
+  assert.match(context, /knownOrder && knownOrder\.id === orderId/);
+  const pos = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/org/sections/PosSection.tsx'), 'utf8');
+  assert.match(pos, /current = await updateOrderStatus\(org\.id, order\.id, 'confirming', 'بيع كاشير', current\)/);
+  assert.match(pos, /current = await updateOrderStatus\(org\.id, order\.id, 'completed', 'بيع كاشير — استلم العميل', current\)/);
+});

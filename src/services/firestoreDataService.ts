@@ -1,5 +1,6 @@
 import {
   DocumentData,
+  DocumentSnapshot,
   Firestore,
   Timestamp,
   collection,
@@ -46,7 +47,7 @@ import {
   StoreThemePalette,
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
-import { mapFirebaseErrorToArabic } from './firebaseErrors';
+import { firebaseErrorCode, mapFirebaseErrorToArabic } from './firebaseErrors';
 import { normalizeAnnouncementSlideSeconds } from './platformAnnouncements';
 import { isValidOrderTransition } from './orderStatus';
 import {
@@ -2128,8 +2129,23 @@ export function orderToFirestore(
 export async function saveCustomerOrder(order: Order): Promise<Order> {
   const db = requireDb();
   const ref = doc(db, 'organizations', order.orgId, 'orders', order.id);
-  const existing = await getDoc(ref);
-  if (existing.exists()) {
+  // Reading a not-yet-created order is DENIED by the rules for an
+  // unverified-email manager/employee (and a plain customer): every
+  // allow-get branch reads fields of the existing document or needs
+  // a verified manager, so getDoc throws permission-denied before
+  // the create is ever attempted — the POS sale died here even
+  // though the create rule itself allows it (محمد 2026-12-29).
+  // A denied pre-read therefore means "not readable yet", not
+  // "sale forbidden": fall through to the create, whose own rules
+  // check (canPosSell / Google / verified staff) still decides, and
+  // the catch below re-reads for the idempotent-retry case.
+  let existing: DocumentSnapshot<DocumentData> | null = null;
+  try {
+    existing = await getDoc(ref);
+  } catch (error) {
+    if (firebaseErrorCode(error) !== 'permission-denied') throw error;
+  }
+  if (existing?.exists()) {
     const stored = orderFromFirestore(existing.id, order.orgId, existing.data());
     if (stored.customerUid === order.customerUid && stored.idempotencyKey === order.idempotencyKey) {
       return stored;
