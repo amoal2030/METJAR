@@ -1027,6 +1027,85 @@ test('7d. Legacy product doc (non-bool availability, dotted id) can be POS-sold;
   ));
 });
 
+test('7e. Multi-line 41 SAR POS cart with legacy branch/user docs sells; closed branch still denies', async () => {
+  // محمد 2026-12-29 18:04: multi-line cart, total 41, first line
+  // 11, denied at order creation while the same line alone and a
+  // two-line sized cart succeeded. isValidOrderCreate checks
+  // items[0] + totals only, so the remaining create inputs are the
+  // identity/branch/org docs: legacy branch status/supportsPickup
+  // and legacy user isActive must read as the app converters read
+  // them (open/pickup/active), explicit closed/false still denies.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'mgr_legacy2_uid'), {
+      uid: 'mgr_legacy2_uid', email: 'mgr-legacy2@metjar.test',
+      name: 'Legacy Manager 2', role: 'organization_manager',
+      organizationId: 'org_a', branchIds: [], permissions: [],
+      isActive: 'true', status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'branches', 'br_legacy2'), {
+      id: 'br_legacy2', orgId: 'org_a', name: 'مجد', address: '',
+      phone: '0500000000', workingHours: '', deliveryFee: 0,
+      status: 'active', supportsPickup: 'true', supportsDelivery: false,
+      createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'branches', 'br_closed'), {
+      id: 'br_closed', orgId: 'org_a', name: 'مغلق', address: '',
+      phone: '0500000000', workingHours: '', deliveryFee: 0,
+      status: 'closed', supportsPickup: true, supportsDelivery: false,
+      createdAt: new Date().toISOString(),
+    });
+    for (const [id, name, basePrice] of [
+      ['prd_cheese41', 'شاورما تست مع الجبن', 11],
+      ['prd_roll41', 'وجبة رول روبيان', 20],
+      ['prd_shawarma41', 'شاورما تست', 10],
+    ] as const) {
+      await setDoc(doc(db, 'organizations', 'org_a', 'products', id), {
+        id, orgId: 'org_a', name, description: '', imageDataUrl: null,
+        basePrice, categoryId: 'cat_1', isAvailable: true,
+        isVisibleInStore: true, optionGroupIds: [], addonGroupIds: [],
+        createdAt: new Date().toISOString(),
+      });
+    }
+  });
+  const line = (productId: string, productName: string, price: number) => ({
+    productId, productName, quantity: 1, unitBasePrice: price,
+    optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0,
+    lineTotal: price, selectedOptions: [], selectedAddons: [],
+  });
+  const posOrder41 = (branchId: string) => ({
+    orgId: 'org_a', storeSlug: 'org_a', branchId, branchName: 'مجد',
+    customerId: 'mgr_legacy2_uid', customerUid: 'mgr_legacy2_uid',
+    customerName: 'زبون الكاشير', customerPhone: '0500000000',
+    customerAddress: '', fulfillmentType: 'pickup',
+    items: [
+      line('prd_cheese41', 'شاورما تست مع الجبن', 11),
+      line('prd_roll41', 'وجبة رول روبيان', 20),
+      line('prd_shawarma41', 'شاورما تست', 10),
+    ],
+    subtotal: 41, discountTotal: 0, deliveryFee: 0, grandTotal: 41,
+    status: 'new', paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery',
+    notes: '[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — دفع نقدي عند الكاشير',
+    idempotencyKey: `idem_pos_41_${branchId}`, orderNumber: 'MJ-POS41000',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'زبون الكاشير', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  const mgrDb = testEnv.authenticatedContext('mgr_legacy2_uid', {
+    email: 'mgr-legacy2@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(
+    doc(mgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_41_legacy'),
+    posOrder41('br_legacy2')
+  ));
+  await assertFails(setDoc(
+    doc(mgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_41_closed'),
+    posOrder41('br_closed')
+  ));
+});
+
 test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
   const wrongUserDb = testEnv.authenticatedContext('wrong_uid', {
     email: 'attacker@metjar.test',

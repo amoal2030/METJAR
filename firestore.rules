@@ -83,6 +83,13 @@ service cloud.firestore {
       // isActive == false still denies, whatever status says.
       return hasUserDoc() && (
         userDoc().get('isActive', false) == true ||
+        // Legacy non-bool truthy isActive ('true' / 1), same pattern
+        // as legacy product availability: the app session only
+        // blocks isActive === false, so such a manager sees his
+        // dashboard yet canPosSell denied every sale. Explicit
+        // false / 'false' / 0 still denies.
+        userDoc().get('isActive', false) == 'true' ||
+        userDoc().get('isActive', false) == 1 ||
         (!('isActive' in userDoc()) && userDoc().get('status', '') == 'active')
       );
     }
@@ -159,8 +166,12 @@ service cloud.firestore {
     }
 
     function isOrgActive(orgId) {
+      // A legacy org doc without status opens as active in the UI
+      // (organizationFromFirestore) yet the literal
+      // status == 'active' denied every order create; an explicit
+      // suspended/other status still denies.
       return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)).data.status == 'active';
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.get('status', 'active') == 'active';
     }
 
     // Subscription lifecycle (محمد 2026-12-26): 15-day free trial on
@@ -500,7 +511,12 @@ service cloud.firestore {
         isValidId(data.branchId) &&
         isOrgActive(orgId) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('status', 'open') == 'open' &&
+        // Mirror branchFromFirestore: open unless explicitly
+        // closed/inactive. A legacy branch status ('active', a
+        // missing field, a non-bool supportsPickup below) shows
+        // open/pickup in POS yet the literal checks denied order
+        // creation alone (محمد 2026-12-29 multi-line POS cart).
+        !(get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('status', 'open') in ['closed', 'inactive']) &&
         data.customerUid == request.auth.uid &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
         data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 32 &&
@@ -509,7 +525,7 @@ service cloud.firestore {
         (
           (
             data.fulfillmentType == 'pickup' &&
-            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsPickup', true) == true &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsPickup', true) != false &&
             data.deliveryFee == 0
           ) ||
           (

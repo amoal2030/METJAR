@@ -2510,8 +2510,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       // checks items[0] only, so a denial screenshot then identifies
       // the exact rejected condition (محمد 2026-12-29, sized POS cart).
       const first = verified.items[0];
+      // Every scalar isValidOrderCreate / canPosSell can reject on,
+      // so one denial screenshot names the condition instead of
+      // another round of guessing (محمد 2026-12-29 18:04: multi-line
+      // 41 SAR cart denied at create while the same first line alone
+      // and a two-line sized cart succeeded — the first-line shape
+      // alone cannot explain it; branch, totals, notes/customer
+      // lengths and the sign-in provider are the remaining inputs).
       const shape = input.posSale && first
-        ? ` [البند الأول: منتج ${first.productId}، أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]`
+        ? ` [البند الأول: منتج ${first.productId}، أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]` +
+          ` [بنود ${verified.items.length}، خصم كلي ${verified.discountTotal}، توصيل ${verified.deliveryFee}، إجمالي ${verified.grandTotal}، فرع ${branch.id}، ملاحظات ${order.notes.trim().length} حرفاً، اسم ${order.customerName.length}، جوال ${order.customerPhone.length}، دخول ${session.signInProvider ?? 'غير معروف'}، بريد موثق ${session.rawEmailVerified ? 'نعم' : 'لا'}]`
         : '';
       const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}${shape}` : base;
       const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء الطلب');

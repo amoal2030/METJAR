@@ -531,3 +531,56 @@ test('POS sale of two sized products (cheaper size) satisfies firestore.rules or
   assert.ok(Math.abs(priced.grandTotal -
     (priced.subtotal - priced.discountTotal + priced.deliveryFee)) <= 0.01);
 });
+
+test('POS multi-line 41 SAR cart satisfies every client-checkable isValidOrderCreate condition', () => {
+  // محمد 2026-12-29 18:04: cart total 41, first line
+  // «شاورما تست مع الجبن» 11 (base 11 + 0 + 0 - 0 = 11), denied at
+  // «إنشاء الطلب» permission-denied, while that line alone
+  // (MJ-OA3IO8UW) and a two-line sized 15 cart (MJ-1WO3MQM1)
+  // succeeded. Rules check items[0] only plus totals, so a
+  // multi-line cart's shape must be proven بنداً بنداً: 11+20+10.
+  const cheese: Product = {
+    ...product, id: 'prd_0dac55c8-ce4', name: 'شاورما تست مع الجبن',
+    basePrice: 11, optionGroupIds: [], addonGroupIds: [],
+  };
+  const roll: Product = {
+    ...product, id: 'prd_roll', name: 'وجبة رول روبيان',
+    basePrice: 20, optionGroupIds: [], addonGroupIds: [],
+  };
+  const shawarma: Product = {
+    ...product, id: 'prd_shawarma', name: 'شاورما تست',
+    basePrice: 10, optionGroupIds: [], addonGroupIds: [],
+  };
+  const priced = verifyAndBuildOrderPricing({
+    orgId: 'org_1', branch, fulfillmentType: 'pickup',
+    cartItems: [
+      { productId: cheese.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+      { productId: roll.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+      { productId: shawarma.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+    ],
+    products: [cheese, roll, shawarma],
+    optionGroups: [], addonGroups: [], overrides: [], offers: [],
+  });
+  assert.equal(priced.items.length, 3);
+  assert.ok(priced.items.length >= 1 && priced.items.length <= 100);
+  assert.deepEqual(priced.items.map((i) => i.lineTotal), [11, 20, 10]);
+  assert.equal(priced.subtotal, 41);
+  assert.equal(priced.discountTotal, 0);
+  assert.equal(priced.deliveryFee, 0);
+  assert.equal(priced.grandTotal, 41);
+  const first = priced.items[0];
+  assert.ok(first.productId.length >= 1 && first.productId.length <= 128);
+  assert.ok(!first.productId.includes('/'));
+  assert.ok(first.productName.length >= 1 && first.productName.length <= 200);
+  assert.ok(Number.isInteger(first.quantity) && first.quantity >= 1 && first.quantity <= 999);
+  for (const item of priced.items) {
+    assert.ok(item.unitBasePrice >= 0 && item.optionsTotal >= 0 &&
+      item.addonsTotal >= 0 && item.discountPerUnit >= 0 && item.lineTotal >= 0);
+    assert.ok(Math.abs(item.lineTotal - item.quantity *
+      (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)) <= 0.01);
+  }
+  assert.ok(priced.subtotal - priced.discountTotal >= first.lineTotal - 0.01);
+  assert.ok(priced.discountTotal >= 0 && priced.discountTotal <= priced.subtotal);
+  assert.ok(Math.abs(priced.grandTotal -
+    (priced.subtotal - priced.discountTotal + priced.deliveryFee)) <= 0.01);
+});
