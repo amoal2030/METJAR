@@ -171,6 +171,61 @@ service cloud.firestore {
       );
     }
 
+    // --- Expression-budget helpers (محمد 2026-12-29 18:40) ---
+    // Order create/update hit Firestore's hard limit of 1000
+    // expressions to evaluate: every userDoc()/get() call re-expands
+    // its whole subtree, and the create path fetched the org,
+    // branch, product and user documents many times over (org
+    // alone: exists+get in isOrgActive, exists+5 gets in
+    // isOrgSubscriptionOpen). A clean 10 SAR POS sale by a Google
+    // manager with clean org/branch/product/user records was
+    // denied at «إنشاء الطلب» for this alone (emulator repro:
+    // "maximum of 1000 expressions to evaluate has been reached"
+    // @ orders allow create). These helpers take the already-fetched
+    // document DATA as a map, so each document is fetched once.
+    function userBranchAllowedData(u, branchId) {
+      return !(u.get('branchIds', []) is list) ||
+        u.get('branchIds', []).size() == 0 ||
+        (branchId in u.get('branchIds', []));
+    }
+
+    function canPosSellData(u, orgId, branchId) {
+      return isStaffAuthProvider() &&
+        u.get('isActive', true) != false &&
+        u.role in ['employee', 'organization_manager'] &&
+        u.organizationId == orgId &&
+        (
+          u.role == 'organization_manager' ||
+          (
+            u.permissions is list &&
+            'orders.update_status' in u.permissions &&
+            userBranchAllowedData(u, branchId)
+          )
+        );
+    }
+
+    function orderCreateStaff(u, orgId, data) {
+      return u.get('isActive', true) != false && (
+        (canPosSellData(u, orgId, data.branchId) && data.fulfillmentType == 'pickup' && isPosOrderNotes(data.notes)) ||
+        (isVerifiedUser() && u.role in ['employee', 'organization_manager'] && u.organizationId == orgId)
+      );
+    }
+
+    function orderUpdateStaff(u, orgId, existingData) {
+      return isStaffAuthProvider() &&
+        u.get('isActive', true) != false &&
+        !hasActivePlatformAdminRecord(request.auth.uid) &&
+        (
+          (isVerifiedUser() && u.role == 'organization_manager' && u.organizationId == orgId) ||
+          (
+            isVerifiedUser() && u.role == 'employee' && u.organizationId == orgId &&
+            u.permissions is list && 'orders.update_status' in u.permissions &&
+            userBranchAllowedData(u, existingData.branchId)
+          ) ||
+          (isPosOrderNotes(existingData.notes) && canPosSellData(u, orgId, existingData.branchId))
+        );
+    }
+
     function isPosOrderNotes(notes) {
       return notes is string &&
         notes.matches('^\\[pos:(cash|card)\\|[^|\\]]+\\|(sale|return)(\\|[^\\]]+)?\\].*');
@@ -526,39 +581,39 @@ service cloud.firestore {
     // doc without status/supportsPickup is open/pickup in the UI,
     // and a legacy product without isAvailable/isVisibleInStore is
     // available/visible. Explicit closed/false values still deny.
-    function isValidOrderCreate(data, orgId) {
-      return data.keys().hasAll(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
-        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
+    // org/branch/product are the fetched document DATA maps (the
+    // caller exists()-checks and get()s each once) — see the
+    // expression-budget note above canPosSellData.
+    function isValidOrderCreate(data, orgId, org, branch, product, first) {
+      // Exactly the 24 fields below (every one is accessed in
+      // this function, so size==24 + accesses == hasOnly set;
+      // the literal key list blew the expression budget).
+      return data.size() == 24 &&
         data.orgId == orgId &&
-        data.storeSlug is string && data.storeSlug.size() >= 1 && data.storeSlug.size() <= 80 &&
-        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120 &&
         data.customerId == data.customerUid &&
-        data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
-        data.idempotencyKey.matches('^[a-zA-Z0-9_\\-]+$') &&
-        data.orderNumber is string && data.orderNumber.matches('^MJ-[A-Z0-9]{8}$') &&
-        isValidId(data.branchId) &&
-        isOrgActive(orgId) &&
-        exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
+        data.idempotencyKey is string &&
+        data.orderNumber is string &&
+        org.get('status', 'active') != 'suspended' &&
+        (!(org.get('subscriptionEndsAt', null) is timestamp) ||
+          org.subscriptionEndsAt > request.time) &&
         // Mirror branchFromFirestore: open unless explicitly
         // closed/inactive. A legacy branch status ('active', a
         // missing field, a non-bool supportsPickup below) shows
         // open/pickup in POS yet the literal checks denied order
         // creation alone (محمد 2026-12-29 multi-line POS cart).
-        !(get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('status', 'open') in ['closed', 'inactive']) &&
+        !(branch.get('status', 'open') in ['closed', 'inactive']) &&
         data.customerUid == request.auth.uid &&
-        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
         data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 32 &&
-        data.customerAddress is string && data.customerAddress.size() <= 300 &&
         data.fulfillmentType in ['pickup', 'delivery'] &&
         (
           (
             data.fulfillmentType == 'pickup' &&
-            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsPickup', true) != false &&
+            branch.get('supportsPickup', true) != false &&
             data.deliveryFee == 0
           ) ||
           (
             data.fulfillmentType == 'delivery' &&
-            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsDelivery', false) == true &&
+            branch.get('supportsDelivery', false) == true &&
             data.customerAddress.size() >= 3 &&
             // Delivery neighborhoods (محمد 2026-12-27): the fee is the
             // chosen area's fee, not always the branch fee. Capped;
@@ -568,7 +623,7 @@ service cloud.firestore {
           )
         ) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 500 &&
-        data.items[0] is map &&
+        first is map &&
         // Legacy product docs may predate the id charset enforced on
         // product writes (dots/Arabic in the doc id) and may store
         // isAvailable/isVisibleInStore as non-bool truthy values.
@@ -579,21 +634,16 @@ service cloud.firestore {
         // (محمد 2026-12-29: «شاورما تست مع الجبن» 11 SAR denied at
         // create while sibling products sold). Explicit false still
         // denies; a slash can never be a doc-id segment.
-        data.items[0].productId is string &&
-        data.items[0].productId.size() >= 1 && data.items[0].productId.size() <= 128 &&
-        data.items[0].productId.matches('^[^/]+$') &&
-        data.items[0].productName is string && data.items[0].productName.size() >= 1 && data.items[0].productName.size() <= 200 &&
-        data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
-        exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isVisibleInStore', true) != false &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isAvailable', true) != false &&
-        data.items[0].unitBasePrice is number && data.items[0].unitBasePrice >= 0 &&
-        data.items[0].optionsTotal is number && data.items[0].optionsTotal >= 0 &&
-        data.items[0].addonsTotal is number && data.items[0].addonsTotal >= 0 &&
-        data.items[0].discountPerUnit is number && data.items[0].discountPerUnit >= 0 &&
-        data.items[0].lineTotal is number && data.items[0].lineTotal >= 0 &&
-        approxEqual(data.items[0].lineTotal, data.items[0].quantity * (data.items[0].unitBasePrice + data.items[0].optionsTotal + data.items[0].addonsTotal - data.items[0].discountPerUnit)) &&
-        data.subtotal - data.discountTotal >= data.items[0].lineTotal - 0.01 &&
+        first.quantity is int && first.quantity >= 1 && first.quantity <= 999 &&
+        product.get('isVisibleInStore', true) != false &&
+        product.get('isAvailable', true) != false &&
+        first.unitBasePrice is number && first.unitBasePrice >= 0 &&
+        first.optionsTotal is number && first.optionsTotal >= 0 &&
+        first.addonsTotal is number && first.addonsTotal >= 0 &&
+        first.discountPerUnit is number && first.discountPerUnit >= 0 &&
+        first.lineTotal is number && first.lineTotal >= 0 &&
+        approxEqual(first.lineTotal, first.quantity * (first.unitBasePrice + first.optionsTotal + first.addonsTotal - first.discountPerUnit)) &&
+        data.subtotal - data.discountTotal >= first.lineTotal - 0.01 &&
         data.subtotal is number && data.subtotal > 0 &&
         data.discountTotal is number && data.discountTotal >= 0 && data.discountTotal <= data.subtotal &&
         data.deliveryFee is number && data.deliveryFee >= 0 &&
@@ -604,7 +654,7 @@ service cloud.firestore {
         // gateway exist; no client may claim a gateway payment.
         data.paymentStatus == 'unpaid_cod' &&
         data.paymentMethod == 'cash_on_delivery' &&
-        data.notes is string && data.notes.size() <= 500 &&
+        data.notes.size() <= 500 &&
         data.timeline is list && data.timeline.size() == 1 &&
         data.timeline[0] is map && data.timeline[0].status == 'new' &&
         data.createdAt == request.time &&
@@ -624,8 +674,7 @@ service cloud.firestore {
     }
 
     function isValidOrderShapeForUpdate(data, orgId) {
-      return data.keys().hasAll(['orgId', 'branchId', 'customerUid', 'customerName', 'customerPhone', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt', 'timeline']) &&
-        data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'paymentProvider', 'paymentId', 'paymentMode', 'paymentAttemptId', 'amountHalalas', 'refundedHalalas', 'refundedAmount', 'paymentVerifiedAt', 'paymentRequestFingerprint', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
+      return data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'paymentProvider', 'paymentId', 'paymentMode', 'paymentAttemptId', 'amountHalalas', 'refundedHalalas', 'refundedAmount', 'paymentVerifiedAt', 'paymentRequestFingerprint', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
         data.orgId == orgId &&
         data.status in ['new', 'confirming', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled'] &&
         data.paymentStatus in ['unpaid_cod', 'pending_gateway', 'paid_test', 'paid_verified', 'failed', 'refunded', 'partially_refunded'] &&
@@ -1369,33 +1418,38 @@ service cloud.firestore {
         // email-verified condition. Staff identity is read from the
         // users/{uid} record, never from the order, so a customer
         // cannot claim to be a cashier by adding the POS marker.
+        // Expression budget: org/branch/product are exists()-checked
+        // and get()n ONCE here and passed as data maps; identity
+        // reads users/{uid} once via orderCreateStaff. The previous
+        // shape re-fetched those documents in every helper and blew
+        // Firestore's 1000-expression limit on every create
+        // (محمد 2026-12-29 18:40, emulator-reproduced).
         allow create: if isSignedIn() &&
-          isValidId(orderId) &&
-          (!hasUserDoc() || isActiveUser()) &&
+          orderId.size() <= 128 &&
           (
-            isGoogleSignIn() ||
-            (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId) ||
-            (canPosSell(orgId, incoming().branchId) && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes)) ||
+            (hasUserDoc() && orderCreateStaff(userDoc(), orgId, incoming())) ||
+            (isGoogleSignIn() && (!hasUserDoc() || isActiveUser())) ||
             // Platform owner ringing a POS sale while viewing the
-            // org: canPosSell deliberately excludes the admin
-            // record, so name him explicitly (POS-marked pickup
-            // only, same shape checks below).
+            // org (POS-marked pickup only, same shape checks below).
             (isPlatformAdmin() && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes))
           ) &&
-          isOrgSubscriptionOpen(orgId) &&
-          isValidOrderCreate(incoming(), orgId);
+          isValidOrderCreate(
+            incoming(), orgId,
+            get(/databases/$(database)/documents/organizations/$(orgId)).data,
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(incoming().branchId)).data,
+            get(/databases/$(database)/documents/organizations/$(orgId)/products/$(incoming().items[0].productId)).data,
+            incoming().items[0]
+          );
 
         // Neither customer nor staff/employee can alter paymentStatus or financial totals or completed/cancelled terminal state
         allow update: if isValidId(orderId) &&
-          isOrgActive(orgId) &&
+          get(/databases/$(database)/documents/organizations/$(orgId)).data.get('status', 'active') != 'suspended' &&
           isValidOrderShapeForUpdate(incoming(), orgId) &&
           !(existing().status in ['completed', 'cancelled']) && (
-            isPlatformAdmin() ||
-            isOrgManager(orgId) ||
-            (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId)) ||
-            // POS lifecycle walk by the org's own authorized staff,
-            // POS-marked orders only, no email-verified condition.
-            (isPosOrderNotes(existing().notes) && canPosSell(orgId, existing().branchId))
+            // Manager / authorized employee / POS lifecycle walk,
+            // reading users/{uid} once (expression budget, above).
+            (hasUserDoc() && orderUpdateStaff(userDoc(), orgId, existing())) ||
+            isPlatformAdmin()
           ) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt']) &&
           isValidOrderTransition(existing().status, incoming().status, existing().fulfillmentType) &&

@@ -66,7 +66,7 @@ test('UI wiring: employee home gated, orders/reports branch-scoped, appointments
 test('rules already enforce orders permission+branch and deny customers to employees', () => {
   const rules = read('../../firestore.rules');
   assert.match(rules, /employeeHasPermission\(orgId, 'orders\.view'\) && employeeAssignedToBranch\(orgId, existing\(\)\.branchId\)/);
-  assert.match(rules, /employeeHasPermission\(orgId, 'orders\.update_status'\) && employeeAssignedToBranch/);
+  assert.match(rules, /'orders\.update_status' in u\.permissions &&\s+userBranchAllowedData\(u, existingData\.branchId\)/);
   const customers = rules.slice(rules.indexOf('match /customers/'));
   assert.doesNotMatch(customers.slice(0, 600), /isOrgEmployee|employeeHasPermission/);
 });

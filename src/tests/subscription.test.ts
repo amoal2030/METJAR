@@ -151,7 +151,8 @@ test('prepared rules persist subscription fields and stop orders while suspended
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
   assert.match(rules, /'subscriptionKind', 'subscriptionStartsAt', 'subscriptionEndsAt'/);
   assert.match(rules, /function isOrgSubscriptionOpen/);
-  assert.match(rules, /isOrgSubscriptionOpen\(orgId\) &&\s+isValidOrderCreate/);
+  assert.match(rules, /org\.subscriptionEndsAt > request\.time/);
+  assert.match(rules, /isValidOrderCreate\(\s+incoming\(\), orgId,/);
   // Manager can never write subscription fields: only admin affectedKeys carry them.
   const managerBlock = rules.slice(rules.indexOf('isOrgManager(orgId) &&\n            existing().status'));
   assert.doesNotMatch(

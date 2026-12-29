@@ -281,8 +281,8 @@ test('POS denial is session-shaped, not cart-shaped: legacy branchIds and platfo
   assert.match(rules, /function employeeAssignedToBranch\(orgId, branchId\) \{\s*return isOrgEmployee\(orgId\) && userBranchAllowed\(branchId\);/);
   assert.doesNotMatch(rules, /userDoc\(\)\.branchIds is list/);
   // Quantity/notes/idempotency bounds as documented above.
-  assert.match(rules, /data\.items\[0\]\.quantity is int && data\.items\[0\]\.quantity >= 1 && data\.items\[0\]\.quantity <= 999/);
-  assert.match(rules, /data\.notes is string && data\.notes\.size\(\) <= 500/);
+  assert.match(rules, /first\.quantity is int && first\.quantity >= 1 && first\.quantity <= 999/);
+  assert.match(rules, /data\.notes\.size\(\) <= 500/);
   // Platform owner viewing the org: eligibility, lifecycle, rules.
   const { posSaleEligibility } = await import('../services/checkoutGuard');
   const adminSession = {

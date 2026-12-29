@@ -101,6 +101,6 @@ test('rules hardening present and prepared for owner-approved publish', () => {
   const rules = read('../../firestore.rules');
   assert.match(rules, /existing\(\)\.audience == 'managers'/);
   assert.match(rules, /duration\.value\(14, 'd'\)/);
-  assert.match(rules, /products\/\$\(data\.items\[0\]\.productId\)/);
-  assert.match(rules, /data\.items\[0\]\.quantity is int/);
+  assert.match(rules, /products\/\$\(incoming\(\)\.items\[0\]\.productId\)/);
+  assert.match(rules, /first\.quantity is int/);
 });

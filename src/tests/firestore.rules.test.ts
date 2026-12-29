@@ -988,6 +988,19 @@ test('7d. Legacy product doc (non-bool availability, dotted id) can be POS-sold;
   // old rules check (== true + isValidId) denied creation alone.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    // beforeEach reseeds, so the legacy manager/branch from 7c must
+    // be seeded here too (this test never actually ran while the
+    // emulator was broken in the work environment).
+    await setDoc(doc(db, 'users', 'mgr_legacy_uid'), {
+      uid: 'mgr_legacy_uid', email: 'mgr-legacy@metjar.test',
+      role: 'organization_manager', organizationId: 'org_a',
+      status: 'active', permissions: [],
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'branches', 'br_legacy'), {
+      id: 'br_legacy', orgId: 'org_a', name: 'مجد', address: '', phone: '0500000000',
+      workingHours: '', deliveryFee: 0, createdAt: new Date().toISOString(),
+    });
     await setDoc(doc(db, 'organizations', 'org_a', 'products', 'prd.legacy-cheese'), {
       id: 'prd.legacy-cheese', orgId: 'org_a', name: 'شاورما تست مع الجبن', description: '',
       imageDataUrl: null, basePrice: 11, categoryId: 'cat_1',
@@ -1178,6 +1191,86 @@ test('7f. Two-line 39 SAR POS cart, notes 84, legacy user/org docs sells; suspen
     doc(mgrDb, 'organizations', 'org_legacy39', 'orders', 'ord_pos_39_legacy'),
     order39
   ));
+});
+
+test('7g. Clean live POS sale (Google manager, clean docs) creates and walks lifecycle within expression budget', async () => {
+  // محمد 2026-12-29 18:40 live evidence: «شاورما تست» 10 alone
+  // denied at order creation, Google sign-in verified, notes 84,
+  // and Firebase Console showed every record clean (org active +
+  // subscriptionEndsAt timestamp 2027-01-26, branch open +
+  // supportsPickup true, product isAvailable/isVisibleInStore
+  // boolean true, user organization_manager + isActive true +
+  // branchIds []). Emulator repro named the condition: the create
+  // expression exceeded Firestore's 1000-expression limit because
+  // helpers re-fetched org/branch/product/user documents many
+  // times. Create + full lifecycle walk must succeed.
+  const ORG = 'org_326d6f9a-88d';
+  const BRANCH = 'br_62c1f6b1-bc8';
+  const PRODUCT = 'prd_151193db-bd8';
+  const UID = 'onlak_uid_live';
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', UID), {
+      uid: UID, email: 'onlak2030@gmail.com', name: 'محمد الكامل',
+      role: 'organization_manager', organizationId: ORG,
+      branchIds: [], permissions: [], isActive: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', ORG), {
+      id: ORG, name: 'مؤسسة طعمية جاد', slug: 'borost', status: 'active',
+      businessType: 'restaurant', managerId: UID, currency: 'SAR',
+      defaultDeliveryFee: 0, taxPercent: 0,
+      subscriptionEndsAt: Timestamp.fromDate(new Date('2027-01-26T00:00:00Z')),
+      createdAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', ORG, 'branches', BRANCH), {
+      id: BRANCH, orgId: ORG, name: 'مجد', address: '', phone: '0500000000',
+      workingHours: '09:00 - 23:00', status: 'open',
+      supportsPickup: true, supportsDelivery: false, deliveryFee: 0,
+      createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'organizations', ORG, 'products', PRODUCT), {
+      id: PRODUCT, orgId: ORG, name: 'شاورما تست', description: '',
+      basePrice: 10, categoryId: 'cat_1', isAvailable: true,
+      isVisibleInStore: true, optionGroupIds: [], addonGroupIds: [],
+      createdAt: new Date().toISOString(),
+    });
+  });
+  const notes84 =
+    '[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — محمد الكامل — دفع نقدي عند الكاشير';
+  assert.equal(notes84.length, 84);
+  const order = {
+    orgId: ORG, storeSlug: 'borost', branchId: BRANCH, branchName: 'مجد',
+    customerId: UID, customerUid: UID, customerName: 'الزبون الكاشير',
+    customerPhone: '0500000000', customerAddress: '',
+    fulfillmentType: 'pickup',
+    items: [{
+      productId: PRODUCT, productName: 'شاورما تست', quantity: 1,
+      unitBasePrice: 10, optionsTotal: 0, addonsTotal: 0,
+      discountPerUnit: 0, lineTotal: 10,
+      selectedOptions: [], selectedAddons: [],
+    }],
+    subtotal: 10, discountTotal: 0, deliveryFee: 0, grandTotal: 10,
+    status: 'new', paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery', notes: notes84,
+    idempotencyKey: 'pos_live10', orderNumber: 'MJ-LIVE1000',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'الزبون الكاشير', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  const mgrDb = testEnv.authenticatedContext(UID, {
+    email: 'onlak2030@gmail.com', email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const ref = doc(mgrDb, 'organizations', ORG, 'orders', 'ord_pos_live10');
+  await assertSucceeds(setDoc(ref, order));
+  let timeline = order.timeline;
+  for (const status of ['confirming', 'preparing', 'ready_for_pickup', 'completed']) {
+    timeline = [...timeline, {
+      status, timestamp: new Date().toISOString(),
+      actorName: 'محمد الكامل', actorRole: 'organization_manager', note: 'بيع كاشير',
+    }];
+    await assertSucceeds(updateDoc(ref, { status, timeline, updatedAt: serverTimestamp() }));
+  }
 });
 
 test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
