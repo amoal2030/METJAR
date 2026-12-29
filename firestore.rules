@@ -73,25 +73,17 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
-      // Legacy profile docs (pre-isActive shape, documented in
-      // authService.acceptRoleInvitation) carry status: 'active'
-      // and NO isActive field. The app session treats them as
-      // active (only isActive == false blocks sign-in), so the
-      // rules must too — otherwise a legacy org manager sees his
-      // dashboard yet every POS sale is denied here (محمد
-      // 2026-12-29, onlak manager of مؤسسة طعمية جاد). An explicit
-      // isActive == false still denies, whatever status says.
-      return hasUserDoc() && (
-        userDoc().get('isActive', false) == true ||
-        // Legacy non-bool truthy isActive ('true' / 1), same pattern
-        // as legacy product availability: the app session only
-        // blocks isActive === false, so such a manager sees his
-        // dashboard yet canPosSell denied every sale. Explicit
-        // false / 'false' / 0 still denies.
-        userDoc().get('isActive', false) == 'true' ||
-        userDoc().get('isActive', false) == 1 ||
-        (!('isActive' in userDoc()) && userDoc().get('status', '') == 'active')
-      );
+      // Mirror the app session EXACTLY (resolveUserSessionFromFirestore):
+      // only an explicit boolean isActive == false blocks the
+      // account; every legacy shape (missing field, status
+      // 'active', non-bool 'true'/1/other) opens the dashboard.
+      // Any stricter reading here leaves a manager who sees his
+      // dashboard yet whose every POS sale is denied at order
+      // creation (محمد 2026-12-29, repeated permission-denied at
+      // «إنشاء الطلب» while the same carts succeeded from another
+      // session). Role/organization binding is still checked
+      // separately everywhere this is used.
+      return hasUserDoc() && userDoc().get('isActive', true) != false;
     }
 
     // Platform-admin status takes precedence: an account with an active
@@ -166,12 +158,13 @@ service cloud.firestore {
     }
 
     function isOrgActive(orgId) {
-      // A legacy org doc without status opens as active in the UI
-      // (organizationFromFirestore) yet the literal
-      // status == 'active' denied every order create; an explicit
-      // suspended/other status still denies.
+      // Mirror organizationFromFirestore EXACTLY: status is
+      // 'suspended' only when literally 'suspended', otherwise
+      // 'active' (missing/legacy/other values open active in the
+      // UI). A stricter literal check denied order creation alone
+      // for a dashboard that opens normally (محمد 2026-12-29).
       return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)).data.get('status', 'active') == 'active';
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.get('status', 'active') != 'suspended';
     }
 
     // Subscription lifecycle (محمد 2026-12-26): 15-day free trial on
@@ -180,9 +173,15 @@ service cloud.firestore {
     // deletion); new orders stop until owner renewal/activation.
     // Legacy orgs without a recorded end date are never locked.
     function isOrgSubscriptionOpen(orgId) {
+      // Only a real timestamp end date is enforced here. A legacy
+      // ISO-string subscriptionEndsAt (timestampToIso in the app
+      // accepts strings) compared against request.time errors the
+      // whole expression and denies every order create; the app
+      // still locks an expired subscription in the UI.
       return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
         (!('subscriptionEndsAt' in get(/databases/$(database)/documents/organizations/$(orgId)).data) ||
           get(/databases/$(database)/documents/organizations/$(orgId)).data.subscriptionEndsAt == null ||
+          !(get(/databases/$(database)/documents/organizations/$(orgId)).data.subscriptionEndsAt is timestamp) ||
           get(/databases/$(database)/documents/organizations/$(orgId)).data.subscriptionEndsAt > request.time);
     }
 
@@ -539,7 +538,7 @@ service cloud.firestore {
             data.deliveryFee <= 1000
           )
         ) &&
-        data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 500 &&
         data.items[0] is map &&
         // Legacy product docs may predate the id charset enforced on
         // product writes (dots/Arabic in the doc id) and may store

@@ -499,10 +499,28 @@ export interface PosMarker {
   ofOrder: string;
 }
 
-/** POS marker in order notes: [pos:cash|shift|sale] etc. */
+/** Rules cap order notes at 500 chars (isValidOrderCreate). */
+export const ORDER_NOTES_MAX = 500;
+
+/**
+ * POS marker in order notes: [pos:cash|shift|sale] etc. The whole
+ * note is ALWAYS capped at the rules limit — marker first, so it
+ * stays parseable — whatever the cashier name, shift id, or extra
+ * text length. Previously only the extra-text branch was sliced,
+ * so a long cashier name alone could push notes past 500 and every
+ * sale was denied at order creation (محمد 2026-12-29; his 84-char
+ * note itself was under the limit, which is how the remaining
+ * length caps were audited).
+ */
 export function posNotes(marker: PosMarker, extra = ''): string {
-  const base = `[pos:${marker.payment}|${marker.shiftId}|${marker.kind}${marker.ofOrder ? `|${marker.ofOrder}` : ''}] كاشير موقعي الإلكتروني — ${marker.cashier}`;
-  return extra.trim() ? `${base} — ${extra.trim()}`.slice(0, 500) : base;
+  const segment = (v: string, max: number) =>
+    (v ?? '').replace(/[|\]]/g, '').trim().slice(0, max) || 'no-shift';
+  const head =
+    `[pos:${marker.payment}|${segment(marker.shiftId, 64)}|${marker.kind}` +
+    `${marker.ofOrder ? `|${segment(marker.ofOrder, 64)}` : ''}]` +
+    ` كاشير موقعي الإلكتروني — ${(marker.cashier ?? '').replace(/—/g, '-').trim().slice(0, 80)}`;
+  const tail = extra.trim() ? ` — ${extra.trim()}` : '';
+  return `${head}${tail}`.slice(0, ORDER_NOTES_MAX);
 }
 export function parsePosMarker(notes: string | null | undefined): PosMarker | null {
   const m = /\[pos:(cash|card)\|([^|\]]+)\|(sale|return)(?:\|([^\]]+))?\]/.exec(notes ?? '');

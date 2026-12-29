@@ -1,4 +1,5 @@
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -1103,6 +1104,79 @@ test('7e. Multi-line 41 SAR POS cart with legacy branch/user docs sells; closed 
   await assertFails(setDoc(
     doc(mgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_41_closed'),
     posOrder41('br_closed')
+  ));
+});
+
+test('7f. Two-line 39 SAR POS cart, notes 84, legacy user/org docs sells; suspended org denies', async () => {
+  // محمد 2026-12-29 18:15: two-line cart total 39, first line
+  // prd_0dac55c8-ce4 11, notes exactly 84 chars (under the 500
+  // cap — not the condition), password sign-in, verified email,
+  // denied at create while the same cart shape succeeded from
+  // another session. Remaining inputs are the identity/org docs:
+  // the app session blocks only isActive === false and
+  // organizationFromFirestore treats only 'suspended' as inactive,
+  // and a legacy ISO-string subscriptionEndsAt must not error the
+  // rules expression. Rules mirror those readings exactly.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'mgr_legacy3_uid'), {
+      uid: 'mgr_legacy3_uid', email: 'mgr-legacy3@metjar.test',
+      name: 'محمد الكامل', role: 'organization_manager',
+      organizationId: 'org_legacy39', branchIds: [], permissions: [],
+      isActive: 'yes',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_legacy39'), {
+      id: 'org_legacy39', name: 'مؤسسة قديمة', slug: 'legacy39',
+      status: 'open', subscriptionEndsAt: '2027-01-26T00:00:00.000Z',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_legacy39', 'branches', 'br_62c1f6b1-bc8'), {
+      id: 'br_62c1f6b1-bc8', orgId: 'org_legacy39', name: 'مجد',
+      address: '', phone: '0500000000', workingHours: '',
+      deliveryFee: 0, status: 'open', supportsPickup: true,
+      supportsDelivery: false, createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_legacy39', 'products', 'prd_0dac55c8-ce4'), {
+      id: 'prd_0dac55c8-ce4', orgId: 'org_legacy39',
+      name: 'شاورما تست مع الجبن', description: '', imageDataUrl: null,
+      basePrice: 11, categoryId: 'cat_1', isAvailable: true,
+      isVisibleInStore: true, optionGroupIds: [], addonGroupIds: [],
+      createdAt: new Date().toISOString(),
+    });
+  });
+  const notes84 =
+    '[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — محمد الكامل — دفع نقدي عند الكاشير';
+  assert.equal(notes84.length, 84);
+  const line = (productId: string, productName: string, price: number) => ({
+    productId, productName, quantity: 1, unitBasePrice: price,
+    optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0,
+    lineTotal: price, selectedOptions: [], selectedAddons: [],
+  });
+  const order39 = {
+    orgId: 'org_legacy39', storeSlug: 'legacy39',
+    branchId: 'br_62c1f6b1-bc8', branchName: 'مجد',
+    customerId: 'mgr_legacy3_uid', customerUid: 'mgr_legacy3_uid',
+    customerName: 'الزبون الكاشير', customerPhone: '0500000000',
+    customerAddress: '', fulfillmentType: 'pickup',
+    items: [
+      line('prd_0dac55c8-ce4', 'شاورما تست مع الجبن', 11),
+      line('prd_second39', 'صنف ثانٍ', 28),
+    ],
+    subtotal: 39, discountTotal: 0, deliveryFee: 0, grandTotal: 39,
+    status: 'new', paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery', notes: notes84,
+    idempotencyKey: 'idem_pos_39_legacy', orderNumber: 'MJ-POS39000',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'الزبون الكاشير', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+  const mgrDb = testEnv.authenticatedContext('mgr_legacy3_uid', {
+    email: 'mgr-legacy3@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(
+    doc(mgrDb, 'organizations', 'org_legacy39', 'orders', 'ord_pos_39_legacy'),
+    order39
   ));
 });
 

@@ -107,6 +107,43 @@ test('orderToFirestore emits exactly the rules hasOnly key set, COD only', () =>
   assert.equal(doc.customerId, doc.customerUid);
 });
 
+test('orderToFirestore caps every rules length limit (POS cart 39, notes 84)', () => {
+  // محمد 2026-12-29 18:15: two-line 39 SAR POS cart, notes 84
+  // chars, denied at create. 84 is under the rules notes cap of
+  // 500, so notes were not the condition — but no sent field may
+  // ever exceed its cap in the worst case either.
+  const long = 'ط'.repeat(900);
+  const doc = orderToFirestore(sampleOrder({
+    storeSlug: long, branchName: long, customerName: long,
+    customerPhone: '0'.repeat(90), customerAddress: long,
+    notes: `[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — محمد الكامل — دفع نقدي عند الكاشير ${long}`,
+    items: [{
+      productId: 'prd_0dac55c8-ce4', productName: long, quantity: 1,
+      unitBasePrice: 11, optionsTotal: 0, addonsTotal: 0,
+      discountPerUnit: 0, lineTotal: 11,
+      selectedOptions: [{ groupName: long, choiceLabel: long, priceDelta: 0 }],
+      selectedAddons: [{ groupName: long, itemLabel: long, price: 0 }],
+    }, {
+      productId: 'prd_2', productName: 'صنف ثانٍ', quantity: 1,
+      unitBasePrice: 28, optionsTotal: 0, addonsTotal: 0,
+      discountPerUnit: 0, lineTotal: 28, selectedOptions: [], selectedAddons: [],
+    }],
+    subtotal: 39, discountTotal: 0, deliveryFee: 0, grandTotal: 39,
+  }), { createdAt: 'SERVER_TS', updatedAt: 'SERVER_TS' });
+  assert.ok(String(doc.storeSlug).length <= 80);
+  assert.ok(String(doc.branchName).length <= 120);
+  assert.ok(String(doc.customerName).length <= 120);
+  assert.ok(String(doc.customerPhone).length <= 32);
+  assert.ok(String(doc.customerAddress).length <= 300);
+  assert.ok(String(doc.notes).length <= 500);
+  assert.match(String(doc.notes), /^\[pos:cash\|no-shift\|sale\]/);
+  const items = doc.items as Array<Record<string, unknown>>;
+  assert.ok(String(items[0].productName).length <= 200);
+  const opts = items[0].selectedOptions as Array<Record<string, unknown>>;
+  assert.ok(String(opts[0].groupName).length <= 200);
+  assert.ok(String(opts[0].choiceLabel).length <= 200);
+});
+
 test('inconsistent totals are rejected before any write', () => {
   assert.doesNotThrow(() => assertOrderTotalsConsistent(sampleOrder()));
   assert.throws(() => assertOrderTotalsConsistent(sampleOrder({ grandTotal: 1 })));

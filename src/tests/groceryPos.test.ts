@@ -118,6 +118,25 @@ test('POS marker, shift totals and change', () => {
   assert.equal(changeDue(73.5, 50), null);
 });
 
+test('POS notes always within rules 500 cap, marker parseable (84-char cart)', () => {
+  // محمد 2026-12-29 18:15: notes were exactly 84 chars — under
+  // the 500 cap, so not the rejecting condition; still, a long
+  // cashier name / shift / extra must never exceed it.
+  const exact = posNotes(
+    { payment: 'cash', shiftId: 'no-shift', kind: 'sale', ofOrder: '', cashier: 'محمد الكامل' },
+    'دفع نقدي عند الكاشير'
+  );
+  assert.equal(exact.length, 84);
+  assert.equal(parsePosMarker(exact)?.payment, 'cash');
+  const huge = posNotes(
+    { payment: 'card', shiftId: 'shift|]'.repeat(60), kind: 'sale', ofOrder: '', cashier: 'ك'.repeat(600) },
+    'ن'.repeat(900)
+  );
+  assert.ok(huge.length <= 500);
+  assert.equal(parsePosMarker(huge)?.payment, 'card');
+  assert.ok(parsePosMarker(huge)?.shiftId);
+});
+
 test('wiring: POS for every activity, sync hooks, honest external note', () => {
   const dashboard = readFileSync(new URL('../pages/org/OrgDashboard.tsx', import.meta.url), 'utf8');
   const pos = readFileSync(new URL('../pages/org/sections/PosSection.tsx', import.meta.url), 'utf8');

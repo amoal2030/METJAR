@@ -454,23 +454,28 @@ export function verifyAndBuildOrderPricing(params: {
 
     const unitPreDiscount = round2(unitBasePrice + optionsTotal + addonsTotal);
     const unitFinal = priced.discountedPrice;
-    const lineTotal = round2(unitFinal * qty);
 
     subtotal += unitPreDiscount * qty;
     discountTotal += priced.discountPerUnit * qty;
 
-    orderItems.push({
-      productId: product.id,
-      productName: product.name,
-      quantity: qty,
-      unitBasePrice,
-      optionsTotal,
-      addonsTotal,
-      discountPerUnit: priced.discountPerUnit,
-      lineTotal,
-      selectedOptions,
-      selectedAddons,
-    });
+    // Rules cap items[0].quantity at 999 (isValidOrderCreate); a
+    // larger cashier quantity is split into <=999 lines so the
+    // sale is never rules-invalid for quantity alone.
+    for (let remainingQty = qty; remainingQty > 0; remainingQty -= 999) {
+      const chunkQty = Math.min(999, remainingQty);
+      orderItems.push({
+        productId: product.id,
+        productName: product.name.slice(0, 200),
+        quantity: chunkQty,
+        unitBasePrice,
+        optionsTotal,
+        addonsTotal,
+        discountPerUnit: priced.discountPerUnit,
+        lineTotal: round2(unitFinal * chunkQty),
+        selectedOptions,
+        selectedAddons,
+      });
+    }
   }
 
   if (orderItems.length === 0) {

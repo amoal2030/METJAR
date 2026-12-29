@@ -2093,18 +2093,40 @@ export function orderToFirestore(
   }
 ): Record<string, unknown> {
   assertOrderTotalsConsistent(order);
+  // Every length firestore.rules isValidOrderCreate caps is capped
+  // here, at the single write boundary, so no cart/customer/branch
+  // name length can ever make order creation rules-invalid again
+  // (محمد 2026-12-29: repeated POS permission-denied at create).
+  // Caps mirror the rules exactly: storeSlug 80, branchName 120,
+  // customerName 120, customerPhone 32, customerAddress 300,
+  // notes 500, items[0].productName 200 (applied to every line).
+  const cap = (v: string, max: number, fallback = '') =>
+    ((v ?? '').trim().slice(0, max) || fallback);
   return {
     orgId: order.orgId,
-    storeSlug: order.storeSlug,
+    storeSlug: cap(order.storeSlug, 80, order.orgId.slice(0, 80)),
     branchId: order.branchId,
-    branchName: order.branchName,
+    branchName: cap(order.branchName, 120, 'الفرع'),
     customerId: order.customerId,
     customerUid: order.customerUid,
-    customerName: order.customerName,
-    customerPhone: order.customerPhone,
-    customerAddress: order.customerAddress,
+    customerName: cap(order.customerName, 120, 'العميل'),
+    customerPhone: cap(order.customerPhone, 32, '0500000000'),
+    customerAddress: (order.customerAddress ?? '').trim().slice(0, 300),
     fulfillmentType: order.fulfillmentType,
-    items: order.items,
+    items: order.items.map((item) => ({
+      ...item,
+      productName: cap(item.productName, 200, 'منتج'),
+      selectedOptions: (item.selectedOptions ?? []).map((o) => ({
+        ...o,
+        groupName: cap(o.groupName, 200),
+        choiceLabel: cap(o.choiceLabel, 200),
+      })),
+      selectedAddons: (item.selectedAddons ?? []).map((a) => ({
+        ...a,
+        groupName: cap(a.groupName, 200),
+        itemLabel: cap(a.itemLabel, 200),
+      })),
+    })),
     subtotal: order.subtotal,
     discountTotal: order.discountTotal,
     deliveryFee: order.deliveryFee,
@@ -2112,7 +2134,8 @@ export function orderToFirestore(
     status: 'new',
     paymentStatus: 'unpaid_cod',
     paymentMethod: 'cash_on_delivery',
-    notes: notesWithPaymentMarker(order.notes, order.paymentStatus),
+    // POS marker sits at the start, so slicing keeps it parseable.
+    notes: notesWithPaymentMarker(order.notes, order.paymentStatus).slice(0, 500),
     idempotencyKey: order.idempotencyKey,
     orderNumber: order.orderNumber,
     createdAt: timestamps.createdAt,
