@@ -54,7 +54,7 @@ test('private dashboards are noindex while public surfaces stay indexable', () =
   assert.ok(app.includes("session?.role === 'employee'"));
 });
 
-test('renamed to موقعي الإلكتروني with new window-ميم mark; technical ids unchanged', async () => {
+test('renamed to موقعي الإلكتروني with awning-in-browser-window mark, no ميم; technical ids unchanged', async () => {
   const { readFileSync } = await import('node:fs');
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   for (const rel of [
@@ -71,7 +71,8 @@ test('renamed to موقعي الإلكتروني with new window-ميم mark; te
     assert.doesNotMatch(text.replaceAll('/METJAR/', ''), /مِتجار/, rel);
   }
   assert.match(read('../../index.html'), /https:\/\/amoal2030\.github\.io\/METJAR\//);
-  assert.match(read('../components/common/BrandMark.tsx'), /Browser window/);
+  assert.match(read('../components/common/BrandMark.tsx'), /Storefront awning/);
+  assert.doesNotMatch(read('../components/common/BrandMark.tsx'), /ميم: loop/);
   assert.match(read('../../public/favicon.svg'), /stroke="#C9A227"/);
   const { platformSettingsFromFirestore } = await import('../services/firestoreDataService');
   assert.equal(
