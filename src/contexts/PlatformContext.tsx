@@ -2393,7 +2393,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       ? posSaleEligibility(session, input.orgId, input.branchId)
       : checkoutEligibility(session, input.orgId);
     if (!session || !eligibility.allowed) {
-      throw new Error(eligibility.messageAr ?? 'سجّل الدخول بحساب Google لإتمام الطلب.');
+      const denied = new Error(eligibility.messageAr ?? 'سجّل الدخول بحساب Google لإتمام الطلب.');
+      // POS errors always carry their stage (محمد 2026-12-29 18:35).
+      throw input.posSale ? tagErrorStage(denied, 'التحقق من أهلية البيع') : denied;
     }
     const electronic = input.paymentMethod === 'moyasar_test';
     if (electronic) {
@@ -2433,20 +2435,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       throw new Error('يرجى إدخال عنوان التوصيل.');
     }
 
-    const verified = verifyAndBuildOrderPricing({
-      orgId: input.orgId,
-      branch,
-      fulfillmentType: input.fulfillmentType,
-      cartItems: input.cartItems,
-      products: db.products,
-      optionGroups: db.optionGroups,
-      addonGroups: db.addonGroups,
-      overrides: db.branchOverrides,
-      offers: db.offers,
-      branches: db.branches,
-      deliveryFeeOverride: input.deliveryFeeOverride,
-      extraDiscount: input.extraDiscount,
-    });
+    let verified: ReturnType<typeof verifyAndBuildOrderPricing>;
+    try {
+      verified = verifyAndBuildOrderPricing({
+        orgId: input.orgId,
+        branch,
+        fulfillmentType: input.fulfillmentType,
+        cartItems: input.cartItems,
+        products: db.products,
+        optionGroups: db.optionGroups,
+        addonGroups: db.addonGroups,
+        overrides: db.branchOverrides,
+        offers: db.offers,
+        branches: db.branches,
+        deliveryFeeOverride: input.deliveryFeeOverride,
+        extraDiscount: input.extraDiscount,
+      });
+    } catch (error) {
+      throw input.posSale ? tagErrorStage(error, 'تسعير سلة البيع') : error;
+    }
 
     const now = new Date().toISOString();
     // Document id + order number derive from uid + idempotency key:

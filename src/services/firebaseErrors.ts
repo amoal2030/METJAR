@@ -162,6 +162,23 @@ export function diagnosticSuffixAr(error: unknown, fallbackStageAr?: string): st
 }
 
 /**
+ * POS sale toast: stage + code ALWAYS lead the message, whatever
+ * threw (eligibility, pricing, preflight, create, lifecycle) and
+ * whatever the base message contains (محمد 2026-12-29 18:35: a
+ * total sale breakage arrived with NO diagnostic, so the failing
+ * await could not be named from the screenshot). A base that
+ * already leads with its diagnostic is kept as-is; a diagnostic
+ * buried later in the base does not suppress the leading one.
+ */
+export function posSaleErrorToastAr(error: unknown, fallbackStageAr: string): string {
+  const base = stagedMessageAr(error)
+    ?? mapAuthErrorToArabic(error, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.');
+  if (base.trimStart().startsWith('(مرحلة:')) return base;
+  const diagnostic = diagnosticSuffixAr(error, fallbackStageAr).trim();
+  return diagnostic ? `${diagnostic} ${base}` : base;
+}
+
+/**
  * True when registration failed because the email already has an
  * account — detectable via the preserved code even though the message
  * shown to the user is Arabic.

@@ -24,7 +24,7 @@ import {
 } from '../../../services/serviceRequests';
 import { generateId } from '../../../services/storageService';
 import { addonGroupBounds, optionGroupBounds } from '../../../services/pricingEngine';
-import { diagnosticSuffixAr, mapFirebaseErrorToArabic, stagedMessageAr } from '../../../services/firebaseErrors';
+import { mapFirebaseErrorToArabic, posSaleErrorToastAr } from '../../../services/firebaseErrors';
 import { GroceryTools } from './GroceryTools';
 
 /**
@@ -379,9 +379,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     // «permission-denied» survived two rules publishes because the
     // message never said whether create, a lifecycle step, or
     // something else was rejected (محمد 2026-12-29).
-    let stageAr = 'إنشاء طلب البيع';
+    let stageAr = 'التحقق من أهلية البيع وتسعير السلة';
     try {
       const activeShift = shift ?? { id: 'no-shift', openedAt: '', openingCash: 0, cashier: session?.name ?? '' };
+      stageAr = 'إنشاء طلب البيع';
       const order = await placeCustomerOrder({
         orgId: org.id,
         storeSlug: store.slug,
@@ -423,11 +424,9 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');
       searchRef.current?.focus();
     } catch (err) {
-      const base = stagedMessageAr(err)
-        ?? mapFirebaseErrorToArabic(err, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.');
-      // Stage first so it survives a cropped toast screenshot.
-      const suffix = base.includes('مرحلة:') ? '' : diagnosticSuffixAr(err, stageAr).trim();
-      showToast(suffix ? `${suffix} ${base}` : base, 'error');
+      // Stage + code ALWAYS lead, whatever threw (محمد 2026-12-29
+      // 18:35: total sale breakage with no diagnostic at all).
+      showToast(posSaleErrorToastAr(err, stageAr), 'error');
     } finally {
       setSelling(false);
     }

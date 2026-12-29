@@ -256,7 +256,7 @@ test('POS cart 11+28=39: missing product doc is re-saved before the sale, diagno
   assert.match(context, /if \(input\.posSale\) \{\s*await ensureSaleProductDocs\(/);
   assert.match(context, /diagnosticSuffixAr\(error, 'إنشاء الطلب'\)\.trim\(\)\} \$\{base\}/);
   const pos = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/org/sections/PosSection.tsx'), 'utf8');
-  assert.match(pos, /showToast\(suffix \? `\$\{suffix\} \$\{base\}` : base, 'error'\)/);
+  assert.match(pos, /showToast\(posSaleErrorToastAr\(err, stageAr\), 'error'\)/);
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
   assert.match(rules, /function isValidLegacyDocId\(id\)/);
   assert.match(rules, /allow get: if isValidLegacyDocId\(productId\)/);
@@ -295,4 +295,79 @@ test('POS denial is session-shaped, not cart-shaped: legacy branchIds and platfo
   assert.match(rules, /isPlatformAdmin\(\) && incoming\(\)\.fulfillmentType == 'pickup' && isPosOrderNotes\(incoming\(\)\.notes\)/);
   const context = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'), 'utf8');
   assert.match(context, /requireRole\(\['organization_manager', 'employee', 'platform_admin'\], orgId\)/);
+});
+
+test('POS total breakage 18:35: preflight never blocks sale; every error leads with stage+code; full shape simulation', async () => {
+  // محمد 2026-12-29: sales succeeded 17:11/17:50/18:02/18:13, then
+  // EVERY sale failed from 18:15 — even «شاورما تست» 10 alone —
+  // and the failure message carried no diagnostic. The preflight
+  // shipped in 0656fd6 threw before order creation when a product
+  // read/heal was denied, outside the create diagnostic. It is now
+  // best-effort: order-create rules alone decide.
+  const { ensureSaleProductDocs, orderToFirestore } = await import('../services/firestoreDataService');
+  const { posSaleErrorToastAr, tagErrorStage } = await import('../services/firebaseErrors');
+  const { verifyAndBuildOrderPricing } = await import('../services/pricingEngine');
+  const { posNotes } = await import('../services/groceryPos');
+  const product = {
+    id: 'prd_test10', orgId: 'org_10', name: 'شاورما تست', description: '',
+    basePrice: 10, imageDataUrl: null, categoryId: 'cat_1', isAvailable: true,
+    isVisibleInStore: true, optionGroupIds: [], addonGroupIds: [],
+    createdAt: '2026-12-29T00:00:00.000Z',
+  };
+  const denied = () => Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  // Read denied: no throw, nothing healed, sale proceeds to create.
+  assert.deepEqual(await ensureSaleProductDocs([product], {
+    exists: async () => { throw denied(); },
+    save: async () => { throw new Error('must not save after denied read'); },
+  }), []);
+  // Missing doc + heal denied: still no throw.
+  assert.deepEqual(await ensureSaleProductDocs([{ ...product, id: 'prd_test10b' }], {
+    exists: async () => false,
+    save: async () => { throw denied(); },
+  }), []);
+  // Every stage's error leads with (مرحلة: … — رمز الخطأ: …).
+  for (const [stage, err] of [
+    ['التحقق من أهلية البيع', new Error('بيع الكاشير يكون بحساب مدير المؤسسة.')],
+    ['تسعير سلة البيع', tagErrorStage(new Error('اختر «الحجم» أولاً.'), 'تسعير سلة البيع')],
+    ['إنشاء الطلب', tagErrorStage(denied(), 'إنشاء الطلب')],
+    ['تأكيد الطلب', denied()],
+  ] as const) {
+    const toast = posSaleErrorToastAr(err, stage);
+    assert.ok(toast.startsWith(`(مرحلة: ${stage}`), toast);
+  }
+  assert.match(posSaleErrorToastAr(tagErrorStage(denied(), 'إنشاء الطلب'), 'إنشاء طلب البيع'),
+    /^\(مرحلة: إنشاء الطلب — رمز الخطأ: permission-denied\)/);
+  // Full-path simulation: pricing -> order shape -> rules key set.
+  const branch = {
+    id: 'br_10', orgId: 'org_10', name: 'مجد', address: '', phone: '0500000000',
+    workingHours: '', status: 'open' as const, supportsPickup: true,
+    supportsDelivery: false, deliveryFee: 0, createdAt: product.createdAt,
+  };
+  const priced = verifyAndBuildOrderPricing({
+    orgId: 'org_10', branch, fulfillmentType: 'pickup',
+    cartItems: [{ productId: product.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} }],
+    products: [product], optionGroups: [], addonGroups: [], overrides: [],
+    offers: [], branches: [branch],
+  });
+  const notes = posNotes({ payment: 'cash', shiftId: 'no-shift', kind: 'sale', ofOrder: '', cashier: 'محمد الكامل' }, 'دفع نقدي عند الكاشير');
+  assert.match(notes, /^\[pos:(cash|card)\|[^|\]]+\|(sale|return)(\|[^\]]+)?\]/);
+  const shape = orderToFirestore({
+    id: 'ord_uid_pos_key', orderNumber: 'MJ-ABCD1234', idempotencyKey: 'pos_key12345',
+    orgId: 'org_10', storeSlug: 'borost', branchId: branch.id, branchName: branch.name,
+    customerId: 'uid_1', customerUid: 'uid_1', customerName: 'زبون الكاشير',
+    customerPhone: '0500000000', customerAddress: '', fulfillmentType: 'pickup',
+    items: priced.items, subtotal: priced.subtotal, discountTotal: priced.discountTotal,
+    deliveryFee: priced.deliveryFee, grandTotal: priced.grandTotal, status: 'new',
+    paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery', notes,
+    createdAt: product.createdAt, updatedAt: product.createdAt,
+    timeline: [{ status: 'new', timestamp: product.createdAt, actorName: 'زبون الكاشير', actorRole: 'customer', note: 'بيع كاشير' }],
+  }, { createdAt: 'ts', updatedAt: 'ts' });
+  assert.deepEqual(Object.keys(shape).sort(), [
+    'branchId', 'branchName', 'createdAt', 'customerAddress', 'customerId',
+    'customerName', 'customerPhone', 'customerUid', 'deliveryFee', 'discountTotal',
+    'fulfillmentType', 'grandTotal', 'idempotencyKey', 'items', 'notes', 'orderNumber',
+    'orgId', 'paymentMethod', 'paymentStatus', 'status', 'storeSlug', 'subtotal',
+    'timeline', 'updatedAt',
+  ]);
+  assert.equal(shape.grandTotal, 10);
 });

@@ -1055,26 +1055,29 @@ export async function ensureSaleProductDocs(
     let present = false;
     try {
       present = await access.exists(product);
-    } catch {
-      // A denied read (legacy product id outside isValidId, say)
-      // does not prove absence; fall through to the re-save, whose
-      // own result decides.
-      present = false;
+    } catch (error) {
+      // Best-effort preflight (محمد 2026-12-29 18:35: every sale
+      // failed, even «شاورما تست» 10 alone which sold at 17:11,
+      // after this preflight shipped in 0656fd6). A denied/failed
+      // product read must NEVER block the sale itself: the order
+      // create rules re-check exists(products/{id}) server-side and
+      // are the only authority. Log and let the create decide.
+      console.error('[METJAR] POS product-doc preflight read failed:', product.id, error);
+      continue;
     }
     if (!present) {
       try {
         await access.save(product);
         healed.push(product.id);
       } catch (error) {
-        const staged = tagErrorStage(
-          new Error(
-            `منتج «${product.name}» ظاهر في الكاشير لكن مستنده غير محفوظ في قاعدة البيانات، وتعذر إعادة حفظه بحسابك الحالي. افتح قسم المنتجات واحفظه من هناك ثم حاول البيع مجدداً. سلة البيع محفوظة كما هي.`
-          ),
-          'التحقق من منتجات الكاشير'
-        );
-        const code = firebaseErrorCode(error);
-        if (code) staged.code = code;
-        throw staged;
+        // Same rule for the heal write: if re-saving is denied
+        // (legacy product shape, employee without products.manage),
+        // the sale still proceeds to order creation, whose denial —
+        // if any — carries the create stage + code diagnostic.
+        // Throwing here broke EVERY sale whose product read/write
+        // was denied, with a message outside the create diagnostic.
+        console.error('[METJAR] POS product-doc heal failed:', product.id, error);
+        continue;
       }
     }
     verifiedSaleProductDocs.add(key);

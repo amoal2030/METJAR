@@ -93,5 +93,5 @@ test('POS sell path tags every await stage and read-back cannot fail a created s
   for (const stage of ['إنشاء طلب البيع', 'تأكيد الطلب', 'تجهيز الطلب', 'إكمال البيع']) {
     assert.ok(pos.includes(stage), stage);
   }
-  assert.match(pos, /diagnosticSuffixAr\(err, stageAr\)/);
+  assert.match(pos, /posSaleErrorToastAr\(err, stageAr\)/);
 });
