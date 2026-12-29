@@ -476,3 +476,58 @@ test('POS manual discount is folded into lines so the order shape satisfies fire
     assert.ok(Math.abs(priced.discountTotal - 10) <= 0.05, `discount ${priced.discountTotal}`);
   }
 });
+
+test('POS sale of two sized products (cheaper size) satisfies firestore.rules order shape', () => {
+  // محمد 2026-12-29 17:44: cart 15 SAR (عش البلبل 10 + فطيرة لبنة
+  // بالخضار 5, both with «الحجم») denied at «إنشاء الطلب»
+  // permission-denied, while a no-options sale succeeded. A cheaper
+  // size carries a negative priceDelta, so optionsTotal was
+  // negative — and isValidOrderCreate requires
+  // items[0].optionsTotal >= 0 (likewise unitBasePrice/addonsTotal).
+  const sizeOf = (id: string): ProductOptionGroup => ({
+    id, orgId: 'org_1', name: 'الحجم', required: true, minSelect: 1, maxSelect: 1,
+    choices: [
+      { id: `${id}_small`, label: 'صغير', priceDelta: -5 },
+      { id: `${id}_large`, label: 'كبير', priceDelta: 5 },
+    ],
+  });
+  const nest: Product = {
+    ...product, id: 'prd_nest', name: 'عش البلبل', basePrice: 15,
+    optionGroupIds: ['opt_nest'], addonGroupIds: [],
+  };
+  const pie: Product = {
+    ...product, id: 'prd_pie', name: 'فطيرة لبنة بالخضار', basePrice: 10,
+    optionGroupIds: ['opt_pie'], addonGroupIds: [],
+  };
+  const priced = verifyAndBuildOrderPricing({
+    orgId: 'org_1', branch, fulfillmentType: 'pickup',
+    cartItems: [
+      { productId: 'prd_nest', quantity: 1, selectedOptionChoices: { opt_nest: 'opt_nest_small' }, selectedAddonIds: {} },
+      { productId: 'prd_pie', quantity: 1, selectedOptionChoices: { opt_pie: 'opt_pie_small' }, selectedAddonIds: {} },
+    ],
+    products: [nest, pie],
+    optionGroups: [sizeOf('opt_nest'), sizeOf('opt_pie')],
+    addonGroups: [], overrides: [], offers: [],
+  });
+  // Size prices stay exact: 10 + 5 = 15, chosen size kept on the line.
+  assert.equal(priced.subtotal, 15);
+  assert.equal(priced.discountTotal, 0);
+  assert.equal(priced.grandTotal, 15);
+  assert.deepEqual(priced.items.map((i) => i.lineTotal), [10, 5]);
+  assert.deepEqual(
+    priced.items.map((i) => i.selectedOptions[0]?.priceDelta), [-5, -5]);
+  // Rules conditions, بنداً بنداً (isValidOrderCreate):
+  for (const item of priced.items) {
+    assert.ok(item.unitBasePrice >= 0, `unitBasePrice ${item.unitBasePrice}`);
+    assert.ok(item.optionsTotal >= 0, `optionsTotal ${item.optionsTotal}`);
+    assert.ok(item.addonsTotal >= 0, `addonsTotal ${item.addonsTotal}`);
+    assert.ok(item.discountPerUnit >= 0, `discountPerUnit ${item.discountPerUnit}`);
+    assert.ok(item.lineTotal >= 0);
+    assert.ok(Number.isInteger(item.quantity) && item.quantity >= 1);
+    assert.ok(Math.abs(item.lineTotal - item.quantity *
+      (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)) <= 0.01);
+  }
+  assert.ok(priced.subtotal - priced.discountTotal >= priced.items[0].lineTotal - 0.01);
+  assert.ok(Math.abs(priced.grandTotal -
+    (priced.subtotal - priced.discountTotal + priced.deliveryFee)) <= 0.01);
+});

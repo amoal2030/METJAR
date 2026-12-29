@@ -411,7 +411,48 @@ export function verifyAndBuildOrderPricing(params: {
       );
     }
 
-    const unitPreDiscount = round2(priced.effectiveBasePrice + extrasTotal);
+    // A smaller size legitimately carries a NEGATIVE priceDelta
+    // (catalog validation and the POS choice sheet both support
+    // it), so optionsTotal can be negative — but firestore.rules
+    // isValidOrderCreate requires items[0].optionsTotal >= 0 (and
+    // unitBasePrice/addonsTotal >= 0), so every sale whose first
+    // line chose a cheaper size was denied at order creation
+    // (محمد 2026-12-29, POS cart 15 SAR, permission-denied at
+    // «إنشاء الطلب», while a no-options sale succeeded). Fold a
+    // negative optionsTotal into the base price (then add-ons) so
+    // every sent component is >= 0 while the unit total, the size
+    // price shown, and the line equation
+    // qty*(base+options+addons-discountPerUnit) stay exact. The
+    // chosen size and its signed delta remain in selectedOptions.
+    let unitBasePrice = priced.effectiveBasePrice;
+    if (optionsTotal < 0) {
+      const fromBase = Math.min(unitBasePrice, -optionsTotal);
+      unitBasePrice = round2(unitBasePrice - fromBase);
+      optionsTotal = round2(optionsTotal + fromBase);
+    }
+    if (optionsTotal < 0) {
+      const fromAddons = Math.min(addonsTotal, -optionsTotal);
+      addonsTotal = round2(addonsTotal - fromAddons);
+      optionsTotal = round2(optionsTotal + fromAddons);
+    }
+    if (optionsTotal < 0) {
+      // Base + options + add-ons below zero: the unit price is
+      // already clamped to 0, so send zeroed components.
+      optionsTotal = 0;
+    }
+    if (unitBasePrice < 0) {
+      // Legacy negative base price: fold it into options/add-ons
+      // the same way so no sent component is negative.
+      const fromOptions = Math.min(optionsTotal, -unitBasePrice);
+      optionsTotal = round2(optionsTotal - fromOptions);
+      unitBasePrice = round2(unitBasePrice + fromOptions);
+      const fromAddons = Math.min(addonsTotal, -unitBasePrice);
+      addonsTotal = round2(addonsTotal - fromAddons);
+      unitBasePrice = round2(unitBasePrice + fromAddons);
+      if (unitBasePrice < 0) unitBasePrice = 0;
+    }
+
+    const unitPreDiscount = round2(unitBasePrice + optionsTotal + addonsTotal);
     const unitFinal = priced.discountedPrice;
     const lineTotal = round2(unitFinal * qty);
 
@@ -422,7 +463,7 @@ export function verifyAndBuildOrderPricing(params: {
       productId: product.id,
       productName: product.name,
       quantity: qty,
-      unitBasePrice: priced.effectiveBasePrice,
+      unitBasePrice,
       optionsTotal,
       addonsTotal,
       discountPerUnit: priced.discountPerUnit,

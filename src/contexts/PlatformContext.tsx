@@ -2506,7 +2506,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         firebaseErrorCode(error) === 'permission-denied'
           ? (input.posSale ? POS_PERMISSION_DENIED_AR : ORDER_PERMISSION_DENIED_AR)
           : mapFirebaseErrorToArabic(error, 'تعذر إرسال الطلب؛ تحقق من اتصالك وحاول مجدداً. سلتك محفوظة كما هي.');
-      const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}` : base;
+      // Name the first line's sent components too: isValidOrderCreate
+      // checks items[0] only, so a denial screenshot then identifies
+      // the exact rejected condition (محمد 2026-12-29, sized POS cart).
+      const first = verified.items[0];
+      const shape = input.posSale && first
+        ? ` [البند الأول: أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]`
+        : '';
+      const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}${shape}` : base;
       const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء الطلب');
       const code = firebaseErrorCode(error);
       if (code) staged.code = code;
