@@ -113,7 +113,7 @@ test('POS marker, shift totals and change', () => {
     { notes: posNotes({ payment: 'cash', shiftId: 'shift_1', kind: 'return', ofOrder: 'MJ-X', cashier: 'عبدالله' }), grandTotal: 20, status: 'completed' },
     { notes: 'طلب عادي', grandTotal: 999, status: 'completed' },
   ], 'shift_1');
-  assert.deepEqual(totals, { sales: 150, cash: 100, card: 50, returns: 20, count: 2 });
+  assert.deepEqual(totals, { sales: 150, cash: 100, card: 50, returns: 20, cashReturns: 20, cardReturns: 0, creditPending: 0, count: 2 });
   assert.equal(changeDue(73.5, 100), 26.5);
   assert.equal(changeDue(73.5, 50), null);
 });

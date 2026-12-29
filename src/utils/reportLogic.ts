@@ -54,9 +54,21 @@ export interface ReportStats {
   averageOrderValue: number;
 }
 
+/**
+ * Signed revenue of one order (POS phase 2): a return invoice is
+ * money OUT (-grandTotal), an unpaid credit invoice is not revenue
+ * yet (0 until settled/completed), everything else counts normally.
+ */
+export function orderSignedRevenue(order: Order): number {
+  const marker = parsePosMarker(order.notes);
+  if (marker?.kind === 'return') return -order.grandTotal;
+  if (marker?.payment === 'credit' && order.status !== 'completed') return 0;
+  return order.grandTotal;
+}
+
 export function computeReportStats(orders: Order[]): ReportStats {
   const counted = orders.filter((o) => o.status !== 'cancelled' && o.paymentStatus !== 'failed');
-  const totalRevenue = counted.reduce((sum, o) => sum + o.grandTotal, 0);
+  const totalRevenue = counted.reduce((sum, o) => sum + orderSignedRevenue(o), 0);
   return {
     filteredCount: orders.length,
     countedCount: counted.length,
@@ -117,16 +129,22 @@ export function percentChange(current: number, previous: number): number | null 
 
 // ------------------------------------------------------- payment filter
 
-export type ReportPaymentFilter = 'all' | 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed';
+export type ReportPaymentFilter = 'all' | 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed' | 'pos_credit' | 'pos_return';
 
 /**
  * POS sales ride in the COD order shape the rules require, but they
  * are paid at the cashier — reports must not count them as unpaid
  * cash-on-delivery (محمد 2026-12-29).
  */
-export function orderPaymentKind(order: Order): 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed' {
+export function orderPaymentKind(order: Order): 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed' | 'pos_credit' | 'pos_return' {
   const marker = parsePosMarker(order.notes);
-  if (marker?.kind === 'sale') return marker.payment === 'mixed' ? 'pos_mixed' : marker.payment === 'card' ? 'pos_card' : 'pos_cash';
+  if (marker?.kind === 'return') return 'pos_return';
+  if (marker?.kind === 'sale') {
+    return marker.payment === 'mixed' ? 'pos_mixed'
+      : marker.payment === 'card' ? 'pos_card'
+      : marker.payment === 'credit' ? 'pos_credit'
+      : 'pos_cash';
+  }
   return order.paymentMethod === 'cash_on_delivery' ? 'cod' : 'electronic';
 }
 
@@ -239,21 +257,23 @@ export function computeDetailedReport(
 
   for (const order of counted) {
     const kind = orderPaymentKind(order);
+    const signed = orderSignedRevenue(order);
+    const sign = signed < 0 ? -1 : 1;
     const bucket = kind === 'cod' ? cod : kind === 'pos_cash' ? posCash : kind === 'pos_card' ? posCard : electronic;
     bucket.orders += 1;
-    bucket.revenue += order.grandTotal;
+    bucket.revenue += signed;
 
-    const itemsQty = order.items.reduce((sum, item) => sum + item.quantity, 0);
-    bump(customers, order.customerPhone || order.customerName, order.customerName || order.customerPhone, itemsQty, order.grandTotal);
-    bump(branches, order.branchId || order.branchName, order.branchName || '—', itemsQty, order.grandTotal);
+    const itemsQty = order.items.reduce((sum, item) => sum + item.quantity, 0) * sign;
+    bump(customers, order.customerPhone || order.customerName, order.customerName || order.customerPhone, itemsQty, signed);
+    bump(branches, order.branchId || order.branchName, order.branchName || '—', itemsQty, signed);
 
     const seenProducts = new Set<string>();
     const seenCategories = new Set<string>();
     for (const item of order.items) {
       const productRow = products.get(item.productId) ?? { name: item.productName, orders: 0, qty: 0, revenue: 0 };
       if (!seenProducts.has(item.productId)) { productRow.orders += 1; seenProducts.add(item.productId); }
-      productRow.qty += item.quantity;
-      productRow.revenue += item.lineTotal;
+      productRow.qty += item.quantity * sign;
+      productRow.revenue += item.lineTotal * sign;
       products.set(item.productId, productRow);
 
       const categoryId = categoryOfProduct.get(item.productId) ?? '';
@@ -262,8 +282,8 @@ export function computeDetailedReport(
         orders: 0, qty: 0, revenue: 0,
       };
       if (!seenCategories.has(categoryId)) { categoryRow.orders += 1; seenCategories.add(categoryId); }
-      categoryRow.qty += item.quantity;
-      categoryRow.revenue += item.lineTotal;
+      categoryRow.qty += item.quantity * sign;
+      categoryRow.revenue += item.lineTotal * sign;
       categories.set(categoryId, categoryRow);
     }
 
@@ -271,11 +291,11 @@ export function computeDetailedReport(
     if (!Number.isNaN(created.getTime())) {
       const hourBucket = hours[created.getHours()];
       hourBucket.orders += 1;
-      hourBucket.revenue += order.grandTotal;
+      hourBucket.revenue += signed;
       const dayKey = localDateKey(created);
       const label = granularity === 'day' ? dayKey : dayKey.slice(0, 7);
       const point = seriesMap.get(label);
-      if (point) { point.orders += 1; point.revenue += order.grandTotal; }
+      if (point) { point.orders += 1; point.revenue += signed; }
     }
   }
 

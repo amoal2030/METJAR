@@ -124,7 +124,8 @@ import { primaryBranchId } from '../services/branchAvailability';
 import { overridesForProductScope, type ProductBranchScope } from '../services/productBranchScope';
 import { activeProductCount, exceedsProductLimit, orgLimits, orgPlanId } from '../services/planLimits';
 import { subscriptionState, trialWindow } from '../services/subscription';
-import { adjustStockDescription, parsePosMarker } from '../services/groceryPos';
+import { adjustStockDescription, parsePosMarker, posNotes } from '../services/groceryPos';
+import type { ReturnOrderDraft } from '../services/posPhase2';
 import {
   electronicCheckoutAvailable,
   validatePublishableKey,
@@ -313,6 +314,20 @@ interface PlatformContextValue {
 
   // Orders & Customer Storefront
   placeCustomerOrder: (input: PlaceOrderInput) => Promise<Order>;
+  /** POS phase 2: create a return invoice (kind=return) priced from
+   *  the original invoice; caller walks it to completed, and
+   *  confirming restocks tracked stock. */
+  createPosReturnOrder: (input: {
+    orgId: string;
+    storeSlug: string;
+    branchId: string;
+    branchName: string;
+    original: Order;
+    draft: ReturnOrderDraft;
+    payment: 'cash' | 'card';
+    shiftId: string;
+    exchange?: boolean;
+  }) => Promise<Order>;
   updateOrderStatus: (orgId: string, orderId: string, nextStatus: OrderStatus, note?: string, knownOrder?: Order) => Promise<Order>;
 
   // Maintenance
@@ -2453,7 +2468,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         // POS phase 1: org taxPercent applies at the cashier only,
         // folded into the lines (no rules change). Website orders
         // keep their current totals until a later phase.
-        taxPercent: input.posSale ? org.taxPercent : 0,
+        taxPercent: input.posSale ? org.taxPercent : undefined,
       });
     } catch (error) {
       throw input.posSale ? tagErrorStage(error, 'تسعير سلة البيع') : error;
@@ -2566,6 +2581,115 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       console.error('[METJAR] Customer record save failed:', error);
     }
 
+    setDb((prev) => ({
+      ...prev,
+      orders: [saved, ...prev.orders.filter((o) => o.id !== saved.id)],
+    }));
+    return saved;
+  };
+
+
+  const createPosReturnOrder = async (input: {
+    orgId: string;
+    storeSlug: string;
+    branchId: string;
+    branchName: string;
+    original: Order;
+    draft: ReturnOrderDraft;
+    payment: 'cash' | 'card';
+    shiftId: string;
+    exchange?: boolean;
+  }): Promise<Order> => {
+    const eligibility = posSaleEligibility(session, input.orgId, input.branchId);
+    if (!session || !eligibility.allowed) {
+      throw tagErrorStage(
+        new Error(eligibility.messageAr ?? 'لا تملك صلاحية المرتجع من الكاشير.'),
+        'التحقق من أهلية المرتجع'
+      );
+    }
+    // Rules check the first line's product exists + visible +
+    // available at create. A sold-out product is exactly what a
+    // return restocks, so re-enable availability first (stock-only
+    // update the rules allow order staff); a hidden product stays a
+    // manager decision and is reported plainly.
+    for (const item of input.draft.items) {
+      const product = db.products.find((pr) => pr.id === item.productId && pr.orgId === input.orgId);
+      if (!product) {
+        throw tagErrorStage(
+          new Error(`منتج «${item.productName}» لم يعد في الكتالوج؛ لا يمكن إصدار مرتجع له من الكاشير.`),
+          'التحقق من منتج المرتجع'
+        );
+      }
+      if (!product.isVisibleInStore) {
+        throw tagErrorStage(
+          new Error(`منتج «${product.name}» مخفي من المتجر؛ أظهره من قسم المنتجات أولاً ثم أعد المرتجع.`),
+          'التحقق من منتج المرتجع'
+        );
+      }
+      if (!product.isAvailable) {
+        try {
+          await saveProductDoc({ ...product, isAvailable: true });
+        } catch (error) {
+          console.error('[METJAR] Return availability preflight failed:', error);
+        }
+      }
+    }
+    const now = new Date().toISOString();
+    const idempotencyKey = generateId('posret');
+    const orderId = orderDocumentId(session.userId, idempotencyKey);
+    const order: Order = {
+      id: orderId,
+      orderNumber: orderNumberForDocumentId(orderId),
+      idempotencyKey,
+      orgId: input.orgId,
+      storeSlug: input.storeSlug,
+      branchId: input.branchId,
+      branchName: input.branchName,
+      customerId: session.userId,
+      customerUid: session.userId,
+      customerName: input.original.customerName,
+      customerPhone: [input.original.customerPhone].find(
+        (ph) => ph.trim().length >= 6 && ph.trim().length <= 32
+      ) ?? '0500000000',
+      customerAddress: '',
+      fulfillmentType: 'pickup',
+      items: input.draft.items,
+      subtotal: input.draft.subtotal,
+      discountTotal: input.draft.discountTotal,
+      deliveryFee: 0,
+      grandTotal: input.draft.grandTotal,
+      status: 'new',
+      paymentStatus: 'unpaid_cod',
+      paymentMethod: 'cash_on_delivery',
+      notes: posNotes({
+        payment: input.payment,
+        shiftId: input.shiftId,
+        kind: 'return',
+        ofOrder: input.original.id,
+        cashier: session.name ?? '',
+      }, `${input.exchange ? 'استبدال' : 'مرتجع'} من فاتورة ${input.original.orderNumber}`),
+      createdAt: now,
+      updatedAt: now,
+      timeline: [{
+        status: 'new',
+        timestamp: now,
+        actorName: session.name ?? '',
+        actorRole: session.role,
+        note: `${input.exchange ? 'استبدال' : 'مرتجع'} كاشير من فاتورة ${input.original.orderNumber}`,
+      }],
+    };
+    let saved: Order;
+    try {
+      saved = await saveCustomerOrder(order);
+    } catch (error) {
+      const message = firebaseErrorCode(error) === 'permission-denied'
+        ? POS_PERMISSION_DENIED_AR
+        : mapFirebaseErrorToArabic(error, 'تعذر إصدار فاتورة المرتجع؛ حاول مجدداً.');
+      const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء فاتورة المرتجع');
+      const code = firebaseErrorCode(error);
+      if (code) staged.code = code;
+      throw staged;
+    }
     setDb((prev) => ({
       ...prev,
       orders: [saved, ...prev.orders.filter((o) => o.id !== saved.id)],
@@ -2760,6 +2884,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         addCustomDomain,
         deleteCustomDomain,
         placeCustomerOrder,
+        createPosReturnOrder,
         updateOrderStatus,
         resetCatalogCache,
       }}

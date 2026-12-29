@@ -10,7 +10,7 @@ import {
   ProductOptionGroup,
 } from '../types/metjar';
 import { primaryBranchId } from './branchAvailability';
-import { productStock } from './groceryPos';
+import { productStock, productTaxPercent } from './groceryPos';
 
 export interface PricedProductResult {
   effectiveBasePrice: number;
@@ -302,6 +302,8 @@ export function verifyAndBuildOrderPricing(params: {
   const orderItems: OrderItem[] = [];
   /** Per-line share of the POS item discount, aligned with orderItems. */
   const itemDiscountShares: number[] = [];
+  /** Per-line tax percent (product marker overrides org), aligned. */
+  const lineTaxPercents: number[] = [];
 
   for (const input of cartItems) {
     if (!Number.isFinite(input.quantity) || Math.floor(input.quantity) < 1) {
@@ -491,6 +493,16 @@ export function verifyAndBuildOrderPricing(params: {
         selectedAddons,
       });
       itemDiscountShares.push(round2((lineItemDiscount * chunkQty) / qty));
+      // POS phase 2: a per-product tax percent (product form) wins
+      // over the org taxPercent; absent marker = org rate. Website
+      // orders pass no taxPercent, so they stay untaxed as before.
+      // taxPercent undefined = website order (untaxed, as before);
+      // a number (even 0) = POS sale, where a product percent applies.
+      lineTaxPercents.push(
+        typeof params.taxPercent === 'number'
+          ? (productTaxPercent(product.description) ?? params.taxPercent)
+          : 0
+      );
     }
   }
 
@@ -552,24 +564,18 @@ export function verifyAndBuildOrderPricing(params: {
   // in the rules, so tax can never ride there. Subtotal below is
   // re-derived from the folded lines (tax-inclusive gross), keeping
   // grandTotal = subtotal - discountTotal + deliveryFee exact.
-  const taxPercent = Math.min(100, Math.max(0,
-    typeof params.taxPercent === 'number' && Number.isFinite(params.taxPercent)
-      ? params.taxPercent
-      : 0));
-  const netTotal = round2(orderItems.reduce((sum, i) => sum + i.lineTotal, 0));
-  const taxTotal = taxPercent > 0 ? round2((netTotal * taxPercent) / 100) : 0;
-  if (taxTotal > 0) {
-    let remaining = taxTotal;
-    orderItems.forEach((item, index) => {
-      const share = index === orderItems.length - 1
-        ? remaining
-        : round2(Math.min(remaining, netTotal > 0 ? (taxTotal * item.lineTotal) / netTotal : 0));
-      remaining = round2(remaining - share);
-      if (share <= 0) return;
-      item.unitBasePrice = round6(item.unitBasePrice + share / item.quantity);
-      refoldLine(item);
-    });
-  }
+  // Tax per line at that line's rate (org taxPercent, or the
+  // product's own percent when set), folded into the line itself.
+  let taxTotal = 0;
+  orderItems.forEach((item, index) => {
+    const rate = Math.min(100, Math.max(0, lineTaxPercents[index] ?? 0));
+    if (rate <= 0 || item.lineTotal <= 0) return;
+    const share = round2((item.lineTotal * rate) / 100);
+    if (share <= 0) return;
+    taxTotal = round2(taxTotal + share);
+    item.unitBasePrice = round6(item.unitBasePrice + share / item.quantity);
+    refoldLine(item);
+  });
   const roundedSubtotal = round2(orderItems.reduce(
     (sum, i) => sum + i.quantity * (i.unitBasePrice + i.optionsTotal + i.addonsTotal), 0
   ));

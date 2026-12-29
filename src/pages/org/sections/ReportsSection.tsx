@@ -218,6 +218,10 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
               ? t(language, 'كاشير بطاقة مدفوعة', 'POS card paid')
               : orderPaymentKind(o) === 'pos_mixed'
                 ? t(language, 'كاشير دفع مختلط', 'POS mixed paid')
+              : orderPaymentKind(o) === 'pos_credit'
+                ? t(language, 'كاشير آجل', 'POS credit')
+              : orderPaymentKind(o) === 'pos_return'
+                ? t(language, 'مرتجع كاشير', 'POS return')
               : orderPaymentKind(o) === 'cod'
                 ? t(language, 'عند الاستلام', 'COD')
                 : t(language, 'إلكتروني', 'Electronic'),
@@ -505,6 +509,8 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           <option value="pos_cash">{t(language, 'كاشير نقدي مدفوع', 'POS cash paid')}</option>
           <option value="pos_card">{t(language, 'كاشير بطاقة مدفوعة', 'POS card paid')}</option>
           <option value="pos_mixed">{t(language, 'كاشير دفع مختلط', 'POS mixed paid')}</option>
+          <option value="pos_credit">{t(language, 'كاشير آجل', 'POS credit')}</option>
+          <option value="pos_return">{t(language, 'مرتجع كاشير', 'POS return')}</option>
         </select>
         {period === 'custom' ? (
           <div className="flex gap-2">

@@ -57,6 +57,7 @@ import {
   paymentMarkerFromNotes,
 } from './paymentGateway';
 import { addonGroupBounds, optionGroupBounds } from './pricingEngine';
+import { purchaseTotal, type Purchase, type PurchaseLine, type Supplier } from './posPhase2';
 import { assertImageDataUrlFits, isSafeImageUrl } from '../utils/imageCompression';
 import {
   activatedTemplateConfigForRules,
@@ -1728,6 +1729,8 @@ function subscribeSubcollection<T>(
     | 'banners'
     | 'offerHistory'
     | 'auditLogs'
+    | 'suppliers'
+    | 'purchases'
     | 'domains',
   convert: (id: string, orgId: string, data: DocumentData) => T,
   onData: (items: T[]) => void,
@@ -3355,3 +3358,114 @@ export async function updateAppointmentStatus(
     throw new Error(mapFirebaseErrorToArabic(error, 'تعذر تحديث حالة الموعد. حاول مجدداً.'));
   }
 }
+
+/* ---------------- Suppliers & purchases (POS phase 2) ----------------
+ * Private org subcollections (manager or inventory.manage employee).
+ * PREPARED rules in firestore.rules — publishing needs محمد's
+ * explicit approval for METJAR's database only; until then writes
+ * are denied and the UI reports that honestly. Serializers emit
+ * exactly the key sets the prepared rules allow. */
+
+export function supplierFromFirestore(id: string, orgId: string, data: DocumentData): Supplier {
+  const d = data as Raw;
+  return {
+    id,
+    orgId,
+    name: asString(d.name),
+    phone: asString(d.phone),
+    notes: asString(d.notes),
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
+export function supplierToFirestore(supplier: Supplier): Record<string, unknown> {
+  return {
+    id: supplier.id,
+    orgId: supplier.orgId,
+    name: supplier.name.trim().slice(0, 120),
+    phone: supplier.phone.trim().slice(0, 32),
+    notes: supplier.notes.trim().slice(0, 500),
+    createdAt: supplier.createdAt,
+  };
+}
+
+export async function saveSupplierDoc(supplier: Supplier): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', supplier.orgId, 'suppliers', supplier.id),
+    supplierToFirestore(supplier)
+  );
+}
+
+export const subscribeSuppliers = (
+  orgId: string,
+  onData: (items: Supplier[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'suppliers', supplierFromFirestore, onData, onError);
+
+export function purchaseFromFirestore(id: string, orgId: string, data: DocumentData): Purchase {
+  const d = data as Raw;
+  const lines: PurchaseLine[] = (Array.isArray(d.lines) ? d.lines : [])
+    .filter((l): l is Raw => Boolean(l) && typeof l === 'object')
+    .map((l) => ({
+      productId: asString(l.productId),
+      productName: asString(l.productName),
+      quantity: asNumber(l.quantity),
+      unitCost: asNumber(l.unitCost),
+    }))
+    .filter((l) => l.productId && l.quantity > 0);
+  return {
+    id,
+    orgId,
+    supplierId: asString(d.supplierId),
+    supplierName: asString(d.supplierName),
+    invoiceNumber: asString(d.invoiceNumber),
+    date: asString(d.date),
+    branchId: asString(d.branchId),
+    lines,
+    total: asNumber(d.total, purchaseTotal(lines)),
+    notes: asString(d.notes),
+    createdByName: asString(d.createdByName),
+    createdAt: timestampToIso(d.createdAt),
+  };
+}
+
+export function purchaseToFirestore(purchase: Purchase): Record<string, unknown> {
+  const lines = purchase.lines
+    .filter((l) => l.productId && l.quantity > 0)
+    .slice(0, 100)
+    .map((l) => ({
+      productId: l.productId,
+      productName: l.productName.trim().slice(0, 200),
+      quantity: Math.round(l.quantity * 1000) / 1000,
+      unitCost: Math.round(Math.max(0, l.unitCost) * 100) / 100,
+    }));
+  return {
+    id: purchase.id,
+    orgId: purchase.orgId,
+    supplierId: purchase.supplierId,
+    supplierName: purchase.supplierName.trim().slice(0, 120),
+    invoiceNumber: purchase.invoiceNumber.trim().slice(0, 64),
+    date: purchase.date.slice(0, 10),
+    branchId: purchase.branchId,
+    lines,
+    total: purchaseTotal(lines),
+    notes: purchase.notes.trim().slice(0, 500),
+    createdByName: purchase.createdByName.trim().slice(0, 120),
+    createdAt: purchase.createdAt,
+  };
+}
+
+export async function savePurchaseDoc(purchase: Purchase): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', purchase.orgId, 'purchases', purchase.id),
+    purchaseToFirestore(purchase)
+  );
+}
+
+export const subscribePurchases = (
+  orgId: string,
+  onData: (items: Purchase[]) => void,
+  onError: ErrorHandler
+) => subscribeSubcollection(orgId, 'purchases', purchaseFromFirestore, onData, onError);

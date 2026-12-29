@@ -227,8 +227,11 @@ service cloud.firestore {
     }
 
     function isPosOrderNotes(notes) {
+      // Phase 1 mixed + phase 2 credit payments (محمد 2026-12-29):
+      // without them an unverified-email cashier's mixed/credit sale
+      // fell out of the POS staff branch at create/lifecycle.
       return notes is string &&
-        notes.matches('^\\[pos:(cash|card)\\|[^|\\]]+\\|(sale|return)(\\|[^\\]]+)?\\].*');
+        notes.matches('^\\[pos:(cash|card|mixed|credit)\\|[^|\\]]+\\|(sale|return)(\\|[^\\]]+)?\\].*');
     }
 
     function employeeHasPermission(orgId, perm) {
@@ -695,6 +698,44 @@ service cloud.firestore {
         data.ordersCount is number && data.ordersCount >= 0 &&
         data.totalSpent is number && data.totalSpent >= 0 &&
         data.lastOrderAt is string && data.lastOrderAt.size() <= 64;
+    }
+
+    // Suppliers & purchases (POS phase 2, محمد 2026-12-29): private
+    // business data — manager or inventory.manage employee only,
+    // never public like the store palette. PREPARED, NOT PUBLISHED:
+    // publishing needs محمد's explicit approval for METJAR's
+    // database only, never the locks database.
+    function isValidSupplier(data, orgId, supplierId) {
+      return data.keys().hasOnly(['id', 'orgId', 'name', 'phone', 'notes', 'createdAt']) &&
+        data.keys().hasAll(['id', 'orgId', 'name', 'phone', 'notes', 'createdAt']) &&
+        data.id == supplierId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPurchase(data, orgId, purchaseId) {
+      return data.keys().hasOnly(['id', 'orgId', 'supplierId', 'supplierName', 'invoiceNumber', 'date', 'branchId', 'lines', 'total', 'notes', 'createdByName', 'createdAt']) &&
+        data.keys().hasAll(['id', 'orgId', 'supplierId', 'supplierName', 'invoiceNumber', 'date', 'branchId', 'lines', 'total', 'notes', 'createdByName', 'createdAt']) &&
+        data.id == purchaseId &&
+        data.orgId == orgId &&
+        isValidId(data.supplierId) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/suppliers/$(data.supplierId)) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 120 &&
+        data.invoiceNumber is string && data.invoiceNumber.size() <= 64 &&
+        data.date is string && data.date.size() == 10 &&
+        data.branchId is string && data.branchId.size() <= 128 &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 100 &&
+        data.lines[0] is map &&
+        data.lines[0].productId is string &&
+        data.lines[0].quantity is number && data.lines[0].quantity > 0 &&
+        data.lines[0].unitCost is number && data.lines[0].unitCost >= 0 &&
+        data.total is number && data.total >= 0 && data.total <= 100000000 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdByName is string && data.createdByName.size() <= 120 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
     }
 
     // --- 1. Locked Platform Admins ---
@@ -1305,7 +1346,8 @@ service cloud.firestore {
             // orders may only move stock markers/availability, so a
             // POS sale or confirmed online order decrements stock
             // even without full product management.
-            (employeeHasPermission(orgId, 'orders.update_status') &&
+            ((employeeHasPermission(orgId, 'orders.update_status') ||
+              employeeHasPermission(orgId, 'inventory.manage')) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['description', 'isAvailable']))) &&
           isValidProduct(incoming(), orgId, productId) &&
           incoming().id == existing().id &&
@@ -1590,6 +1632,30 @@ service cloud.firestore {
         allow create: if isValidId(logId) &&
           isOrgStaffOrAdmin(orgId) &&
           isValidAuditLogCreate(incoming(), orgId, logId);
+        allow update: if false;
+        allow delete: if isPlatformAdmin();
+      }
+
+      // Suppliers & purchases (POS phase 2): PREPARED, NOT YET
+      // PUBLISHED — publishing needs محمد's explicit approval for
+      // METJAR's database only, never the locks database.
+      match /suppliers/{supplierId} {
+        allow get, list: if isPlatformAdmin() || isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'inventory.manage');
+        allow create, update: if isValidId(supplierId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'inventory.manage')) &&
+          isValidSupplier(incoming(), orgId, supplierId);
+        allow delete: if isPlatformAdmin() || isOrgManager(orgId);
+      }
+
+      match /purchases/{purchaseId} {
+        allow get, list: if isPlatformAdmin() || isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'inventory.manage');
+        allow create: if isValidId(purchaseId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) || employeeHasPermission(orgId, 'inventory.manage')) &&
+          isValidPurchase(incoming(), orgId, purchaseId);
         allow update: if false;
         allow delete: if isPlatformAdmin();
       }

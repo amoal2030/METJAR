@@ -67,8 +67,9 @@ import {
   stripAllergenMarker, withAllergenMarker,
 } from '../../../services/restaurantPlan';
 import {
-  SALE_UNITS, productLowThreshold, productStock, productUnit,
-  stripGroceryMarkers, withStockMarkers, withUnitMarker, type SaleUnit,
+  SALE_UNITS, productCost, productLowThreshold, productStock, productTaxPercent,
+  productUnit, stripGroceryMarkers, withCostTaxMarkers, withStockMarkers,
+  withUnitMarker, type SaleUnit,
 } from '../../../services/groceryPos';
 
 export const CategoriesSection: React.FC<{ org: Organization }> = ({ org }) => {
@@ -667,6 +668,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
   const [saleUnit, setSaleUnit] = useState<SaleUnit | ''>('');
   const [stockQty, setStockQty] = useState('');
   const [lowQty, setLowQty] = useState('5');
+  const [costPrice, setCostPrice] = useState('');
+  const [productTax, setProductTax] = useState('');
   const [specialty, setSpecialty] = useState('');
   const [doctorQual, setDoctorQual] = useState('');
   const [doctorExp, setDoctorExp] = useState('');
@@ -695,6 +698,8 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
     setSaleUnit(productUnit(prod?.description));
     setStockQty(productStock(prod?.description) === null ? '' : String(productStock(prod?.description)));
     setLowQty(String(productLowThreshold(prod?.description)));
+    setCostPrice(productCost(prod?.description) === null ? '' : String(productCost(prod?.description)));
+    setProductTax(productTaxPercent(prod?.description) === null ? '' : String(productTaxPercent(prod?.description)));
     setBasePrice(prod ? String(prod.basePrice) : '');
     setCategoryId(prod?.categoryId ?? categories[0]?.id ?? '');
     setImageDataUrl(prod?.imageDataUrl ?? null);
@@ -736,11 +741,19 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
               qualifications: doctorQual, experienceYears: doctorExp,
               clinicHours: doctorHours, languages: doctorLang,
             })
-          : profile.barcode
-            ? withBarcodeMarker(withAllergenMarker(description, allergens), barcode)
-            : withBarcodeMarker(
-                withAllergenMarker(description, isFoodBusiness(profile.id) ? allergens : productAllergens(editing?.description)),
-                productBarcode(editing?.description)),
+          : withCostTaxMarkers(
+              withStockMarkers(
+                withUnitMarker(
+                  profile.barcode
+                    ? withBarcodeMarker(withAllergenMarker(description, allergens), barcode)
+                    : withBarcodeMarker(
+                        withAllergenMarker(description, isFoodBusiness(profile.id) ? allergens : productAllergens(editing?.description)),
+                        productBarcode(editing?.description)),
+                  saleUnit),
+                stockQty.trim() === '' ? null : Math.max(0, Number(stockQty) || 0),
+                lowQty.trim() === '' ? null : Math.max(0, Number(lowQty) || 0)),
+              costPrice.trim() === '' ? null : Math.max(0, Number(costPrice) || 0),
+              productTax.trim() === '' ? null : Math.min(100, Math.max(0, Number(productTax) || 0))),
         imageDataUrl,
         basePrice: isHospital ? 0 : Number(basePrice) || 0,
         categoryId,
@@ -912,7 +925,7 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                         : t(language, isHospital ? 'غير متاح للحجز' : 'غير متوفر', isHospital ? 'Not available' : 'Unavailable')}
                     </div>
                     <h3 className="mt-1 font-bold text-base">{prod.name}</h3>
-                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{isHospital ? stripSpecialtyMarker(prod.description) : stripAllergenMarker(stripBarcodeMarker(prod.description))}</p>
+                    <p className="mt-1 text-xs text-stone-500 line-clamp-2">{isHospital ? stripSpecialtyMarker(prod.description) : stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(prod.description)))}</p>
                     <span className="mt-1.5 me-1.5 inline-block rounded-full bg-[#C9A227]/15 text-[#8A6508] dark:text-[#C9A227] px-2 py-0.5 text-[11px] font-bold">
                       {productScopeLabelAr({ product: prod, branches, overrides: db.branchOverrides })}
                     </span>
@@ -1135,8 +1148,29 @@ export const ProductsSection: React.FC<{ org: Organization }> = ({ org }) => {
                     className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
                 </div>
               </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'سعر التكلفة (ر.س)', 'Cost price (SAR)')}</label>
+                  <input type="text" inputMode="decimal" value={costPrice} onChange={(e) => setCostPrice(e.target.value)}
+                    placeholder={t(language, 'فارغ = غير مسجل', 'Empty = not recorded')}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">{t(language, 'ضريبة هذا المنتج ٪', 'This product tax %')}</label>
+                  <input type="text" inputMode="decimal" value={productTax} onChange={(e) => setProductTax(e.target.value)}
+                    placeholder={t(language, `فارغ = ضريبة المؤسسة ${org.taxPercent}٪`, `Empty = org tax ${org.taxPercent}%`)}
+                    className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm" />
+                </div>
+              </div>
+              {costPrice.trim() !== '' && Number(basePrice) > 0 && (
+                <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                  {t(language,
+                    `هامش الربح قبل الضريبة: ${(Number(basePrice) - (Number(costPrice) || 0)).toFixed(2)} ر.س للوحدة`,
+                    `Margin before tax: ${(Number(basePrice) - (Number(costPrice) || 0)).toFixed(2)} SAR per unit`)}
+                </p>
+              )}
               <p className="text-[11px] text-stone-500 mt-1">
-                {t(language, 'السعر أعلاه سعر الوحدة. بيع الكاشير وتأكيد الطلبات ينقصان المخزون تلقائياً، وعند نفادِه يختفي من البيع.', 'The price above is per unit. Cashier sales and confirmed orders decrement stock; at zero it stops selling.')}
+                {t(language, 'السعر أعلاه سعر الوحدة. بيع الكاشير وتأكيد الطلبات ينقصان المخزون تلقائياً، وعند نفادِه يختفي من البيع. ضريبة المنتج تُطبق في الكاشير بدل ضريبة المؤسسة (اكتب 0 لمنتج معفى).', 'The price above is per unit. Cashier sales and confirmed orders decrement stock; at zero it stops selling. Product tax applies at the cashier instead of the org tax (0 = exempt).')}
               </p>
             </fieldset>
           )}

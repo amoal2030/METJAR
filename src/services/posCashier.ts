@@ -57,6 +57,8 @@ export interface PosCartLineTotalsInput {
   qty: number;
   /** Cashier discount on this line alone (whole line, SAR). */
   itemDiscount: number;
+  /** This line's tax percent (product override or org); absent = org. */
+  taxPercent?: number;
 }
 
 export interface PosCartTotals {
@@ -108,7 +110,39 @@ export function posCartTotals(params: {
   const netBeforeTax = round2(net - orderDiscount);
   const taxPercent = Math.min(100, Math.max(0,
     Number.isFinite(params.taxPercent) ? params.taxPercent : 0));
-  const taxAmount = taxPercent > 0 ? round2((netBeforeTax * taxPercent) / 100) : 0;
+  // Mirror the engine: the whole-invoice discount is distributed
+  // proportionally, then each line is taxed at its own rate
+  // (per-product percent wins over the org percent).
+  let taxAmount = 0;
+  {
+    let remaining = orderDiscount;
+    const lineNets: number[] = [];
+    for (const line of params.lines) {
+      const qty = Math.max(0, Math.floor(line.qty));
+      const afterOffer = round2(Math.max(0, line.discountedUnitPrice) * qty);
+      const itemDiscount = Math.min(
+        afterOffer,
+        Math.max(0, Number.isFinite(line.itemDiscount) ? round2(line.itemDiscount) : 0)
+      );
+      lineNets.push(round2(afterOffer - itemDiscount));
+    }
+    params.lines.forEach((line, index) => {
+      const share = Math.min(lineNets[index], index === params.lines.length - 1
+        ? remaining
+        : round2(Math.min(remaining, net > 0 ? (orderDiscount * lineNets[index]) / net : 0)));
+      remaining = round2(remaining - share);
+      const lineNet = round2(lineNets[index] - share);
+      const rate = Math.min(100, Math.max(0,
+        typeof line.taxPercent === 'number' && Number.isFinite(line.taxPercent)
+          ? line.taxPercent
+          : taxPercent));
+      // POS display only: a product percent applies even when the
+      // org percent is 0 (engine: website orders pass no taxPercent).
+      if (rate > 0 && lineNet > 0) {
+        taxAmount = round2(taxAmount + round2((lineNet * rate) / 100));
+      }
+    });
+  }
   return {
     subtotal,
     offerDiscount,
@@ -268,7 +302,9 @@ export function orderReceiptLines(
     }
   }
   if (taxAmount > 0) {
-    lines.push(`الضريبة (${marker?.taxPercent ?? 0}٪): ${money(taxAmount)}`);
+    lines.push(marker?.taxPercent
+      ? `الضريبة (${marker.taxPercent}٪): ${money(taxAmount)}`
+      : `الضريبة: ${money(taxAmount)}`);
   }
   if (order.deliveryFee > 0) {
     lines.push(`رسوم التوصيل: ${money(order.deliveryFee)}`);

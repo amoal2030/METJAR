@@ -2643,7 +2643,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         onClose={() => setActiveProductModal(null)}
         title={activeProductModal?.name ?? ''}
         subtitle={
-          activeProductModal ? stripAllergenMarker(stripBarcodeMarker(activeProductModal.description)) || undefined : undefined
+          activeProductModal ? stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(activeProductModal.description))) || undefined : undefined
         }
       >
         {activeProductModal && !activeBranch && (

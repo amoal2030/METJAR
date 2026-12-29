@@ -33,6 +33,14 @@ const UNIT_IDS = new Set(SALE_UNITS.map((u) => u.id));
 const UNIT_MARKER = /\s*\[unit:([a-z]{2,10})\]/;
 const STOCK_MARKER = /\s*\[stock:([0-9]+(?:\.[0-9]{1,3})?)\]/;
 const LOW_MARKER = /\s*\[low:([0-9]+(?:\.[0-9]{1,3})?)\]/;
+/** Cost price + per-product tax percent markers (POS phase 2,
+ * محمد 2026-12-29): same description-marker pattern as stock/unit so
+ * they save within the published rules. Display paths strip them via
+ * stripGroceryMarkers; honest limit: the product document itself is
+ * readable by storefront visitors, so a cost marker is not a secret
+ * from someone querying Firestore directly (see phase-2 report). */
+const COST_MARKER = /\s*\[cost:([0-9]+(?:\.[0-9]{1,2})?)\]/;
+const PTAX_MARKER = /\s*\[ptax:([0-9]+(?:\.[0-9]{1,2})?)\]/;
 
 export function productUnit(description: string | null | undefined): SaleUnit | '' {
   const raw = description?.match(UNIT_MARKER)?.[1] ?? '';
@@ -62,6 +70,37 @@ export function productLowThreshold(description: string | null | undefined): num
 export function isLowStock(description: string | null | undefined): boolean {
   const stock = productStock(description);
   return stock !== null && stock > 0 && stock <= productLowThreshold(description);
+}
+/** Cost price (سعر التكلفة), or null when not recorded. */
+export function productCost(description: string | null | undefined): number | null {
+  const raw = description?.match(COST_MARKER)?.[1];
+  if (raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+/** Per-product tax percent override, or null = use the org taxPercent. */
+export function productTaxPercent(description: string | null | undefined): number | null {
+  const raw = description?.match(PTAX_MARKER)?.[1];
+  if (raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+/** cost/tax null removes that marker; undefined keeps the existing one. */
+export function withCostTaxMarkers(
+  description: string,
+  cost: number | null | undefined,
+  taxPercent: number | null | undefined
+): string {
+  const keepCost = cost === undefined ? productCost(description) : cost;
+  const keepTax = taxPercent === undefined ? productTaxPercent(description) : taxPercent;
+  let clean = (description ?? '').replace(COST_MARKER, '').replace(PTAX_MARKER, '').trim();
+  if (keepCost !== null && Number.isFinite(keepCost) && keepCost >= 0) {
+    clean = clean ? `${clean} [cost:${Math.round(keepCost * 100) / 100}]` : `[cost:${Math.round(keepCost * 100) / 100}]`;
+  }
+  if (keepTax !== null && Number.isFinite(keepTax) && keepTax >= 0 && keepTax <= 100) {
+    clean = clean ? `${clean} [ptax:${Math.round(keepTax * 100) / 100}]` : `[ptax:${Math.round(keepTax * 100) / 100}]`;
+  }
+  return clean;
 }
 export function isOutOfStock(description: string | null | undefined): boolean {
   const stock = productStock(description);
@@ -95,6 +134,8 @@ export function stripGroceryMarkers(description: string | null | undefined): str
     .replace(UNIT_MARKER, '')
     .replace(STOCK_MARKER, '')
     .replace(LOW_MARKER, '')
+    .replace(COST_MARKER, '')
+    .replace(PTAX_MARKER, '')
     .trim();
 }
 /** New description after selling/returning qty; untracked stays so. */
@@ -490,7 +531,7 @@ export function posTerms(profileId: BusinessTypeId): PosTerms {
   }
 }
 
-export type PosPayment = 'cash' | 'card' | 'mixed';
+export type PosPayment = 'cash' | 'card' | 'mixed' | 'credit';
 /** How the customer takes a POS sale (محمد 2026-12-29, POS phase 1).
  * The stored order stays fulfillmentType 'pickup' (published rules +
  * lifecycle walk); the real type rides in the marker and is what the
@@ -515,6 +556,8 @@ export interface PosMarker {
   cardAmount?: number;
   /** Sum of per-item discounts inside discountTotal. */
   itemDiscountTotal?: number;
+  /** Credit (آجل) due date YYYY-MM-DD; absent = no agreed date. */
+  dueDate?: string;
 }
 
 /** Rules cap order notes at 500 chars (isValidOrderCreate). */
@@ -549,6 +592,7 @@ export function posNotes(marker: PosMarker, extra = ''): string {
     markerNum(marker.cashAmount) ? `pc=${markerNum(marker.cashAmount)}` : '',
     markerNum(marker.cardAmount) ? `pk=${markerNum(marker.cardAmount)}` : '',
     markerNum(marker.itemDiscountTotal) ? `id=${markerNum(marker.itemDiscountTotal)}` : '',
+    marker.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(marker.dueDate) ? `due=${marker.dueDate}` : '',
   ].filter(Boolean).join(';');
   const tailSegments = [
     marker.ofOrder ? segment(marker.ofOrder, 64) : '',
@@ -562,7 +606,7 @@ export function posNotes(marker: PosMarker, extra = ''): string {
   return `${head}${tail}`.slice(0, ORDER_NOTES_MAX);
 }
 export function parsePosMarker(notes: string | null | undefined): PosMarker | null {
-  const m = /\[pos:(cash|card|mixed)\|([^|\]]+)\|(sale|return)(?:\|([^|\]]*))?(?:\|([^\]]*))?\]/.exec(notes ?? '');
+  const m = /\[pos:(cash|card|mixed|credit)\|([^|\]]+)\|(sale|return)(?:\|([^|\]]*))?(?:\|([^\]]*))?\]/.exec(notes ?? '');
   if (!m) return null;
   const cashier = /كاشير (?:موقعي الإلكتروني|مِتجار) — ([^—]+)/.exec(notes ?? '')?.[1]?.trim() ?? '';
   // Segments after kind: an ofOrder id (no '=') and/or the extras
@@ -590,6 +634,7 @@ export function parsePosMarker(notes: string | null | undefined): PosMarker | nu
     else if (key === 'pc' && Number.isFinite(num) && num > 0) marker.cashAmount = num;
     else if (key === 'pk' && Number.isFinite(num) && num > 0) marker.cardAmount = num;
     else if (key === 'id' && Number.isFinite(num) && num > 0) marker.itemDiscountTotal = num;
+    else if (key === 'due' && /^\d{4}-\d{2}-\d{2}$/.test(value)) marker.dueDate = value;
   }
   return marker;
 }
@@ -614,6 +659,12 @@ export function posPaymentLabel(
     return marker.payment === 'card'
       ? { ar: 'مرتجع كاشير — استرجاع بطاقة', en: 'POS return — card refund' }
       : { ar: 'مرتجع كاشير — استرجاع نقدي', en: 'POS return — cash refund' };
+  }
+  if (marker.payment === 'credit') {
+    return {
+      ar: marker.dueDate ? `آجل — غير مدفوع بعد (يستحق ${marker.dueDate})` : 'آجل — غير مدفوع بعد',
+      en: marker.dueDate ? `Credit — unpaid yet (due ${marker.dueDate})` : 'Credit — unpaid yet',
+    };
   }
   if (marker.payment === 'mixed') {
     const cash = marker.cashAmount ?? 0;
@@ -649,17 +700,64 @@ export function posOrderTypeLabel(
   }
 }
 
-/** Totals for a shift/drawer from POS orders of that shift. */
+/**
+ * Credit settlement note written into the order timeline when a
+ * credit (آجل) invoice is paid later: `سداد آجل: نقدي|shiftId`.
+ * The order update rules allow only status/timeline/updatedAt, so
+ * the settlement method + shift ride in the timeline note.
+ */
+export function creditSettlementNote(payment: 'cash' | 'card', shiftId: string): string {
+  return `سداد آجل: ${payment === 'card' ? 'شبكة' : 'نقدي'}|${(shiftId || 'no-shift').slice(0, 64)}`;
+}
+export function parseCreditSettlement(
+  timeline: Array<{ status: string; note: string }> | null | undefined
+): { payment: 'cash' | 'card'; shiftId: string } | null {
+  for (const entry of [...(timeline ?? [])].reverse()) {
+    const m = /سداد آجل: (نقدي|شبكة)\|([^\s|]+)/.exec(entry.note ?? '');
+    if (m) return { payment: m[1] === 'شبكة' ? 'card' : 'cash', shiftId: m[2] };
+  }
+  return null;
+}
+/** A credit invoice still waiting for payment (not settled/cancelled). */
+export function isCreditPending(order: { notes: string; status: string }): boolean {
+  const marker = parsePosMarker(order.notes);
+  return marker?.kind === 'sale' && marker.payment === 'credit' &&
+    order.status !== 'completed' && order.status !== 'cancelled';
+}
+
+/** Totals for a shift/drawer from POS orders of that shift. Credit
+ * sales enter cash/card only when settled (in the settling shift);
+ * cash refunds leave the drawer. */
 export function shiftTotals(
-  orders: Array<{ notes: string; grandTotal: number; status: string }>,
+  orders: Array<{ notes: string; grandTotal: number; status: string; timeline?: Array<{ status: string; note: string }> }>,
   shiftId: string
-): { sales: number; cash: number; card: number; returns: number; count: number } {
-  let sales = 0, cash = 0, card = 0, returns = 0, count = 0;
+): { sales: number; cash: number; card: number; returns: number; cashReturns: number; cardReturns: number; creditPending: number; count: number } {
+  let sales = 0, cash = 0, card = 0, returns = 0, cashReturns = 0, cardReturns = 0, creditPending = 0, count = 0;
   for (const order of orders) {
     const marker = parsePosMarker(order.notes);
-    if (!marker || marker.shiftId !== shiftId) continue;
-    if (marker.kind === 'return') { returns += order.grandTotal; continue; }
+    if (!marker) continue;
+    // A credit invoice settled in THIS shift counts here even when
+    // it was sold in an earlier shift.
+    if (marker.kind === 'sale' && marker.payment === 'credit' && order.status === 'completed') {
+      const settled = parseCreditSettlement(order.timeline);
+      if (settled?.shiftId === shiftId) {
+        sales += order.grandTotal;
+        count++;
+        if (settled.payment === 'cash') cash += order.grandTotal;
+        else card += order.grandTotal;
+      }
+      continue;
+    }
+    if (marker.shiftId !== shiftId) continue;
+    if (marker.kind === 'return') {
+      if (order.status === 'cancelled') continue;
+      returns += order.grandTotal;
+      if (marker.payment === 'card') cardReturns += order.grandTotal;
+      else cashReturns += order.grandTotal;
+      continue;
+    }
     if (order.status === 'cancelled') continue;
+    if (marker.payment === 'credit') { creditPending += order.grandTotal; continue; }
     sales += order.grandTotal;
     count++;
     if (marker.payment === 'mixed') {
@@ -670,7 +768,11 @@ export function shiftTotals(
     else card += order.grandTotal;
   }
   const round = (n: number) => Math.round(n * 100) / 100;
-  return { sales: round(sales), cash: round(cash), card: round(card), returns: round(returns), count };
+  return {
+    sales: round(sales), cash: round(cash), card: round(card),
+    returns: round(returns), cashReturns: round(cashReturns),
+    cardReturns: round(cardReturns), creditPending: round(creditPending), count,
+  };
 }
 
 /** Change due for a cash sale; null when tendered is short. */

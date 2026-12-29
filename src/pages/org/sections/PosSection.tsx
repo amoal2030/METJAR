@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Banknote, Camera, Check, Clock, CreditCard, Image as ImageIcon,
-  Minus, PauseCircle, Plus, Printer, X,
+  AlertTriangle, ArrowLeftRight, Banknote, Building2, Camera, Check, Clock,
+  CreditCard, FileText, HandCoins, Image as ImageIcon, MessageCircle,
+  Minus, PackagePlus, PauseCircle, Plus, Printer, X,
   RotateCcw, ScanBarcode, Search, ShoppingCart, Trash2, Wallet,
 } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -12,10 +13,20 @@ import { formatCurrency, t } from '../../../utils/i18n';
 import { productBarcode, resolveBusinessType, stripBarcodeMarker } from '../../../services/businessTypes';
 import { stripAllergenMarker } from '../../../services/restaurantPlan';
 import {
-  adjustStockDescription, changeDue, isLowStock, isOutOfStock, parsePosMarker,
-  posNotes, posTerms, productStock, productUnit, shiftTotals, smartSearchMatch,
-  stripGroceryMarkers, unitLabel, type PosOrderType, type PosPayment,
+  adjustStockDescription, changeDue, creditSettlementNote, isCreditPending,
+  isLowStock, isOutOfStock, parsePosMarker, posNotes, posTerms, productCost,
+  productStock, productTaxPercent, productUnit, shiftTotals, smartSearchMatch,
+  stripGroceryMarkers, unitLabel, withCostTaxMarkers, withStockMarkers,
+  type PosOrderType, type PosPayment,
 } from '../../../services/groceryPos';
+import {
+  buildReturnDraft, cashierNames, creditReminderWhatsAppUrl, creditSettledLabelAr,
+  creditSummary, exchangeDifferenceLabelAr, invoiceKindLabelAr, invoiceWhatsAppUrl,
+  purchaseError, purchaseStockDeltas, purchaseTotal, returnableQty, searchInvoices,
+  supplierError, EMPTY_INVOICE_FILTERS,
+  type InvoiceKindFilter, type Purchase, type PurchaseLine, type ReturnLineRequest,
+  type Supplier,
+} from '../../../services/posPhase2';
 import {
   autoPrintKey, autoPrintedKey, heldInvoicesKey, mixedPaymentError,
   orderReceiptLines, ordersToAutoPrint, parseHeldInvoices, parsePrintedIds,
@@ -24,7 +35,8 @@ import {
 import { computeProductBranchPricing } from '../../../services/pricingEngine';
 import { primaryBranchId } from '../../../services/branchAvailability';
 import {
-  createAppointmentRequest, createServiceRequest, subscribeOrgServiceRequests,
+  createAppointmentRequest, createServiceRequest, saveProductDoc, savePurchaseDoc,
+  saveSupplierDoc, subscribeOrgServiceRequests, subscribePurchases, subscribeSuppliers,
   type ServiceRequest,
 } from '../../../services/firestoreDataService';
 import {
@@ -67,7 +79,7 @@ interface CartLine {
 
 const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
   const { language } = useTheme();
-  const { db, session, placeCustomerOrder, updateOrderStatus, saveProduct } = usePlatform();
+  const { db, session, placeCustomerOrder, createPosReturnOrder, updateOrderStatus } = usePlatform();
   const { showToast } = useToast();
   const profile = resolveBusinessType(org.businessType);
   const terms = posTerms(profile.id);
@@ -109,6 +121,12 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const [cashAmount, setCashAmount] = useState('');
   const [cardAmount, setCardAmount] = useState('');
   const [autoPrint, setAutoPrint] = useState(false);
+  // Phase 2: credit due date + exchange link (return awaiting a
+  // replacement sale, linked by the sale marker's ofOrder).
+  const [dueDate, setDueDate] = useState('');
+  const [exchangeLink, setExchangeLink] = useState<{
+    returnOrderId: string; returnOrderNumber: string; amount: number; originalNumber: string;
+  } | null>(null);
   const [held, setHeld] = useState<Array<HeldInvoice<CartLine>>>([]);
   useEffect(() => {
     try {
@@ -380,6 +398,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       }).discountedPrice,
       qty: line.qty,
       itemDiscount: Number(line.itemDiscount) || 0,
+      taxPercent: productTaxPercent(product.description) ?? undefined,
     })),
     orderDiscount: Number(discount) || 0,
     taxPercent: org.taxPercent,
@@ -410,8 +429,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         `عدد الفواتير: ${totals.count}`,
         `إجمالي المبيعات: ${formatCurrency(totals.sales, org.currency, language)}`,
         `نقدي: ${formatCurrency(totals.cash, org.currency, language)} · بطاقة: ${formatCurrency(totals.card, org.currency, language)}`,
+        ...(totals.returns > 0 ? [`مرتجعات: ${formatCurrency(totals.returns, org.currency, language)} (نقدي ${formatCurrency(totals.cashReturns, org.currency, language)})`] : []),
+        ...(totals.creditPending > 0 ? [`آجل غير مسدد في هذه الوردية: ${formatCurrency(totals.creditPending, org.currency, language)}`] : []),
         `عهدة بداية الوردية: ${formatCurrency(shift.openingCash, org.currency, language)}`,
-        `المتوقع في الدرج: ${formatCurrency(shift.openingCash + totals.cash, org.currency, language)}`,
+        `المتوقع في الدرج: ${formatCurrency(shift.openingCash + totals.cash - totals.cashReturns, org.currency, language)}`,
       ],
       'موقعي الإلكتروني — كاشير مدمج'
     );
@@ -441,6 +462,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       const error = mixedPaymentError(grandTotal, Number(cashAmount) || 0, Number(cardAmount) || 0);
       if (error) { showToast(error, 'error'); return; }
     }
+    if (payment === 'credit' && (customerName.trim().length < 2 || customerPhone.replace(/[^0-9]/g, '').length < 9)) {
+      showToast(t(language, 'البيع الآجل يحتاج اسم العميل ورقم جواله للمتابعة والسداد.', 'Credit sale needs the customer name and mobile for follow-up.'), 'error');
+      return;
+    }
     setSelling(true);
     // Which await failed must be visible in the toast: a bare
     // «permission-denied» survived two rules publishes because the
@@ -462,20 +487,31 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           .find((p) => p.length >= 6 && p.length <= 32) ?? '0500000000',
         customerAddress: orderType === 'delivery' ? deliveryAddress.trim().slice(0, 300) : '',
         notes: posNotes({
-          payment, shiftId: activeShift.id, kind: 'sale', ofOrder: '',
+          payment, shiftId: activeShift.id, kind: 'sale',
+          ofOrder: exchangeLink?.returnOrderId ?? '',
           cashier: session?.name ?? '',
           orderType,
           tableNo: orderType === 'dinein' ? tableNo.trim() : '',
-          taxPercent: totalsCalc.taxPercent,
+          // Percent only when every line shares one rate; the tax
+          // amount itself is always exact (per-product percents).
+          taxPercent: (() => {
+            const rates = new Set(cartDetailed.map(({ product }) =>
+              productTaxPercent(product.description) ?? org.taxPercent));
+            return rates.size === 1 ? [...rates][0] : undefined;
+          })(),
           taxAmount: totalsCalc.taxAmount,
           cashAmount: payment === 'mixed' ? Number(cashAmount) || 0 : undefined,
           cardAmount: payment === 'mixed' ? Number(cardAmount) || 0 : undefined,
           itemDiscountTotal: totalsCalc.itemDiscountTotal,
-        }, payment === 'cash'
+          dueDate: payment === 'credit' ? dueDate : undefined,
+        }, (payment === 'cash'
           ? 'دفع نقدي عند الكاشير'
           : payment === 'card'
             ? 'دفع بطاقة عند الكاشير (يدوي)'
-            : 'دفع مختلط عند الكاشير'),
+            : payment === 'credit'
+              ? 'بيع آجل — يُسدد لاحقاً'
+              : 'دفع مختلط عند الكاشير') +
+          (exchangeLink ? ` — استبدال عن مرتجع ${exchangeLink.returnOrderNumber}` : '')),
         paymentMethod: 'cash_on_delivery',
         idempotencyKey: generateId('pos'),
         cartItems: cartDetailed.map((x) => ({
@@ -496,13 +532,25 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       current = await updateOrderStatus(org.id, order.id, 'preparing', 'بيع كاشير', current);
       stageAr = 'تجهيز الطلب للاستلام';
       current = await updateOrderStatus(org.id, order.id, 'ready_for_pickup', 'بيع كاشير', current);
-      stageAr = 'إكمال البيع';
-      current = await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل', current);
+      if (payment !== 'credit') {
+        stageAr = 'إكمال البيع';
+        current = await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل', current);
+      }
+      // Credit (آجل): stock already decremented at confirming; the
+      // invoice stays ready_for_pickup in «فواتير آجلة غير مدفوعة»
+      // until the cashier settles it, which completes it.
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
-      setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount('');
+      setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount(''); setDueDate('');
       if (autoPrint) printSale(order);
-      showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');
+      showToast(t(language,
+        payment === 'credit'
+          ? `حُفظت فاتورة آجلة ${order.orderNumber} — تابعها وسددها من «فواتير آجلة غير مدفوعة».`
+          : exchangeLink
+            ? `تم الاستبدال — فاتورة ${order.orderNumber}. ${exchangeDifferenceLabelAr(exchangeLink.amount, order.grandTotal)}`
+            : `تم البيع — فاتورة ${order.orderNumber}`,
+        `Sale done — ${order.orderNumber}`), 'success');
+      setExchangeLink(null);
       searchRef.current?.focus();
     } catch (err) {
       // Stage + code ALWAYS lead, whatever threw (محمد 2026-12-29
@@ -562,42 +610,100 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     setCart([]); setDiscount(''); setTendered(''); setCashAmount(''); setCardAmount('');
   };
 
-  // Returns: restock + a record in «مواعيد وحجز», never a fake sale.
-  const recentSales = db.orders
-    .filter((o) => o.orgId === org.id && o.status === 'completed' && parsePosMarker(o.notes)?.kind === 'sale')
-    .slice(0, 8);
+  // Phase 2 returns/exchange: a real return invoice priced from
+  // the original invoice; confirming it restocks tracked stock.
   const [returning, setReturning] = useState('');
-  const doReturn = async (order: Order) => {
+  const walkToCompleted = async (order: Order, finalNote: string): Promise<Order> => {
+    let current = order;
+    const steps: Array<Order['status']> =
+      current.status === 'new' ? ['confirming', 'preparing', 'ready_for_pickup', 'completed']
+      : current.status === 'confirming' ? ['preparing', 'ready_for_pickup', 'completed']
+      : current.status === 'preparing' ? ['ready_for_pickup', 'completed']
+      : current.status === 'ready_for_pickup' ? ['completed']
+      : [];
+    for (const step of steps) {
+      current = await updateOrderStatus(
+        org.id, order.id, step,
+        step === 'completed' ? finalNote : 'مرتجع/سداد كاشير',
+        current
+      );
+    }
+    return current;
+  };
+  const doReturnLines = async (
+    original: Order,
+    lines: ReturnLineRequest[],
+    refundPayment: 'cash' | 'card',
+    exchange: boolean
+  ) => {
     if (!branch || returning) return;
-    setReturning(order.id);
+    setReturning(original.id);
     try {
-      for (const item of order.items) {
-        const product = db.products.find((p) => p.id === item.productId && p.orgId === org.id);
-        if (!product) continue;
-        const result = adjustStockDescription(product.description, item.quantity);
-        if (result.changed) {
-          await saveProduct(org.id, {
-            id: product.id, name: product.name, description: result.description,
-            imageDataUrl: product.imageDataUrl, basePrice: product.basePrice,
-            categoryId: product.categoryId, isAvailable: true,
-            isVisibleInStore: product.isVisibleInStore,
-            optionGroupIds: product.optionGroupIds, addonGroupIds: product.addonGroupIds,
-          });
-        }
+      const draft = buildReturnDraft(lines);
+      const returnOrder = await createPosReturnOrder({
+        orgId: org.id,
+        storeSlug: store.slug,
+        branchId: original.branchId || branch.id,
+        branchName: original.branchName || branch.name,
+        original,
+        draft,
+        payment: refundPayment,
+        shiftId: shift?.id ?? 'no-shift',
+        exchange,
+      });
+      await walkToCompleted(returnOrder, exchange ? 'استبدال كاشير — أُعيد للمخزون' : 'مرتجع كاشير — أُعيد للمخزون');
+      setLastSale(returnOrder);
+      if (autoPrint) printSale(returnOrder);
+      if (exchange) {
+        setExchangeLink({
+          returnOrderId: returnOrder.id,
+          returnOrderNumber: returnOrder.orderNumber,
+          amount: returnOrder.grandTotal,
+          originalNumber: original.orderNumber,
+        });
+        showToast(t(language,
+          `تم مرتجع الاستبدال ${returnOrder.orderNumber} بقيمة ${formatCurrency(returnOrder.grandTotal, org.currency, language)} وأُعيد للمخزون. الآن اختر المنتج البديل من الأعلى وأتمم البيع.`,
+          'Exchange return done; pick the replacement and complete the sale.'), 'success');
+        searchRef.current?.focus();
+      } else {
+        showToast(t(language,
+          `تم المرتجع — فاتورة ${returnOrder.orderNumber} بقيمة ${formatCurrency(returnOrder.grandTotal, org.currency, language)} وأُعيد للمخزون المتتبع.`,
+          'Return done and restocked.'), 'success');
       }
-      await createAppointmentRequest({
-        orgId: org.id, branchId: branch.id, branchName: branch.name,
-        name: order.customerName, email: '', phone: order.customerPhone || '0500000000',
-        doctor: `مرتجع كاشير — ${order.orderNumber}`,
-        date: new Date().toISOString().slice(0, 10),
-        time: new Date().toTimeString().slice(0, 5),
-        message: `مرتجع بقيمة ${order.grandTotal} ر.س: ${order.items.map((i) => `${i.productName} ×${i.quantity}`).join('، ')} — أُعيد للمخزون المتتبع.`,
-      }).catch(() => undefined);
-      showToast(t(language, `تم المرتجع وأُعيد للمخزون — ${order.orderNumber}`, 'Return done and restocked.'), 'success');
     } catch (err) {
-      showToast(mapFirebaseErrorToArabic(err, 'تعذر المرتجع؛ حاول مجدداً.'), 'error');
+      showToast(posSaleErrorToastAr(err, 'إصدار فاتورة المرتجع'), 'error');
     } finally {
       setReturning('');
+    }
+  };
+
+  // Phase 2 credit follow-up: settle (completes the invoice) or
+  // cancel (restocks). Settlement method/shift ride in the timeline.
+  const [settling, setSettling] = useState('');
+  const settleCredit = async (order: Order, method: 'cash' | 'card') => {
+    if (settling) return;
+    setSettling(order.id);
+    try {
+      await walkToCompleted(order, creditSettlementNote(method, shift?.id ?? 'no-shift'));
+      showToast(t(language,
+        `سُددت الفاتورة الآجلة ${order.orderNumber} ${method === 'card' ? 'بالشبكة' : 'نقداً'} واكتملت.`,
+        'Credit invoice settled.'), 'success');
+    } catch (err) {
+      showToast(posSaleErrorToastAr(err, 'سداد الفاتورة الآجلة'), 'error');
+    } finally {
+      setSettling('');
+    }
+  };
+  const cancelCredit = async (order: Order) => {
+    if (settling) return;
+    setSettling(order.id);
+    try {
+      await updateOrderStatus(org.id, order.id, 'cancelled', 'إلغاء فاتورة آجلة غير مسددة — أُعيد للمخزون', order);
+      showToast(t(language, `أُلغيت الفاتورة الآجلة ${order.orderNumber} وأُعيدت أصنافها للمخزون.`, 'Credit invoice cancelled and restocked.'), 'success');
+    } catch (err) {
+      showToast(posSaleErrorToastAr(err, 'إلغاء الفاتورة الآجلة'), 'error');
+    } finally {
+      setSettling('');
     }
   };
 
@@ -751,6 +857,24 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           <h3 className="flex items-center gap-2 font-black">
             <ShoppingCart className="h-4 w-4 text-[#C9A227]" /> {t(language, 'سلة البيع', 'Sale cart')}
           </h3>
+          {exchangeLink && (
+            <div className="rounded-xl border border-[#C9A227] bg-[#FAF3DC] p-3 text-sm dark:bg-stone-800" role="status">
+              <p className="font-black">
+                {t(language,
+                  `استبدال عن مرتجع ${exchangeLink.returnOrderNumber} (فاتورة ${exchangeLink.originalNumber}) بقيمة ${formatCurrency(exchangeLink.amount, org.currency, language)}`,
+                  `Exchange for return ${exchangeLink.returnOrderNumber}`)}
+              </p>
+              <p className="mt-0.5 font-bold text-stone-600 dark:text-stone-300">
+                {cartDetailed.length > 0
+                  ? exchangeDifferenceLabelAr(exchangeLink.amount, grandTotal)
+                  : t(language, 'اختر المنتج البديل من قائمة المنتجات ثم أتمم البيع.', 'Pick the replacement item, then complete the sale.')}
+              </p>
+              <button type="button" onClick={() => setExchangeLink(null)}
+                className="mt-2 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-black dark:border-stone-600">
+                {t(language, 'إلغاء ربط الاستبدال (يبقى المرتجع كما هو)', 'Unlink exchange (return stays)')}
+              </button>
+            </div>
+          )}
           {cartDetailed.length === 0 && (
             <p className="py-6 text-center text-sm text-stone-500">{t(language, 'امسح أو اختر منتجاً لبدء البيع.', 'Scan or pick an item.')}</p>
           )}
@@ -829,7 +953,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <input className={inputClass} value={tendered} onChange={(e) => setTendered(e.target.value)} inputMode="decimal" disabled={payment !== 'cash'} placeholder="0" />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             <button type="button" onClick={() => setPayment('cash')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'cash' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
               <Banknote className="h-4 w-4" /> {t(language, 'نقدي', 'Cash')}
             </button>
@@ -837,9 +961,21 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <CreditCard className="h-4 w-4" /> {t(language, 'شبكة', 'Card')}
             </button>
             <button type="button" onClick={() => setPayment('mixed')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'mixed' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
-              <Wallet className="h-4 w-4" /> {t(language, 'دفع مختلط', 'Mixed')}
+              <Wallet className="h-4 w-4" /> {t(language, 'مختلط', 'Mixed')}
+            </button>
+            <button type="button" onClick={() => setPayment('credit')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'credit' ? 'border-amber-500 bg-amber-50 dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+              <HandCoins className="h-4 w-4" /> {t(language, 'آجل', 'Credit')}
             </button>
           </div>
+          {payment === 'credit' && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40">
+              <label className={labelClass}>{t(language, 'تاريخ الاستحقاق (اختياري)', 'Due date (optional)')}</label>
+              <input className={inputClass} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <p className="mt-1 text-xs font-bold text-amber-800 dark:text-amber-200">
+                {t(language, 'يأخذ العميل بضاعته الآن ويدفع لاحقاً؛ ينقص المخزون فوراً وتظهر الفاتورة في «فواتير آجلة غير مدفوعة» حتى تُسدد. اكتب اسم العميل وجواله أعلاه.', 'Customer takes the goods now and pays later; stock decrements now and the invoice waits in unpaid credit until settled. Enter name + mobile above.')}
+              </p>
+            </div>
+          )}
           {payment === 'mixed' && (
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -885,7 +1021,12 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           </div>
           <button type="button" disabled={selling || cartDetailed.length === 0 || !branch} onClick={sell}
             className="w-full rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
-            {selling ? t(language, 'جارٍ البيع…', 'Selling…') : `${terms.sellAr} — ${formatCurrency(grandTotal, org.currency, language)}`}
+            {selling ? t(language, 'جارٍ البيع…', 'Selling…')
+              : payment === 'credit'
+                ? `${t(language, 'حفظ بيع آجل', 'Save credit sale')} — ${formatCurrency(grandTotal, org.currency, language)}`
+                : exchangeLink
+                  ? `${t(language, 'إتمام بيع الاستبدال', 'Complete exchange sale')} — ${formatCurrency(grandTotal, org.currency, language)}`
+                  : `${terms.sellAr} — ${formatCurrency(grandTotal, org.currency, language)}`}
           </button>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" disabled={cartDetailed.length === 0} onClick={holdInvoice}
@@ -898,9 +1039,16 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             </button>
           </div>
           {lastSale && (
-            <button type="button" onClick={() => printSale(lastSale)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 px-4 py-2.5 font-bold dark:border-stone-700">
-              <Printer className="h-4 w-4" /> {t(language, `طباعة فاتورة ${lastSale.orderNumber}`, 'Print invoice')}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => printSale(lastSale)} className="flex items-center justify-center gap-2 rounded-xl border border-stone-300 px-3 py-3 font-black dark:border-stone-700">
+                <Printer className="h-4 w-4" /> {t(language, `طباعة / PDF ${lastSale.orderNumber}`, 'Print / PDF')}
+              </button>
+              <a href={invoiceWhatsAppUrl(lastSale, store.name, (n) => formatCurrency(n, org.currency, language))}
+                target="_blank" rel="noreferrer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-emerald-600 px-3 py-3 font-black text-emerald-700 dark:text-emerald-300">
+                <MessageCircle className="h-4 w-4" /> {t(language, 'إرسال واتساب', 'Send WhatsApp')}
+              </a>
+            </div>
           )}
         </div>
       </div>
@@ -957,7 +1105,9 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <p>{t(language, 'الكاشير', 'Cashier')}: <b>{shift.cashier}</b> · {t(language, 'فواتير', 'Invoices')}: <b>{totals?.count ?? 0}</b></p>
               <p>{t(language, 'مبيعات الوردية', 'Shift sales')}: <b>{formatCurrency(totals?.sales ?? 0, org.currency, language)}</b>
                 {' '}({t(language, 'نقدي', 'cash')} {formatCurrency(totals?.cash ?? 0, org.currency, language)} · {t(language, 'بطاقة', 'card')} {formatCurrency(totals?.card ?? 0, org.currency, language)})</p>
-              <p>{t(language, 'المتوقع في الدرج', 'Expected in drawer')}: <b>{formatCurrency(shift.openingCash + (totals?.cash ?? 0), org.currency, language)}</b></p>
+              {(totals?.returns ?? 0) > 0 && <p>{t(language, 'مرتجعات الوردية', 'Shift returns')}: <b>{formatCurrency(totals?.returns ?? 0, org.currency, language)}</b></p>}
+              {(totals?.creditPending ?? 0) > 0 && <p className="font-bold text-amber-700">{t(language, 'آجل غير مسدد في هذه الوردية', 'Unpaid credit this shift')}: <b>{formatCurrency(totals?.creditPending ?? 0, org.currency, language)}</b></p>}
+              <p>{t(language, 'المتوقع في الدرج', 'Expected in drawer')}: <b>{formatCurrency(shift.openingCash + (totals?.cash ?? 0) - (totals?.cashReturns ?? 0), org.currency, language)}</b></p>
               <button type="button" onClick={closeShift} className="mt-2 flex items-center gap-2 rounded-xl border border-stone-300 px-4 py-2 font-bold dark:border-stone-700">
                 <Printer className="h-4 w-4" /> {t(language, 'إغلاق الوردية وطباعة الملخص', 'Close shift & print')}
               </button>
@@ -965,30 +1115,23 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           )}
         </div>
 
-        <div className={cardClass}>
-          <h3 className="mb-2 flex items-center gap-2 font-black">
-            <RotateCcw className="h-4 w-4 text-[#C9A227]" /> {t(language, 'مرتجع من فاتورة كاشير', 'POS return')}
-          </h3>
-          {recentSales.length === 0 && <p className="text-sm text-stone-500">{t(language, 'لا فواتير كاشير بعد.', 'No POS invoices yet.')}</p>}
-          <div className="space-y-2">
-            {recentSales.map((order) => (
-              <div key={order.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <b>{order.orderNumber}</b>
-                <span className="text-stone-500">{order.items.map((i) => `${i.productName} ×${i.quantity}`).join('، ')}</span>
-                <b className="ms-auto">{formatCurrency(order.grandTotal, org.currency, language)}</b>
-                <button type="button" onClick={() => printSale(order)}
-                  className="flex items-center gap-1 rounded-lg border border-stone-300 px-3 py-1.5 font-bold dark:border-stone-700">
-                  <Printer className="h-3.5 w-3.5" /> {t(language, 'طباعة', 'Print')}
-                </button>
-                <button type="button" disabled={returning === order.id} onClick={() => doReturn(order)}
-                  className="rounded-lg border border-rose-300 px-3 py-1.5 font-bold text-rose-700 disabled:opacity-40">
-                  {returning === order.id ? '…' : t(language, 'مرتجع كامل', 'Full return')}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+        <CreditInvoicesCard
+          org={org} store={store}
+          onPrint={printSale}
+          onSettle={settleCredit}
+          onCancel={cancelCredit}
+          busyId={settling}
+        />
       </div>
+
+      <InvoiceSearchCard
+        org={org} store={store}
+        onPrint={printSale}
+        onReturn={doReturnLines}
+        busyId={returning}
+      />
+
+      <SuppliersPurchasesCard org={org} branchId={branch?.id ?? ''} branchName={branch?.name ?? ''} />
 
 
       {pendingProduct && (
@@ -1103,6 +1246,607 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       )}
 
       <GroceryTools org={org} store={store} />
+    </div>
+  );
+};
+
+/**
+ * Phase 2 cards (محمد 2026-12-29): unpaid credit follow-up, invoice
+ * search with reprint/WhatsApp/PDF + single-item return/exchange,
+ * and suppliers/purchases. Big Arabic buttons; every action is a
+ * real order/record — nothing here fakes a save.
+ */
+const CreditInvoicesCard: React.FC<{
+  org: Organization;
+  store: StoreProfile;
+  onPrint: (order: Order) => void;
+  onSettle: (order: Order, method: 'cash' | 'card') => void;
+  onCancel: (order: Order) => void;
+  busyId: string;
+}> = ({ org, store, onPrint, onSettle, onCancel, busyId }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const summary = creditSummary(db.orders, org.id, todayKey);
+  const money = (n: number) => formatCurrency(n, org.currency, language);
+  return (
+    <div className={cardClass}>
+      <h3 className="mb-1 flex items-center gap-2 font-black">
+        <HandCoins className="h-5 w-5 text-amber-600" />
+        {t(language, 'فواتير آجلة غير مدفوعة', 'Unpaid credit invoices')}
+        {summary.pending.length > 0 && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            {summary.pending.length} · {money(summary.pendingTotal)}
+          </span>
+        )}
+      </h3>
+      {summary.pending.length === 0 && (
+        <p className="text-sm text-stone-500">
+          {t(language, 'لا فواتير آجلة معلقة. البيع الآجل من زر «آجل» في سلة البيع.', 'No unpaid credit invoices. Use the Credit button in the sale cart.')}
+        </p>
+      )}
+      <div className="space-y-3">
+        {summary.pending.map((order) => {
+          const marker = parsePosMarker(order.notes);
+          const overdue = summary.overdue.some((o) => o.id === order.id);
+          return (
+            <div key={order.id} className="rounded-xl border border-amber-200 p-3 dark:border-amber-900">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <b>{order.orderNumber}</b>
+                <span className="font-bold">{order.customerName}</span>
+                <span className="text-stone-500" dir="ltr">{order.customerPhone}</span>
+                {marker?.dueDate && (
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-black ${overdue ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' : 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300'}`}>
+                    {overdue ? t(language, 'متأخرة — استحقت', 'Overdue — due') : t(language, 'تستحق', 'Due')} {marker.dueDate}
+                  </span>
+                )}
+                <b className="ms-auto text-base">{money(order.grandTotal)}</b>
+              </div>
+              <p className="mt-0.5 text-xs text-stone-500">
+                {order.items.map((i) => `${i.productName} ×${i.quantity}`).join('، ')}
+                {' · '}{new Date(order.createdAt).toLocaleString('ar-SA')}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={busyId === order.id} onClick={() => onSettle(order, 'cash')}
+                  className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 font-black text-white disabled:opacity-40">
+                  <Banknote className="h-4 w-4" /> {t(language, 'سداد نقدي', 'Settle cash')}
+                </button>
+                <button type="button" disabled={busyId === order.id} onClick={() => onSettle(order, 'card')}
+                  className="flex items-center gap-1.5 rounded-xl bg-[#171512] px-4 py-2.5 font-black text-white disabled:opacity-40 dark:bg-[#C9A227] dark:text-[#171512]">
+                  <CreditCard className="h-4 w-4" /> {t(language, 'سداد شبكة', 'Settle card')}
+                </button>
+                <a href={creditReminderWhatsAppUrl(order, store.name, money)} target="_blank" rel="noreferrer"
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-600 px-4 py-2.5 font-black text-emerald-700 dark:text-emerald-300">
+                  <MessageCircle className="h-4 w-4" /> {t(language, 'تذكير واتساب', 'WhatsApp reminder')}
+                </a>
+                <button type="button" onClick={() => onPrint(order)}
+                  className="flex items-center gap-1.5 rounded-xl border border-stone-300 px-4 py-2.5 font-black dark:border-stone-700">
+                  <Printer className="h-4 w-4" /> {t(language, 'طباعة / PDF', 'Print / PDF')}
+                </button>
+                <button type="button" disabled={busyId === order.id} onClick={() => onCancel(order)}
+                  className="rounded-xl border border-rose-300 px-4 py-2.5 font-black text-rose-700 disabled:opacity-40">
+                  {t(language, 'إلغاء وإعادة للمخزون', 'Cancel & restock')}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const InvoiceSearchCard: React.FC<{
+  org: Organization;
+  store: StoreProfile;
+  onPrint: (order: Order) => void;
+  onReturn: (order: Order, lines: ReturnLineRequest[], payment: 'cash' | 'card', exchange: boolean) => void;
+  busyId: string;
+}> = ({ org, store, onPrint, onReturn, busyId }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const [filters, setFilters] = useState(EMPTY_INVOICE_FILTERS);
+  const [expandedId, setExpandedId] = useState('');
+  const [refundPayment, setRefundPayment] = useState<'cash' | 'card'>('cash');
+  const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
+  const money = (n: number) => formatCurrency(n, org.currency, language);
+  const orgOrders = useMemo(() => db.orders.filter((o) => o.orgId === org.id), [db.orders, org.id]);
+  const cashiers = useMemo(() => cashierNames(orgOrders), [orgOrders]);
+  const results = useMemo(
+    () => searchInvoices(db.orders, org.id, filters, 50),
+    [db.orders, org.id, filters]
+  );
+  const set = (patch: Partial<typeof filters>) => setFilters((prev) => ({ ...prev, ...patch }));
+
+  return (
+    <div className={cardClass}>
+      <h3 className="mb-1 flex items-center gap-2 font-black">
+        <FileText className="h-5 w-5 text-[#C9A227]" />
+        {t(language, 'بحث الفواتير — إعادة طباعة ومرتجع واستبدال', 'Invoice search — reprint, return, exchange')}
+      </h3>
+      <p className="mb-3 text-xs text-stone-500">
+        {t(language, 'ابحث برقم الفاتورة أو اسم العميل أو جواله، وصفِّ بالتاريخ واسم الكاشير. زر الطباعة يفتح نافذة الطباعة ومنها «حفظ PDF».', 'Search by invoice number, customer or phone; filter by date and cashier. Print opens the dialog where you can save PDF.')}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="lg:col-span-2">
+          <label className={labelClass}>{t(language, 'رقم الفاتورة / العميل / الجوال', 'Invoice no. / customer / phone')}</label>
+          <input className={inputClass} value={filters.query}
+            onChange={(e) => set({ query: e.target.value })}
+            placeholder="MJ-…" />
+        </div>
+        <div>
+          <label className={labelClass}>{t(language, 'من تاريخ', 'From')}</label>
+          <input className={inputClass} type="date" value={filters.dateFrom}
+            onChange={(e) => set({ dateFrom: e.target.value })} />
+        </div>
+        <div>
+          <label className={labelClass}>{t(language, 'إلى تاريخ', 'To')}</label>
+          <input className={inputClass} type="date" value={filters.dateTo}
+            onChange={(e) => set({ dateTo: e.target.value })} />
+        </div>
+        <div>
+          <label className={labelClass}>{t(language, 'الكاشير', 'Cashier')}</label>
+          <select className={inputClass} value={filters.cashier}
+            onChange={(e) => set({ cashier: e.target.value })}>
+            <option value="">{t(language, 'كل الكاشير', 'All cashiers')}</option>
+            {cashiers.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2" role="tablist" aria-label="نوع الفاتورة">
+        {([
+          ['all', 'الكل'], ['pos_sale', 'بيع كاشير'], ['pos_return', 'مرتجع'],
+          ['credit_pending', 'آجل غير مدفوعة'], ['website', 'طلبات الموقع'],
+        ] as Array<[InvoiceKindFilter, string]>).map(([kind, label]) => (
+          <button key={kind} type="button" onClick={() => set({ kind })}
+            aria-pressed={filters.kind === kind}
+            className={`rounded-full border-2 px-4 py-2 text-sm font-black transition ${filters.kind === kind ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+            {label}
+          </button>
+        ))}
+        <span className="ms-auto self-center text-xs font-bold text-stone-500">
+          {t(language, `${results.length} فاتورة`, `${results.length} invoices`)}
+        </span>
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {results.length === 0 && (
+          <p className="py-6 text-center text-sm text-stone-500">
+            {t(language, 'لا فواتير مطابقة؛ جرّب رقماً آخر أو وسّع التاريخ.', 'No matching invoices.')}
+          </p>
+        )}
+        {results.map((order) => {
+          const marker = parsePosMarker(order.notes);
+          const expanded = expandedId === order.id;
+          const canReturn = order.status === 'completed' && marker?.kind !== 'return';
+          return (
+            <div key={order.id} className="rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <b>{order.orderNumber}</b>
+                <span className="rounded-full bg-[#FAF3DC] px-2 py-0.5 text-xs font-black dark:bg-stone-800">
+                  {invoiceKindLabelAr(order)}
+                </span>
+                <span className="font-bold">{order.customerName}</span>
+                {marker?.cashier && (
+                  <span className="text-xs text-stone-500">{t(language, 'الكاشير', 'Cashier')}: {marker.cashier}</span>
+                )}
+                <span className="text-xs text-stone-500">{new Date(order.createdAt).toLocaleString('ar-SA')}</span>
+                <b className="ms-auto text-base">{money(order.grandTotal)}</b>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-stone-500">
+                {order.items.map((i) => `${i.productName} ×${i.quantity}`).join('، ')}
+                {creditSettledLabelAr(order) ? ` · ${creditSettledLabelAr(order)}` : ''}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => onPrint(order)}
+                  className="flex items-center gap-1.5 rounded-xl border border-stone-300 px-4 py-2.5 font-black dark:border-stone-700">
+                  <Printer className="h-4 w-4" /> {t(language, 'إعادة طباعة / PDF', 'Reprint / PDF')}
+                </button>
+                <a href={invoiceWhatsAppUrl(order, store.name, money)} target="_blank" rel="noreferrer"
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-600 px-4 py-2.5 font-black text-emerald-700 dark:text-emerald-300">
+                  <MessageCircle className="h-4 w-4" /> {t(language, 'واتساب', 'WhatsApp')}
+                </a>
+                <button type="button" onClick={() => setExpandedId(expanded ? '' : order.id)}
+                  aria-expanded={expanded}
+                  className="flex items-center gap-1.5 rounded-xl bg-[#171512] px-4 py-2.5 font-black text-white dark:bg-[#C9A227] dark:text-[#171512]">
+                  <RotateCcw className="h-4 w-4" />
+                  {expanded ? t(language, 'إغلاق التفاصيل', 'Close details') : t(language, 'الأصناف والمرتجع', 'Items & return')}
+                </button>
+              </div>
+              {expanded && (
+                <div className="mt-3 space-y-2 border-t border-dashed border-stone-200 pt-3 dark:border-stone-700">
+                  {!canReturn && (
+                    <p className="text-xs font-bold text-amber-700">
+                      {isCreditPending(order)
+                        ? t(language, 'فاتورة آجلة غير مسددة: سدّدها أو ألغها من بطاقة الآجل قبل أي مرتجع.', 'Unpaid credit: settle or cancel it before any return.')
+                        : marker?.kind === 'return'
+                          ? t(language, 'هذه فاتورة مرتجع؛ لا مرتجع عليها.', 'This is a return invoice.')
+                          : t(language, 'المرتجع للفواتير المكتملة فقط.', 'Returns are for completed invoices only.')}
+                    </p>
+                  )}
+                  {order.items.map((item, index) => {
+                    const remaining = returnableQty(order, orgOrders, item);
+                    const qtyKey = `${order.id}:${index}`;
+                    const qty = Math.max(0, Math.floor(Number(returnQtys[qtyKey] ?? '1') || 0));
+                    const refundShare = item.quantity > 0
+                      ? Math.round(((item.lineTotal * Math.min(qty, remaining)) / item.quantity) * 100) / 100
+                      : 0;
+                    return (
+                      <div key={qtyKey} className="flex flex-wrap items-center gap-2 text-sm">
+                        <div className="min-w-40 flex-1">
+                          <b>{item.productName}</b>
+                          <span className="block text-xs text-stone-500">
+                            {t(language, `بيع ×${item.quantity} بـ ${money(item.lineTotal)}`, `Sold ×${item.quantity}`)}
+                            {remaining < item.quantity
+                              ? ` · ${t(language, `أُرجع ${item.quantity - remaining}، المتبقي ${remaining}`, `returned ${item.quantity - remaining}, left ${remaining}`)}`
+                              : ''}
+                          </span>
+                        </div>
+                        {canReturn && remaining > 0 && (
+                          <>
+                            <label className="text-xs font-black">{t(language, 'كمية المرتجع', 'Return qty')}</label>
+                            <input className="w-20 rounded-lg border border-stone-300 px-2 py-2 text-center font-black dark:border-stone-700 dark:bg-stone-950"
+                              inputMode="numeric" value={returnQtys[qtyKey] ?? '1'}
+                              aria-label={`كمية مرتجع ${item.productName}`}
+                              onChange={(e) => setReturnQtys((prev) => ({ ...prev, [qtyKey]: e.target.value }))} />
+                            <span className="text-xs font-bold text-stone-500">{money(refundShare)}</span>
+                            <button type="button" disabled={busyId === order.id || qty < 1 || qty > remaining}
+                              onClick={() => onReturn(order, [{ item, qty }], refundPayment, false)}
+                              className="rounded-xl border border-rose-300 px-4 py-2.5 font-black text-rose-700 disabled:opacity-40">
+                              {t(language, 'مرتجع هذا الصنف', 'Return item')}
+                            </button>
+                            <button type="button" disabled={busyId === order.id || qty < 1 || qty > remaining}
+                              onClick={() => onReturn(order, [{ item, qty }], refundPayment, true)}
+                              className="flex items-center gap-1.5 rounded-xl border border-[#C9A227] px-4 py-2.5 font-black disabled:opacity-40">
+                              <ArrowLeftRight className="h-4 w-4" /> {t(language, 'استبدال', 'Exchange')}
+                            </button>
+                          </>
+                        )}
+                        {canReturn && remaining === 0 && (
+                          <span className="text-xs font-black text-stone-400">{t(language, 'أُرجع بالكامل', 'Fully returned')}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {canReturn && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-xs font-black">{t(language, 'استرجاع المبلغ:', 'Refund via:')}</span>
+                      {(['cash', 'card'] as const).map((method) => (
+                        <button key={method} type="button" onClick={() => setRefundPayment(method)}
+                          aria-pressed={refundPayment === method}
+                          className={`rounded-full border-2 px-4 py-1.5 text-sm font-black ${refundPayment === method ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+                          {method === 'cash' ? t(language, 'نقدي', 'Cash') : t(language, 'شبكة', 'Card')}
+                        </button>
+                      ))}
+                      <button type="button" disabled={busyId === order.id}
+                        onClick={() => onReturn(
+                          order,
+                          order.items
+                            .map((item) => ({ item, qty: returnableQty(order, orgOrders, item) }))
+                            .filter((line) => line.qty > 0),
+                          refundPayment,
+                          false
+                        )}
+                        className="ms-auto rounded-xl bg-rose-600 px-4 py-2.5 font-black text-white disabled:opacity-40">
+                        {busyId === order.id ? '…' : t(language, 'مرتجع كامل للفاتورة', 'Full invoice return')}
+                      </button>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-stone-400">
+                    {t(language, 'قيمة المرتجع بسعر ما دفعه العميل في هذه الفاتورة (بعد الخصومات والضريبة)، ويعود الصنف للمخزون المتتبع فوراً. مرتجعات قديمة سُجلت قبل هذه المرحلة لا تظهر في «المتبقي»؛ تحقق قبل تكرار مرتجع فاتورة قديمة.', 'Refund is at the price actually paid on this invoice; stock is restored immediately.')}
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const SuppliersPurchasesCard: React.FC<{
+  org: Organization;
+  branchId: string;
+  branchName: string;
+}> = ({ org, branchId, branchName }) => {
+  const { language } = useTheme();
+  const { db, session } = usePlatform();
+  const { showToast } = useToast();
+  const canManage = session?.role === 'organization_manager' ||
+    (session?.permissions ?? []).includes('inventory.manage');
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [rulesPending, setRulesPending] = useState(false);
+  const [supplierName, setSupplierName] = useState('');
+  const [supplierPhone, setSupplierPhone] = useState('');
+  const [savingSupplier, setSavingSupplier] = useState(false);
+  const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lines, setLines] = useState<Array<{ productId: string; quantity: string; unitCost: string }>>([
+    { productId: '', quantity: '1', unitCost: '' },
+  ]);
+  const [savingPurchase, setSavingPurchase] = useState(false);
+  const money = (n: number) => formatCurrency(n, org.currency, language);
+  const products = useMemo(
+    () => db.products.filter((p) => p.orgId === org.id).sort((a, b) => a.name.localeCompare(b.name, 'ar')),
+    [db.products, org.id]
+  );
+
+  useEffect(() => {
+    if (!canManage) return undefined;
+    let unsubs: Array<() => void> = [];
+    try {
+      unsubs = [
+        subscribeSuppliers(org.id, (items) => { setSuppliers(items); setRulesPending(false); },
+          () => setRulesPending(true)),
+        subscribePurchases(org.id, (items) => setPurchases(
+          [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        ), () => setRulesPending(true)),
+      ];
+    } catch {
+      setRulesPending(true);
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [org.id, canManage]);
+
+  if (!canManage) {
+    return (
+      <div className={cardClass}>
+        <h3 className="flex items-center gap-2 font-black">
+          <Building2 className="h-5 w-5 text-[#C9A227]" />
+          {t(language, 'المشتريات والموردون', 'Purchases & suppliers')}
+        </h3>
+        <p className="mt-1 text-sm text-stone-500">
+          {t(language, 'هذا القسم لمدير المؤسسة أو من لديه صلاحية إدارة المخزون.', 'For the organization manager or inventory permission holders.')}
+        </p>
+      </div>
+    );
+  }
+
+  const rulesDeniedToast = () => showToast(t(language,
+    'لم يُحفظ شيء: المشتريات والموردون يحتاجان اعتماد قواعد Firestore الجديدة من صاحب المنصة أولاً. القواعد مجهّزة بانتظار موافقته، ولم يتغير المخزون.',
+    'Nothing saved: suppliers/purchases need the prepared Firestore rules approved by the platform owner first.'), 'error');
+
+  const addSupplier = async () => {
+    const error = supplierError(supplierName, supplierPhone);
+    if (error) { showToast(error, 'error'); return; }
+    setSavingSupplier(true);
+    try {
+      const supplier: Supplier = {
+        id: generateId('sup'), orgId: org.id,
+        name: supplierName.trim(), phone: supplierPhone.trim(), notes: '',
+        createdAt: new Date().toISOString(),
+      };
+      await saveSupplierDoc(supplier);
+      setSuppliers((prev) => [...prev.filter((x) => x.id !== supplier.id), supplier]);
+      setPurchaseSupplierId(supplier.id);
+      setSupplierName(''); setSupplierPhone('');
+      showToast(t(language, `أُضيف المورد «${supplier.name}».`, 'Supplier added.'), 'success');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code.includes('permission-denied')) { setRulesPending(true); rulesDeniedToast(); }
+      else showToast(mapFirebaseErrorToArabic(err, 'تعذر حفظ المورد؛ حاول مجدداً.'), 'error');
+    } finally {
+      setSavingSupplier(false);
+    }
+  };
+
+  const purchaseLines: PurchaseLine[] = lines
+    .filter((l) => l.productId)
+    .map((l) => ({
+      productId: l.productId,
+      productName: products.find((p) => p.id === l.productId)?.name ?? '',
+      quantity: Number(l.quantity) || 0,
+      unitCost: Number(l.unitCost) || 0,
+    }));
+
+  const savePurchase = async () => {
+    const error = purchaseError({ supplierId: purchaseSupplierId, lines: purchaseLines });
+    if (error) { showToast(error, 'error'); return; }
+    const supplier = suppliers.find((x) => x.id === purchaseSupplierId);
+    if (!supplier) { showToast(t(language, 'اختر المورد أولاً.', 'Choose the supplier first.'), 'error'); return; }
+    setSavingPurchase(true);
+    try {
+      const purchase: Purchase = {
+        id: generateId('pur'), orgId: org.id,
+        supplierId: supplier.id, supplierName: supplier.name,
+        invoiceNumber: invoiceNumber.trim(),
+        date: purchaseDate,
+        branchId,
+        lines: purchaseLines,
+        total: purchaseTotal(purchaseLines),
+        notes: '',
+        createdByName: session?.name ?? '',
+        createdAt: new Date().toISOString(),
+      };
+      // Purchase record first: if the prepared rules are not yet
+      // approved, nothing is saved and stock never moves alone.
+      await savePurchaseDoc(purchase);
+      // Then stock up (+ latest cost) per product. Untracked
+      // products start tracking at the purchased quantity.
+      const failures: string[] = [];
+      for (const [productId, qty] of purchaseStockDeltas(purchaseLines)) {
+        const product = products.find((p) => p.id === productId);
+        if (!product) continue;
+        const line = purchaseLines.find((l) => l.productId === productId);
+        const adjusted = adjustStockDescription(product.description, qty);
+        const stocked = adjusted.changed
+          ? adjusted.description
+          : withStockMarkers(product.description, qty, 5);
+        const description = withCostTaxMarkers(stocked, line?.unitCost ?? undefined, undefined);
+        try {
+          await saveProductDoc({ ...product, description, isAvailable: true });
+        } catch {
+          failures.push(product.name);
+        }
+      }
+      setPurchases((prev) => [purchase, ...prev.filter((x) => x.id !== purchase.id)]);
+      setLines([{ productId: '', quantity: '1', unitCost: '' }]);
+      setInvoiceNumber('');
+      showToast(t(language,
+        failures.length === 0
+          ? `حُفظت فاتورة الشراء ${purchase.invoiceNumber || ''} بقيمة ${money(purchase.total)} وزاد المخزون تلقائياً.`
+          : `حُفظت فاتورة الشراء، لكن تعذر تحديث مخزون: ${failures.join('، ')} — حدّثه يدوياً من قسم المنتجات.`,
+        'Purchase saved and stock increased.'),
+      failures.length === 0 ? 'success' : 'error');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code.includes('permission-denied')) { setRulesPending(true); rulesDeniedToast(); }
+      else showToast(mapFirebaseErrorToArabic(err, 'تعذر حفظ فاتورة الشراء؛ حاول مجدداً.'), 'error');
+    } finally {
+      setSavingPurchase(false);
+    }
+  };
+
+  return (
+    <div className={cardClass}>
+      <h3 className="mb-1 flex items-center gap-2 font-black">
+        <Building2 className="h-5 w-5 text-[#C9A227]" />
+        {t(language, 'المشتريات والموردون', 'Purchases & suppliers')}
+      </h3>
+      <p className="mb-3 text-xs text-stone-500">
+        {t(language, 'سجّل مورداً وفاتورة شراء بأصنافها وكمياتها؛ يزيد المخزون المتتبع تلقائياً ويُحدَّث سعر تكلفة كل صنف. صنف بلا تتبع مخزون يبدأ التتبع بكمية الشراء.', 'Record a supplier and purchase invoice; tracked stock increases automatically and cost prices update.')}
+      </p>
+      {rulesPending && (
+        <p className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
+          {t(language, 'بانتظار اعتماد قواعد Firestore: هذا القسم مجهّز بالكامل، لكن حفظ الموردين والمشتريات يبدأ بعد موافقة صاحب المنصة على نشر القواعد الجديدة. حتى ذلك الحين لن يُحفظ شيء ولن يتغير المخزون.', 'Waiting for Firestore rules approval: this section is ready, but saving starts after the platform owner approves publishing the new rules.')}
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          <h4 className="mb-2 font-black">{t(language, 'مورد جديد', 'New supplier')}</h4>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className={labelClass}>{t(language, 'اسم المورد *', 'Supplier name *')}</label>
+              <input className={inputClass} value={supplierName} onChange={(e) => setSupplierName(e.target.value)}
+                placeholder={t(language, 'مثال: شركة الأغذية المتحدة', 'Supplier name')} />
+            </div>
+            <div>
+              <label className={labelClass}>{t(language, 'جوال المورد', 'Supplier mobile')}</label>
+              <input className={inputClass} value={supplierPhone} inputMode="tel"
+                onChange={(e) => setSupplierPhone(e.target.value)} placeholder="05xxxxxxxx" />
+            </div>
+          </div>
+          <button type="button" disabled={savingSupplier} onClick={() => void addSupplier()}
+            className="mt-2 flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-3 font-black text-white disabled:opacity-40 dark:bg-[#C9A227] dark:text-[#171512]">
+            <Plus className="h-4 w-4" /> {savingSupplier ? '…' : t(language, 'إضافة مورد', 'Add supplier')}
+          </button>
+          {suppliers.length > 0 && (
+            <ul className="mt-3 space-y-1.5 text-sm">
+              {suppliers.map((supplier) => (
+                <li key={supplier.id} className="flex flex-wrap items-center gap-2">
+                  <b>{supplier.name}</b>
+                  {supplier.phone && <span className="text-stone-500" dir="ltr">{supplier.phone}</span>}
+                  <span className="ms-auto text-xs text-stone-500">
+                    {purchases.filter((x) => x.supplierId === supplier.id).length} {t(language, 'فاتورة شراء', 'purchases')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h4 className="mb-2 flex items-center gap-2 font-black">
+            <PackagePlus className="h-4 w-4 text-[#C9A227]" />
+            {t(language, 'فاتورة شراء جديدة', 'New purchase invoice')}
+            {branchName && <span className="text-xs font-bold text-stone-500">({branchName})</span>}
+          </h4>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div>
+              <label className={labelClass}>{t(language, 'المورد *', 'Supplier *')}</label>
+              <select className={inputClass} value={purchaseSupplierId}
+                onChange={(e) => setPurchaseSupplierId(e.target.value)}>
+                <option value="">{t(language, 'اختر المورد', 'Choose supplier')}</option>
+                {suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>{t(language, 'رقم فاتورة المورد', 'Supplier invoice no.')}</label>
+              <input className={inputClass} value={invoiceNumber}
+                onChange={(e) => setInvoiceNumber(e.target.value)} placeholder="INV-123" />
+            </div>
+            <div>
+              <label className={labelClass}>{t(language, 'التاريخ', 'Date')}</label>
+              <input className={inputClass} type="date" value={purchaseDate}
+                onChange={(e) => setPurchaseDate(e.target.value)} />
+            </div>
+          </div>
+          <div className="mt-2 space-y-2">
+            {lines.map((line, index) => (
+              <div key={index} className="grid grid-cols-[1fr_84px_104px_40px] items-end gap-2">
+                <div>
+                  {index === 0 && <label className={labelClass}>{t(language, 'الصنف', 'Item')}</label>}
+                  <select className={inputClass} value={line.productId}
+                    aria-label="صنف الشراء"
+                    onChange={(e) => {
+                      const product = products.find((p) => p.id === e.target.value);
+                      setLines((prev) => prev.map((l, i) => i === index
+                        ? { ...l, productId: e.target.value, unitCost: product && productCost(product.description) !== null ? String(productCost(product.description)) : l.unitCost }
+                        : l));
+                    }}>
+                    <option value="">{t(language, 'اختر منتجاً', 'Choose product')}</option>
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>{product.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  {index === 0 && <label className={labelClass}>{t(language, 'الكمية', 'Qty')}</label>}
+                  <input className={inputClass} inputMode="decimal" value={line.quantity}
+                    aria-label="كمية الشراء"
+                    onChange={(e) => setLines((prev) => prev.map((l, i) => i === index ? { ...l, quantity: e.target.value } : l))} />
+                </div>
+                <div>
+                  {index === 0 && <label className={labelClass}>{t(language, 'تكلفة الوحدة', 'Unit cost')}</label>}
+                  <input className={inputClass} inputMode="decimal" value={line.unitCost}
+                    aria-label="تكلفة وحدة الشراء" placeholder="0"
+                    onChange={(e) => setLines((prev) => prev.map((l, i) => i === index ? { ...l, unitCost: e.target.value } : l))} />
+                </div>
+                <button type="button" aria-label="حذف سطر الشراء"
+                  disabled={lines.length === 1}
+                  onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
+                  className="rounded-xl border border-rose-300 p-2.5 text-rose-700 disabled:opacity-30">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button"
+              onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '1', unitCost: '' }])}
+              className="flex items-center gap-1.5 rounded-xl border-2 border-stone-300 px-4 py-2.5 font-black dark:border-stone-700">
+              <Plus className="h-4 w-4" /> {t(language, 'صنف آخر', 'Another item')}
+            </button>
+            <b className="ms-auto">{t(language, 'الإجمالي', 'Total')}: {money(purchaseTotal(purchaseLines))}</b>
+          </div>
+          <button type="button" disabled={savingPurchase} onClick={() => void savePurchase()}
+            className="mt-2 w-full rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
+            {savingPurchase ? '…' : t(language, 'حفظ فاتورة الشراء وزيادة المخزون', 'Save purchase & increase stock')}
+          </button>
+        </div>
+      </div>
+      {purchases.length > 0 && (
+        <div className="mt-4 border-t border-dashed border-stone-200 pt-3 dark:border-stone-700">
+          <h4 className="mb-2 font-black">{t(language, 'آخر فواتير الشراء', 'Recent purchases')}</h4>
+          <div className="space-y-1.5 text-sm">
+            {purchases.slice(0, 10).map((purchase) => (
+              <div key={purchase.id} className="flex flex-wrap items-center gap-2">
+                <b>{purchase.supplierName}</b>
+                {purchase.invoiceNumber && <span className="text-stone-500">{purchase.invoiceNumber}</span>}
+                <span className="text-stone-500">{purchase.date}</span>
+                <span className="truncate text-xs text-stone-500">
+                  {purchase.lines.map((l) => `${l.productName} ×${l.quantity}`).join('، ')}
+                </span>
+                <b className="ms-auto">{money(purchase.total)}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1767,3 +1767,95 @@ test('11. Payment server documents are Admin SDK only and clients cannot forge M
   };
   await assertFails(setDoc(doc(custDb, 'organizations', 'org_a', 'orders', 'ord_forged_payment'), order));
 });
+
+test('12. POS phase 2: mixed/credit/return markers, suppliers & purchases (prepared rules)', async () => {
+  const empUnverifiedDb = testEnv.authenticatedContext('emp_a_br1_uid', {
+    email: 'emp-a1@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const posOrder = (notes: string, idem: string) => ({
+    orgId: 'org_a', storeSlug: 'org_a', branchId: 'br_1', branchName: 'Branch 1',
+    customerId: 'emp_a_br1_uid', customerUid: 'emp_a_br1_uid', customerName: 'عميل الكاشير',
+    customerPhone: '0555123456', customerAddress: '', fulfillmentType: 'pickup',
+    items: [{ productId: 'prd_1', productName: 'Latte', quantity: 1, unitBasePrice: 18, optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 18, selectedOptions: [], selectedAddons: [] }],
+    subtotal: 18, discountTotal: 0, deliveryFee: 0, grandTotal: 18,
+    status: 'new', paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery',
+    notes, idempotencyKey: idem, orderNumber: 'MJ-POS2TEST',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'Employee', actorRole: 'employee', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  // Mixed (phase 1) and credit (phase 2) sales by an unverified
+  // authorized cashier: create + lifecycle walk both succeed.
+  for (const [id, notes] of [
+    ['ord_pos_mixed', '[pos:mixed|shift_1|sale|t=counter;pc=10;pk=8] كاشير موقعي الإلكتروني — Employee — دفع مختلط عند الكاشير'],
+    ['ord_pos_credit', '[pos:credit|shift_1|sale|t=counter;due=2027-01-05] كاشير موقعي الإلكتروني — Employee — بيع آجل'],
+    ['ord_pos_return', '[pos:cash|shift_1|return|ord_pos_mgr] كاشير موقعي الإلكتروني — Employee — مرتجع من فاتورة MJ-POS12345'],
+  ] as const) {
+    await assertSucceeds(setDoc(
+      doc(empUnverifiedDb, 'organizations', 'org_a', 'orders', id),
+      posOrder(notes, `idem_${id}`)
+    ));
+    await assertSucceeds(updateDoc(doc(empUnverifiedDb, 'organizations', 'org_a', 'orders', id), {
+      status: 'confirming',
+      timeline: [...posOrder(notes, `idem_${id}`).timeline,
+        { status: 'confirming', timestamp: new Date().toISOString(), actorName: 'Employee', actorRole: 'employee', note: 'كاشير' }],
+      updatedAt: serverTimestamp(),
+    }));
+  }
+
+  // Suppliers & purchases: manager + inventory employee only.
+  const mgrDb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const supplier = {
+    id: 'sup_1', orgId: 'org_a', name: 'شركة النور', phone: '0555123456',
+    notes: '', createdAt: new Date().toISOString(),
+  };
+  await assertSucceeds(setDoc(doc(mgrDb, 'organizations', 'org_a', 'suppliers', 'sup_1'), supplier));
+  await assertFails(setDoc(doc(custDb, 'organizations', 'org_a', 'suppliers', 'sup_fake'),
+    { ...supplier, id: 'sup_fake' }));
+  await assertFails(getDoc(doc(custDb, 'organizations', 'org_a', 'suppliers', 'sup_1')));
+  await assertSucceeds(getDocs(collection(empUnverifiedDb, 'organizations', 'org_a', 'suppliers')));
+
+  const purchase = {
+    id: 'pur_1', orgId: 'org_a', supplierId: 'sup_1', supplierName: 'شركة النور',
+    invoiceNumber: 'INV-1', date: '2026-12-29', branchId: 'br_1',
+    lines: [{ productId: 'prd_1', productName: 'Latte', quantity: 10, unitCost: 6.5 }],
+    total: 65, notes: '', createdByName: 'Manager A',
+    createdAt: new Date().toISOString(),
+  };
+  await assertSucceeds(setDoc(doc(empUnverifiedDb, 'organizations', 'org_a', 'purchases', 'pur_1'), purchase));
+  await assertFails(setDoc(doc(mgrDb, 'organizations', 'org_a', 'purchases', 'pur_bad'),
+    { ...purchase, id: 'pur_bad', supplierId: 'sup_missing' }));
+  await assertFails(setDoc(doc(custDb, 'organizations', 'org_a', 'purchases', 'pur_fake'),
+    { ...purchase, id: 'pur_fake' }));
+  await assertFails(updateDoc(doc(mgrDb, 'organizations', 'org_a', 'purchases', 'pur_1'), { total: 1 }));
+
+  // Inventory-only employee may move stock markers (purchase restock)
+  // but not rename the product.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users', 'emp_inv_uid'), {
+      uid: 'emp_inv_uid', email: 'emp-inv@metjar.test', name: 'Inventory Emp',
+      role: 'employee', organizationId: 'org_a', branchIds: ['br_1'],
+      permissions: ['inventory.manage'], isActive: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const invDb = testEnv.authenticatedContext('emp_inv_uid', {
+    email: 'emp-inv@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const productSnap = await getDoc(doc(mgrDb, 'organizations', 'org_a', 'products', 'prd_1'));
+  const productData = productSnap.data() as Record<string, unknown>;
+  await assertSucceeds(setDoc(doc(invDb, 'organizations', 'org_a', 'products', 'prd_1'), {
+    ...productData, description: `${productData.description ?? ''} [stock:25] [cost:6.5]`,
+  }));
+  await assertFails(setDoc(doc(invDb, 'organizations', 'org_a', 'products', 'prd_1'), {
+    ...productData, name: 'Renamed by inventory',
+  }));
+});
