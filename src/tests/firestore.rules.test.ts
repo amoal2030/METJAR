@@ -914,6 +914,70 @@ test('7b. POS sale by org manager/authorized employee needs no verified email; c
   }));
 });
 
+test('7c. Legacy manager record (status active, no isActive) can POS-sell; explicit inactive cannot', async () => {
+  // محمد 2026-12-29 live repro: onlak manager dashboard opens (the
+  // session only blocks isActive === false) yet every POS sale was
+  // denied. His users doc is the documented legacy shape: role +
+  // organizationId + status 'active', NO isActive field. The branch
+  // and product docs likewise predate status/supportsPickup and
+  // isAvailable/isVisibleInStore, which the app converters default
+  // to open/true. Rules must read the same defaults.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', 'mgr_legacy_uid'), {
+      uid: 'mgr_legacy_uid', email: 'mgr-legacy@metjar.test',
+      role: 'organization_manager', organizationId: 'org_a',
+      branchId: null, displayName: 'Legacy Manager',
+      emailVerified: false, status: 'active',
+      permissions: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'users', 'mgr_off_uid'), {
+      uid: 'mgr_off_uid', email: 'mgr-off@metjar.test', name: 'Off Manager',
+      role: 'organization_manager', organizationId: 'org_a',
+      branchIds: [], permissions: [], isActive: false, status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'branches', 'br_legacy'), {
+      id: 'br_legacy', orgId: 'org_a', name: 'مجد', address: '', phone: '0500000000',
+      workingHours: '', deliveryFee: 0, createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'products', 'prd_legacy'), {
+      id: 'prd_legacy', orgId: 'org_a', name: 'شاورما تست', description: '',
+      imageDataUrl: null, basePrice: 10, categoryId: 'cat_1',
+      optionGroupIds: [], addonGroupIds: [], createdAt: new Date().toISOString(),
+    });
+  });
+  const posOrder = (uid: string) => ({
+    orgId: 'org_a', storeSlug: 'org_a', branchId: 'br_legacy', branchName: 'مجد',
+    customerId: uid, customerUid: uid, customerName: 'زبون الكاشير',
+    customerPhone: '0500000000', customerAddress: '', fulfillmentType: 'pickup',
+    items: [{ productId: 'prd_legacy', productName: 'شاورما تست', quantity: 1, unitBasePrice: 10, optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 10, selectedOptions: [], selectedAddons: [] }],
+    subtotal: 10, discountTotal: 0, deliveryFee: 0, grandTotal: 10,
+    status: 'new', paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery',
+    notes: '[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — Legacy Manager — دفع نقدي عند الكاشير',
+    idempotencyKey: `idem_pos_${uid}`, orderNumber: 'MJ-POS12346',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'زبون الكاشير', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  const legacyMgrDb = testEnv.authenticatedContext('mgr_legacy_uid', {
+    email: 'mgr-legacy@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(
+    doc(legacyMgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_legacy_mgr'),
+    posOrder('mgr_legacy_uid')
+  ));
+  // Explicit isActive false still denies, legacy status notwithstanding.
+  const offMgrDb = testEnv.authenticatedContext('mgr_off_uid', {
+    email: 'mgr-off@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertFails(setDoc(
+    doc(offMgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_off_mgr'),
+    posOrder('mgr_off_uid')
+  ));
+});
+
 test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
   const wrongUserDb = testEnv.authenticatedContext('wrong_uid', {
     email: 'attacker@metjar.test',

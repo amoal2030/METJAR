@@ -73,7 +73,18 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
-      return hasUserDoc() && userDoc().isActive == true;
+      // Legacy profile docs (pre-isActive shape, documented in
+      // authService.acceptRoleInvitation) carry status: 'active'
+      // and NO isActive field. The app session treats them as
+      // active (only isActive == false blocks sign-in), so the
+      // rules must too — otherwise a legacy org manager sees his
+      // dashboard yet every POS sale is denied here (محمد
+      // 2026-12-29, onlak manager of مؤسسة طعمية جاد). An explicit
+      // isActive == false still denies, whatever status says.
+      return hasUserDoc() && (
+        userDoc().get('isActive', false) == true ||
+        (!('isActive' in userDoc()) && userDoc().get('status', '') == 'active')
+      );
     }
 
     // Platform-admin status takes precedence: an account with an active
@@ -471,6 +482,11 @@ service cloud.firestore {
     // under-priced lines. Authoritative server re-pricing (Cloud Functions / Blaze) is required before
     // any electronic payment is enabled; until then orders are cash-on-delivery and the org confirms
     // each order before preparing it.
+    // Branch/product field defaults below mirror the app converters
+    // (branchFromFirestore/productFromFirestore): a legacy branch
+    // doc without status/supportsPickup is open/pickup in the UI,
+    // and a legacy product without isAvailable/isVisibleInStore is
+    // available/visible. Explicit closed/false values still deny.
     function isValidOrderCreate(data, orgId) {
       return data.keys().hasAll(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
         data.keys().hasOnly(['orgId', 'storeSlug', 'branchId', 'branchName', 'customerId', 'customerUid', 'customerName', 'customerPhone', 'customerAddress', 'fulfillmentType', 'items', 'subtotal', 'discountTotal', 'deliveryFee', 'grandTotal', 'status', 'paymentStatus', 'paymentMethod', 'notes', 'idempotencyKey', 'orderNumber', 'createdAt', 'updatedAt', 'timeline']) &&
@@ -484,7 +500,7 @@ service cloud.firestore {
         isValidId(data.branchId) &&
         isOrgActive(orgId) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.status == 'open' &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('status', 'open') == 'open' &&
         data.customerUid == request.auth.uid &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
         data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 32 &&
@@ -493,12 +509,12 @@ service cloud.firestore {
         (
           (
             data.fulfillmentType == 'pickup' &&
-            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsPickup == true &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsPickup', true) == true &&
             data.deliveryFee == 0
           ) ||
           (
             data.fulfillmentType == 'delivery' &&
-            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.supportsDelivery == true &&
+            get(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)).data.get('supportsDelivery', false) == true &&
             data.customerAddress.size() >= 3 &&
             // Delivery neighborhoods (محمد 2026-12-27): the fee is the
             // chosen area's fee, not always the branch fee. Capped;
@@ -513,8 +529,8 @@ service cloud.firestore {
         data.items[0].productName is string && data.items[0].productName.size() >= 1 && data.items[0].productName.size() <= 200 &&
         data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.isVisibleInStore == true &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.isAvailable == true &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isVisibleInStore', true) == true &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isAvailable', true) == true &&
         data.items[0].unitBasePrice is number && data.items[0].unitBasePrice >= 0 &&
         data.items[0].optionsTotal is number && data.items[0].optionsTotal >= 0 &&
         data.items[0].addonsTotal is number && data.items[0].addonsTotal >= 0 &&
@@ -1299,7 +1315,7 @@ service cloud.firestore {
         // cannot claim to be a cashier by adding the POS marker.
         allow create: if isSignedIn() &&
           isValidId(orderId) &&
-          (!hasUserDoc() || userDoc().isActive == true) &&
+          (!hasUserDoc() || isActiveUser()) &&
           (
             isGoogleSignIn() ||
             (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId) ||
@@ -1351,7 +1367,7 @@ service cloud.firestore {
         // Customers (Google-only) can ONLY create/update their own contact profile and CANNOT tamper with ordersCount or totalSpent
         allow create: if isValidId(customerId) &&
           isOrgActive(orgId) &&
-          (!hasUserDoc() || userDoc().isActive == true) &&
+          (!hasUserDoc() || isActiveUser()) &&
           isValidCustomerRecordShape(incoming(), orgId, customerId) && (
             isOrgManager(orgId) ||
             (
@@ -1365,7 +1381,7 @@ service cloud.firestore {
 
         allow update: if isValidId(customerId) &&
           isOrgActive(orgId) &&
-          (!hasUserDoc() || userDoc().isActive == true) &&
+          (!hasUserDoc() || isActiveUser()) &&
           isValidCustomerRecordShape(incoming(), orgId, customerId) &&
           incoming().id == existing().id &&
           incoming().orgId == existing().orgId &&
