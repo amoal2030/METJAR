@@ -2511,7 +2511,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       // the exact rejected condition (محمد 2026-12-29, sized POS cart).
       const first = verified.items[0];
       const shape = input.posSale && first
-        ? ` [البند الأول: أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]`
+        ? ` [البند الأول: منتج ${first.productId}، أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]`
         : '';
       const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}${shape}` : base;
       const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء الطلب');

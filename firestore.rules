@@ -525,12 +525,24 @@ service cloud.firestore {
         ) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
         data.items[0] is map &&
-        data.items[0].productId is string && isValidId(data.items[0].productId) &&
+        // Legacy product docs may predate the id charset enforced on
+        // product writes (dots/Arabic in the doc id) and may store
+        // isAvailable/isVisibleInStore as non-bool truthy values.
+        // The app converter (asBool(v, true)) reads anything but an
+        // explicit boolean false as visible/available, so such a
+        // product shows sellable in POS/storefront — rules must read
+        // the same defaults or order creation alone is denied
+        // (محمد 2026-12-29: «شاورما تست مع الجبن» 11 SAR denied at
+        // create while sibling products sold). Explicit false still
+        // denies; a slash can never be a doc-id segment.
+        data.items[0].productId is string &&
+        data.items[0].productId.size() >= 1 && data.items[0].productId.size() <= 128 &&
+        data.items[0].productId.matches('^[^/]+$') &&
         data.items[0].productName is string && data.items[0].productName.size() >= 1 && data.items[0].productName.size() <= 200 &&
         data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 999 &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isVisibleInStore', true) == true &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isAvailable', true) == true &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isVisibleInStore', true) != false &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.items[0].productId)).data.get('isAvailable', true) != false &&
         data.items[0].unitBasePrice is number && data.items[0].unitBasePrice >= 0 &&
         data.items[0].optionsTotal is number && data.items[0].optionsTotal >= 0 &&
         data.items[0].addonsTotal is number && data.items[0].addonsTotal >= 0 &&

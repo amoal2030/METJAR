@@ -978,6 +978,55 @@ test('7c. Legacy manager record (status active, no isActive) can POS-sell; expli
   ));
 });
 
+test('7d. Legacy product doc (non-bool availability, dotted id) can be POS-sold; explicit false cannot', async () => {
+  // محمد 2026-12-29: «شاورما تست مع الجبن» 11 SAR, no options,
+  // denied at order creation while sibling products sold. The app
+  // converter asBool(v, true) reads any non-boolean as
+  // visible/available, so a legacy doc storing 'true'/1 (or a doc
+  // id outside the write charset) shows sellable in POS yet the
+  // old rules check (== true + isValidId) denied creation alone.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'organizations', 'org_a', 'products', 'prd.legacy-cheese'), {
+      id: 'prd.legacy-cheese', orgId: 'org_a', name: 'شاورما تست مع الجبن', description: '',
+      imageDataUrl: null, basePrice: 11, categoryId: 'cat_1',
+      isAvailable: 'true', isVisibleInStore: 1,
+      optionGroupIds: [], addonGroupIds: [], createdAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'organizations', 'org_a', 'products', 'prd_hidden'), {
+      id: 'prd_hidden', orgId: 'org_a', name: 'منتج مخفي', description: '',
+      imageDataUrl: null, basePrice: 11, categoryId: 'cat_1',
+      isAvailable: true, isVisibleInStore: false,
+      optionGroupIds: [], addonGroupIds: [], createdAt: new Date().toISOString(),
+    });
+  });
+  const posOrder = (productId: string, productName: string) => ({
+    orgId: 'org_a', storeSlug: 'org_a', branchId: 'br_legacy', branchName: 'مجد',
+    customerId: 'mgr_legacy_uid', customerUid: 'mgr_legacy_uid', customerName: 'زبون الكاشير',
+    customerPhone: '0500000000', customerAddress: '', fulfillmentType: 'pickup',
+    items: [{ productId, productName, quantity: 1, unitBasePrice: 11, optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 11, selectedOptions: [], selectedAddons: [] }],
+    subtotal: 11, discountTotal: 0, deliveryFee: 0, grandTotal: 11,
+    status: 'new', paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery',
+    notes: '[pos:cash|no-shift|sale] كاشير موقعي الإلكتروني — دفع نقدي عند الكاشير',
+    idempotencyKey: `idem_pos_${productId}`, orderNumber: 'MJ-POS12347',
+    timeline: [{ status: 'new', timestamp: new Date().toISOString(), actorName: 'زبون الكاشير', actorRole: 'customer', note: '' }],
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  const legacyMgrDb = testEnv.authenticatedContext('mgr_legacy_uid', {
+    email: 'mgr-legacy@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  await assertSucceeds(setDoc(
+    doc(legacyMgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_legacy_product'),
+    posOrder('prd.legacy-cheese', 'شاورما تست مع الجبن')
+  ));
+  // Explicit isVisibleInStore false still denies.
+  await assertFails(setDoc(
+    doc(legacyMgrDb, 'organizations', 'org_a', 'orders', 'ord_pos_hidden_product'),
+    posOrder('prd_hidden', 'منتج مخفي')
+  ));
+});
+
 test('8. Invitations block expired or mismatched emails and allow atomic batch claim', async () => {
   const wrongUserDb = testEnv.authenticatedContext('wrong_uid', {
     email: 'attacker@metjar.test',
