@@ -262,3 +262,37 @@ test('POS cart 11+28=39: missing product doc is re-saved before the sale, diagno
   assert.match(rules, /allow get: if isValidLegacyDocId\(productId\)/);
   assert.match(rules, /allow create: if isValidLegacyDocId\(productId\)/);
 });
+
+test('POS denial is session-shaped, not cart-shaped: legacy branchIds and platform admin', async () => {
+  // محمد 2026-12-29 18:26: same denial in incognito, carts
+  // 11+30=41 (two lines) and شاورما تست مع الجبن ×2=22 (one line,
+  // qty 2), notes 84 chars in every failure. Quantity rules allow
+  // int 1..999 and notes cap is 500 in the single isValidOrderCreate
+  // (no per-branch notes cap), and the idempotency key/order id are
+  // freshly generated per attempt — none can explain it. What is
+  // constant is the SESSION: creation succeeds via the verified-
+  // staff branch, then the lifecycle walk needs
+  // employeeAssignedToBranch/canPosSell, which required
+  // branchIds is list while the session reads a missing/non-list
+  // branchIds as [] = all branches. Rules now mirror the session.
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  assert.match(rules, /function userBranchAllowed\(branchId\)/);
+  assert.match(rules, /!\(userDoc\(\)\.get\('branchIds', \[\]\) is list\)/);
+  assert.match(rules, /function employeeAssignedToBranch\(orgId, branchId\) \{\s*return isOrgEmployee\(orgId\) && userBranchAllowed\(branchId\);/);
+  assert.doesNotMatch(rules, /userDoc\(\)\.branchIds is list/);
+  // Quantity/notes/idempotency bounds as documented above.
+  assert.match(rules, /data\.items\[0\]\.quantity is int && data\.items\[0\]\.quantity >= 1 && data\.items\[0\]\.quantity <= 999/);
+  assert.match(rules, /data\.notes is string && data\.notes\.size\(\) <= 500/);
+  // Platform owner viewing the org: eligibility, lifecycle, rules.
+  const { posSaleEligibility } = await import('../services/checkoutGuard');
+  const adminSession = {
+    userId: 'uid_admin', name: 'محمد الكامل', email: 'amoal2030@gmail.com',
+    emailVerified: true, rawEmailVerified: true, signInProvider: 'password',
+    providerIds: ['password'], role: 'platform_admin' as const, orgId: null,
+    branchIds: [], permissions: [],
+  };
+  assert.equal(posSaleEligibility(adminSession, 'org_1', 'br_1').allowed, true);
+  assert.match(rules, /isPlatformAdmin\(\) && incoming\(\)\.fulfillmentType == 'pickup' && isPosOrderNotes\(incoming\(\)\.notes\)/);
+  const context = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'), 'utf8');
+  assert.match(context, /requireRole\(\['organization_manager', 'employee', 'platform_admin'\], orgId\)/);
+});

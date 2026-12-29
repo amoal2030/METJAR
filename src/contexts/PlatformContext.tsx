@@ -2569,7 +2569,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     note = '',
     knownOrder?: Order
   ): Promise<Order> => {
-    requireRole(['organization_manager', 'employee'], orgId);
+    requireRole(['organization_manager', 'employee', 'platform_admin'], orgId);
     if (session?.role === 'employee' && !hasPermission('orders.update_status')) {
       throw new Error('لا تملك صلاحية تغيير حالة الطلب.');
     }

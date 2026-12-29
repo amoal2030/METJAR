@@ -142,14 +142,31 @@ service cloud.firestore {
         userDoc().organizationId == orgId;
     }
 
+    // Mirror resolveUserSessionFromFirestore EXACTLY: branchIds is
+    // read as Array.isArray(data.branchIds) ? data.branchIds : [],
+    // and an empty list means ALL branches in the UI eligibility
+    // (posSaleEligibility / employee branch filter). A legacy
+    // employee record without branchIds (or a non-list value) thus
+    // opens the cashier for every branch, order creation succeeds
+    // via the verified-staff branch, yet the lifecycle walk was
+    // denied at «تأكيد الطلب» because these helpers required
+    // branchIds is list — every sale from that session failed
+    // whatever the cart (محمد 2026-12-29 18:26: qty-2 single line
+    // and 11+30 both denied, incognito too, while manager-session
+    // sales of the same carts succeeded).
+    function userBranchAllowed(branchId) {
+      return !(userDoc().get('branchIds', []) is list) ||
+        userDoc().get('branchIds', []).size() == 0 ||
+        (branchId in userDoc().get('branchIds', []));
+    }
+
     function canPosSell(orgId, branchId) {
       return isOrgStaffRecord(orgId) && (
         userDoc().role == 'organization_manager' ||
         (
           userDoc().permissions is list &&
           'orders.update_status' in userDoc().permissions &&
-          userDoc().branchIds is list &&
-          (userDoc().branchIds.size() == 0 || (branchId in userDoc().branchIds))
+          userBranchAllowed(branchId)
         )
       );
     }
@@ -166,9 +183,7 @@ service cloud.firestore {
     }
 
     function employeeAssignedToBranch(orgId, branchId) {
-      return isOrgEmployee(orgId) &&
-        userDoc().branchIds is list &&
-        (userDoc().branchIds.size() == 0 || (branchId in userDoc().branchIds));
+      return isOrgEmployee(orgId) && userBranchAllowed(branchId);
     }
 
     function isOrgActive(orgId) {
@@ -1360,7 +1375,12 @@ service cloud.firestore {
           (
             isGoogleSignIn() ||
             (isVerifiedUser() && isActiveUser() && userDoc().role in ['employee', 'organization_manager'] && userDoc().organizationId == orgId) ||
-            (canPosSell(orgId, incoming().branchId) && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes))
+            (canPosSell(orgId, incoming().branchId) && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes)) ||
+            // Platform owner ringing a POS sale while viewing the
+            // org: canPosSell deliberately excludes the admin
+            // record, so name him explicitly (POS-marked pickup
+            // only, same shape checks below).
+            (isPlatformAdmin() && incoming().fulfillmentType == 'pickup' && isPosOrderNotes(incoming().notes))
           ) &&
           isOrgSubscriptionOpen(orgId) &&
           isValidOrderCreate(incoming(), orgId);
@@ -1370,6 +1390,7 @@ service cloud.firestore {
           isOrgActive(orgId) &&
           isValidOrderShapeForUpdate(incoming(), orgId) &&
           !(existing().status in ['completed', 'cancelled']) && (
+            isPlatformAdmin() ||
             isOrgManager(orgId) ||
             (employeeHasPermission(orgId, 'orders.update_status') && employeeAssignedToBranch(orgId, existing().branchId)) ||
             // POS lifecycle walk by the org's own authorized staff,

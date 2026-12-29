@@ -79,6 +79,10 @@ export function posSaleEligibility(
     messageAr:
       'بيع الكاشير يكون بحساب مدير المؤسسة أو موظف مخوّل بتغيير حالة الطلبات في هذا الفرع. سجّل الدخول بذلك الحساب ثم حاول مجدداً. سلة البيع محفوظة كما هي.',
   };
+  // Platform owner viewing the org may ring a sale too (rules name
+  // him explicitly for POS-marked pickup orders); his session has
+  // orgId null by design, so check the role before the org binding.
+  if (session?.role === 'platform_admin') return { allowed: true };
   if (!session || session.orgId !== orgId) return denied;
   if (session.role === 'organization_manager') return { allowed: true };
   if (
