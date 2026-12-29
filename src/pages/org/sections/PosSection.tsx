@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Banknote, Camera, Check, CreditCard, Minus, Plus, Printer, X,
-  RotateCcw, ScanBarcode, Search, ShoppingCart, Trash2,
+  AlertTriangle, Banknote, Camera, Check, Clock, CreditCard, Image as ImageIcon,
+  Minus, PauseCircle, Plus, Printer, X,
+  RotateCcw, ScanBarcode, Search, ShoppingCart, Trash2, Wallet,
 } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { usePlatform } from '../../../contexts/PlatformContext';
@@ -11,10 +12,17 @@ import { formatCurrency, t } from '../../../utils/i18n';
 import { productBarcode, resolveBusinessType, stripBarcodeMarker } from '../../../services/businessTypes';
 import { stripAllergenMarker } from '../../../services/restaurantPlan';
 import {
-  adjustStockDescription, changeDue, isLowStock, isOutOfStock, parsePosMarker, posPaymentLabel,
+  adjustStockDescription, changeDue, isLowStock, isOutOfStock, parsePosMarker,
   posNotes, posTerms, productStock, productUnit, shiftTotals, smartSearchMatch,
-  stripGroceryMarkers, unitLabel, type PosPayment,
+  stripGroceryMarkers, unitLabel, type PosOrderType, type PosPayment,
 } from '../../../services/groceryPos';
+import {
+  autoPrintKey, autoPrintedKey, heldInvoicesKey, mixedPaymentError,
+  orderReceiptLines, ordersToAutoPrint, parseHeldInvoices, parsePrintedIds,
+  posCartTotals, posOrderTypeOptions, printReceipt, type HeldInvoice,
+} from '../../../services/posCashier';
+import { computeProductBranchPricing } from '../../../services/pricingEngine';
+import { primaryBranchId } from '../../../services/branchAvailability';
 import {
   createAppointmentRequest, createServiceRequest, subscribeOrgServiceRequests,
   type ServiceRequest,
@@ -42,23 +50,6 @@ const labelClass = 'mb-1 block text-xs font-black text-stone-600 dark:text-stone
 const cardClass =
   'rounded-2xl border border-[#E8E0CF] bg-white p-4 shadow-sm dark:border-stone-700 dark:bg-stone-900';
 
-const esc = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-function printReceipt(title: string, lines: string[], footer: string) {
-  const win = window.open('', '_blank', 'width=420,height=640');
-  if (!win) return;
-  win.document.write(
-    `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>` +
-    `<style>body{font-family:system-ui,sans-serif;padding:16px;color:#171512}h1{font-size:18px;text-align:center}` +
-    `table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0;border-bottom:1px dashed #ccc}` +
-    `.total{font-weight:900;font-size:16px}footer{text-align:center;color:#666;font-size:12px;margin-top:12px}</style></head>` +
-    `<body><h1>${esc(title)}</h1><table>${lines.map((l) => `<tr><td>${esc(l)}</td></tr>`).join('')}</table>` +
-    `<footer>${esc(footer)}</footer><script>window.print()</script></body></html>`
-  );
-  win.document.close();
-}
-
 interface Shift { id: string; openedAt: string; openingCash: number; cashier: string }
 interface CartLine {
   /** product + exact selections: same pizza, different size = own line. */
@@ -70,6 +61,8 @@ interface CartLine {
   /** Base/branch price + chosen option/add-on prices, for display. */
   unitPrice: number;
   selectionLabels: string[];
+  /** Cashier discount on this line alone (input value, SAR). */
+  itemDiscount: string;
 }
 
 const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
@@ -106,6 +99,44 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const [pendingAddons, setPendingAddons] = useState<Record<string, string[]>>({});
   const [lastSale, setLastSale] = useState<Order | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Phase 1: category filter, order type/table, mixed payment,
+  // held invoices + auto-print (both saved on this device).
+  const [categoryId, setCategoryId] = useState('all');
+  const orderTypeOptions = posOrderTypeOptions(profile.id);
+  const [orderType, setOrderType] = useState<PosOrderType>(orderTypeOptions[0].id);
+  const [tableNo, setTableNo] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [cashAmount, setCashAmount] = useState('');
+  const [cardAmount, setCardAmount] = useState('');
+  const [autoPrint, setAutoPrint] = useState(false);
+  const [held, setHeld] = useState<Array<HeldInvoice<CartLine>>>([]);
+  useEffect(() => {
+    try {
+      setAutoPrint(localStorage.getItem(autoPrintKey(org.id)) === '1');
+      setHeld(parseHeldInvoices<CartLine>(localStorage.getItem(heldInvoicesKey(org.id))));
+    } catch { /* device storage unavailable */ }
+  }, [org.id]);
+  const saveHeld = (next: Array<HeldInvoice<CartLine>>) => {
+    setHeld(next);
+    try { localStorage.setItem(heldInvoicesKey(org.id), JSON.stringify(next)); } catch { /* ignore */ }
+  };
+  const toggleAutoPrint = (enabled: boolean) => {
+    setAutoPrint(enabled);
+    try { localStorage.setItem(autoPrintKey(org.id), enabled ? '1' : '0'); } catch { /* ignore */ }
+    window.dispatchEvent(new Event('metjar-pos-autoprint'));
+    showToast(t(language,
+      enabled
+        ? 'الطباعة التلقائية مفعّلة على هذا الجهاز: فاتورة الكاشير وطلبات الموقع الجديدة تُطبع تلقائياً.'
+        : 'الطباعة التلقائية مطفأة على هذا الجهاز؛ زر الطباعة اليدوي يعمل دائماً.',
+      enabled ? 'Auto-print on for this device.' : 'Auto-print off; manual print always works.'),
+    'success');
+  };
+  const categories = useMemo(
+    () => db.categories
+      .filter((c) => c.orgId === org.id && c.isVisible)
+      .sort((a, b) => a.sortOrder - b.sortOrder),
+    [db.categories, org.id]
+  );
 
   // Shift / cash drawer (this device; totals from real POS orders).
   const shiftKey = `metjar-pos-shift-${org.id}-${branch?.id ?? ''}`;
@@ -137,16 +168,17 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   };
 
   const matches = useMemo(() => {
-    if (!query.trim()) return products.filter(availableInBranch).slice(0, 24);
+    const inCategory = (p: Product) => categoryId === 'all' || p.categoryId === categoryId;
+    if (!query.trim()) return products.filter((p) => inCategory(p) && availableInBranch(p)).slice(0, 48);
     return products
-      .filter((p) => smartSearchMatch(
+      .filter((p) => inCategory(p) && smartSearchMatch(
         query,
         `${p.name} ${stripGroceryMarkers(stripAllergenMarker(stripBarcodeMarker(p.description)))}`,
         productBarcode(p.description)
       ))
-      .slice(0, 24);
+      .slice(0, 48);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, products, branch?.id, db.branchOverrides]);
+  }, [query, products, branch?.id, db.branchOverrides, categoryId]);
 
   const optionGroupsOf = (product: Product) =>
     [...new Set(product.optionGroupIds)]
@@ -198,6 +230,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             selectedOptionChoices, selectedAddonIds,
             unitPrice: Math.round((priceOf(product) + extras) * 100) / 100,
             selectionLabels: labels,
+            itemDiscount: '',
           }];
     });
     setQuery(''); searchRef.current?.focus();
@@ -329,9 +362,31 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const cartDetailed = cart
     .map((line) => ({ line, product: products.find((p) => p.id === line.productId) }))
     .filter((x): x is { line: CartLine; product: Product } => Boolean(x.product));
-  const subtotal = cartDetailed.reduce((sum, x) => sum + x.line.unitPrice * x.line.qty, 0);
-  const discountValue = Math.min(subtotal, Math.max(0, Number(discount) || 0));
-  const grandTotal = Math.round((subtotal - discountValue) * 100) / 100;
+  // Totals mirror the pricing engine exactly (offers, per-item
+  // discount, invoice discount, then org taxPercent on the net), so
+  // what the cashier collects is what the order carries.
+  const branchIsPrimary = !branch ||
+    primaryBranchId(db.branches.filter((b) => b.orgId === org.id)) === branch.id;
+  const totalsCalc = posCartTotals({
+    lines: cartDetailed.map(({ line, product }) => ({
+      unitPrice: line.unitPrice,
+      discountedUnitPrice: computeProductBranchPricing({
+        product,
+        branchId: branch?.id ?? '',
+        overrides: db.branchOverrides,
+        offers: db.offers,
+        extrasTotal: Math.round((line.unitPrice - priceOf(product)) * 100) / 100,
+        branchIsPrimary,
+      }).discountedPrice,
+      qty: line.qty,
+      itemDiscount: Number(line.itemDiscount) || 0,
+    })),
+    orderDiscount: Number(discount) || 0,
+    taxPercent: org.taxPercent,
+  });
+  const subtotal = totalsCalc.subtotal;
+  const discountValue = totalsCalc.orderDiscount;
+  const grandTotal = totalsCalc.grandTotal;
   const change = payment === 'cash' && tendered !== '' ? changeDue(grandTotal, Number(tendered) || 0) : null;
 
   const openShift = () => {
@@ -374,6 +429,18 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       showToast(t(language, 'المبلغ المستلم أقل من الإجمالي.', 'Tendered is less than the total.'), 'error');
       return;
     }
+    if (orderType === 'dinein' && !tableNo.trim()) {
+      showToast(t(language, 'اكتب رقم الطاولة للطلب المحلي.', 'Enter the table number for dine-in.'), 'error');
+      return;
+    }
+    if (orderType === 'delivery' && deliveryAddress.trim().length < 3) {
+      showToast(t(language, 'اكتب عنوان التوصيل.', 'Enter the delivery address.'), 'error');
+      return;
+    }
+    if (payment === 'mixed') {
+      const error = mixedPaymentError(grandTotal, Number(cashAmount) || 0, Number(cardAmount) || 0);
+      if (error) { showToast(error, 'error'); return; }
+    }
     setSelling(true);
     // Which await failed must be visible in the toast: a bare
     // «permission-denied» survived two rules publishes because the
@@ -393,17 +460,29 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         // format must not make every cashier sale rules-invalid.
         customerPhone: [customerPhone.trim(), (branch.phone ?? '').trim()]
           .find((p) => p.length >= 6 && p.length <= 32) ?? '0500000000',
-        customerAddress: '',
+        customerAddress: orderType === 'delivery' ? deliveryAddress.trim().slice(0, 300) : '',
         notes: posNotes({
           payment, shiftId: activeShift.id, kind: 'sale', ofOrder: '',
           cashier: session?.name ?? '',
-        }, payment === 'cash' ? 'دفع نقدي عند الكاشير' : 'دفع بطاقة عند الكاشير (يدوي)'),
+          orderType,
+          tableNo: orderType === 'dinein' ? tableNo.trim() : '',
+          taxPercent: totalsCalc.taxPercent,
+          taxAmount: totalsCalc.taxAmount,
+          cashAmount: payment === 'mixed' ? Number(cashAmount) || 0 : undefined,
+          cardAmount: payment === 'mixed' ? Number(cardAmount) || 0 : undefined,
+          itemDiscountTotal: totalsCalc.itemDiscountTotal,
+        }, payment === 'cash'
+          ? 'دفع نقدي عند الكاشير'
+          : payment === 'card'
+            ? 'دفع بطاقة عند الكاشير (يدوي)'
+            : 'دفع مختلط عند الكاشير'),
         paymentMethod: 'cash_on_delivery',
         idempotencyKey: generateId('pos'),
         cartItems: cartDetailed.map((x) => ({
           productId: x.product.id, quantity: x.line.qty,
           selectedOptionChoices: x.line.selectedOptionChoices,
           selectedAddonIds: x.line.selectedAddonIds,
+          itemDiscount: Number(x.line.itemDiscount) || 0,
         })),
         extraDiscount: discountValue,
         posSale: true,
@@ -421,6 +500,8 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       current = await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل', current);
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
+      setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount('');
+      if (autoPrint) printSale(order);
       showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');
       searchRef.current?.focus();
     } catch (err) {
@@ -435,15 +516,50 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const printSale = (order: Order) => {
     printReceipt(
       `${store.name} — فاتورة ${order.orderNumber}`,
-      [
-        ...order.items.map((i) => `${i.productName} × ${i.quantity} — ${formatCurrency(i.lineTotal, org.currency, language)}`),
-        ...(order.discountTotal > 0 ? [`خصم: -${formatCurrency(order.discountTotal, org.currency, language)}`] : []),
-        `الإجمالي: ${formatCurrency(order.grandTotal, org.currency, language)}`,
-        `الدفع: ${posPaymentLabel(order.notes)?.ar ?? 'نقدي مدفوع عند الكاشير'}`,
-        new Date(order.createdAt).toLocaleString('ar-SA'),
-      ],
+      orderReceiptLines(order, (n) => formatCurrency(n, org.currency, language)),
       'شكراً لزيارتكم — موقعي الإلكتروني'
     );
+  };
+
+  // Held invoices (this device): park the cart, serve the next
+  // customer, come back to it. Restoring never overwrites a live
+  // cart — hold or clear it first.
+  const holdInvoice = () => {
+    if (cart.length === 0 || !branch) return;
+    saveHeld([{
+      id: generateId('held'),
+      heldAt: new Date().toISOString(),
+      branchId: branch.id,
+      cart,
+      discount,
+      orderType,
+      tableNo,
+      customerName,
+      customerPhone,
+      grandTotal,
+    }, ...held]);
+    setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
+    setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount('');
+    showToast(t(language, 'عُلّقت الفاتورة على هذا الجهاز؛ استرجعها من «الفواتير المعلقة».', 'Invoice held on this device.'), 'success');
+    searchRef.current?.focus();
+  };
+  const restoreHeld = (invoice: HeldInvoice<CartLine>) => {
+    if (cart.length > 0) {
+      showToast(t(language, 'السلة الحالية فيها أصناف؛ علّقها أو أفرغها أولاً حتى لا تضيع.', 'Hold or clear the current cart first.'), 'error');
+      return;
+    }
+    setCart(invoice.cart.map((line) => ({ ...line, itemDiscount: line.itemDiscount ?? '' })));
+    setDiscount(invoice.discount ?? '');
+    setOrderType(invoice.orderType ?? orderTypeOptions[0].id);
+    setTableNo(invoice.tableNo ?? '');
+    setCustomerName(invoice.customerName ?? '');
+    setCustomerPhone(invoice.customerPhone ?? '');
+    if (invoice.branchId) setBranchId(invoice.branchId);
+    saveHeld(held.filter((h) => h.id !== invoice.id));
+    showToast(t(language, 'استرجعت الفاتورة المعلقة إلى السلة.', 'Held invoice restored.'), 'success');
+  };
+  const clearCart = () => {
+    setCart([]); setDiscount(''); setTendered(''); setCashAmount(''); setCardAmount('');
   };
 
   // Returns: restock + a record in «مواعيد وحجز», never a fake sale.
@@ -505,6 +621,26 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#E8E0CF] bg-white p-3 dark:border-stone-700 dark:bg-stone-900">
+        <Printer className="h-5 w-5 text-[#C9A227]" />
+        <div className="min-w-52 flex-1">
+          <p className="text-sm font-black">{t(language, 'طباعة تلقائية للفواتير', 'Auto-print invoices')}</p>
+          <p className="text-xs text-stone-500">
+            {t(language,
+              'على هذا الجهاز فقط: عند بيع الكاشير، وعند وصول طلب موقع جديد أثناء فتح اللوحة (مرة واحدة لكل طلب). زر الطباعة اليدوي يعمل دائماً.',
+              'This device only: on a POS sale and when a new website order arrives while the dashboard is open (once per order). Manual print always works.')}
+          </p>
+        </div>
+        <button
+          type="button" role="switch" aria-checked={autoPrint}
+          onClick={() => toggleAutoPrint(!autoPrint)}
+          className={`flex items-center gap-2 rounded-full border-2 px-4 py-2.5 text-sm font-black transition ${autoPrint ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 text-stone-500 dark:border-stone-700'}`}
+        >
+          <span className={`h-3.5 w-3.5 rounded-full ${autoPrint ? 'bg-emerald-600' : 'bg-stone-400'}`} />
+          {autoPrint ? t(language, 'مفعّلة', 'On') : t(language, 'مطفأة', 'Off')}
+        </button>
+      </div>
+
       {lowStock.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
           <AlertTriangle className="h-4 w-4" />
@@ -541,7 +677,28 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           </div>
           {scanning && <video ref={videoRef} className="max-h-64 w-full rounded-xl bg-black object-cover" muted playsInline />}
           {!branch && <p className="text-sm text-rose-600">{t(language, 'لا يوجد فرع مفتوح مرتبط بحسابك.', 'No open branch.')}</p>}
-          <div className="grid max-h-[520px] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
+          {categories.length > 0 && (
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="تصنيفات المنتجات">
+              <button
+                type="button" onClick={() => setCategoryId('all')}
+                className={`rounded-full border-2 px-4 py-2 text-sm font-black transition ${categoryId === 'all' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}
+              >
+                {t(language, 'الكل', 'All')}
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.id} type="button" onClick={() => setCategoryId(c.id)}
+                  className={`rounded-full border-2 px-4 py-2 text-sm font-black transition ${categoryId === c.id ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}
+                >
+                  {c.name}
+                  <span className="ms-1.5 text-xs text-stone-500">
+                    {products.filter((prod) => prod.categoryId === c.id).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid max-h-[560px] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 xl:grid-cols-4">
             {matches.map((p) => {
               const stock = productStock(p.description);
               const unit = productUnit(p.description);
@@ -551,6 +708,16 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
                   key={p.id} type="button" disabled={!ok} onClick={() => addToCart(p)}
                   className="rounded-xl border border-stone-200 p-3 text-start transition hover:border-[#C9A227] disabled:opacity-40 dark:border-stone-700"
                 >
+                  {p.imageDataUrl ? (
+                    <img
+                      src={p.imageDataUrl} alt={p.name} loading="lazy"
+                      className="mb-2 h-20 w-full rounded-lg object-cover"
+                    />
+                  ) : (
+                    <span className="mb-2 flex h-20 w-full items-center justify-center rounded-lg bg-[#FAF7F0] text-stone-400 dark:bg-stone-800">
+                      <ImageIcon className="h-7 w-7" />
+                    </span>
+                  )}
                   <span className="block truncate text-sm font-black">{p.name}</span>
                   <span className="mt-1 block text-sm font-bold text-[#8A6508]">
                     {formatCurrency(priceOf(p), org.currency, language)}
@@ -588,7 +755,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             <p className="py-6 text-center text-sm text-stone-500">{t(language, 'امسح أو اختر منتجاً لبدء البيع.', 'Scan or pick an item.')}</p>
           )}
           {cartDetailed.map(({ line, product }) => (
-            <div key={line.key} className="flex items-center gap-2 border-b border-dashed border-stone-200 pb-2 dark:border-stone-700">
+            <div key={line.key} className="flex flex-wrap items-center gap-2 border-b border-dashed border-stone-200 pb-2 dark:border-stone-700">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{product.name}</p>
                 {line.selectionLabels.length > 0 && (
@@ -600,8 +767,50 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <span className="w-8 text-center font-black">{line.qty}</span>
               <button type="button" aria-label="زيادة" className="rounded-lg border p-1.5 dark:border-stone-700" onClick={() => addLine(product, line.selectedOptionChoices, line.selectedAddonIds)}><Plus className="h-3.5 w-3.5" /></button>
               <button type="button" aria-label="حذف" className="rounded-lg p-1.5 text-rose-600" onClick={() => setCart((prev) => prev.filter((l) => l.key !== line.key))}><Trash2 className="h-4 w-4" /></button>
+              <div className="flex w-full items-center gap-2">
+                <label className="text-xs font-black text-stone-600 dark:text-stone-300">
+                  {t(language, 'خصم هذا الصنف (ر.س)', 'Item discount')}
+                </label>
+                <input
+                  className="w-24 rounded-lg border border-stone-300 px-2 py-1.5 text-sm outline-none focus:border-[#C9A227] dark:border-stone-700 dark:bg-stone-950"
+                  value={line.itemDiscount} inputMode="decimal" placeholder="0"
+                  aria-label={`خصم صنف ${product.name}`}
+                  onChange={(e) => setCart((prev) => prev.map((l) => l.key === line.key ? { ...l, itemDiscount: e.target.value } : l))}
+                />
+                {(Number(line.itemDiscount) || 0) > 0 && (
+                  <span className="text-xs font-bold text-emerald-700">
+                    {t(language, 'بعد الخصم', 'After discount')}: {formatCurrency(Math.max(0, line.unitPrice * line.qty - (Number(line.itemDiscount) || 0)), org.currency, language)}
+                  </span>
+                )}
+              </div>
             </div>
           ))}
+          <div>
+            <p className={labelClass}>{t(language, 'نوع الطلب', 'Order type')}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {orderTypeOptions.map((option) => (
+                <button
+                  key={option.id} type="button" onClick={() => setOrderType(option.id)}
+                  aria-pressed={orderType === option.id}
+                  className={`rounded-xl border-2 px-3 py-3 text-base font-black transition ${orderType === option.id ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}
+                >
+                  {language === 'ar' ? option.ar : option.en}
+                </button>
+              ))}
+            </div>
+            {orderType === 'dinein' && (
+              <div className="mt-2">
+                <label className={labelClass}>{t(language, 'رقم الطاولة', 'Table number')}</label>
+                <input className={inputClass} value={tableNo} onChange={(e) => setTableNo(e.target.value)} inputMode="numeric" placeholder="5" />
+              </div>
+            )}
+            {orderType === 'delivery' && (
+              <div className="mt-2">
+                <label className={labelClass}>{t(language, 'عنوان التوصيل', 'Delivery address')}</label>
+                <input className={inputClass} value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder={t(language, 'الحي والشارع', 'District and street')} />
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className={labelClass}>{t(language, `اسم ${terms.customerAr} (اختياري)`, 'Customer (optional)')}</label>
@@ -612,7 +821,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <input className={inputClass} value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} inputMode="tel" />
             </div>
             <div>
-              <label className={labelClass}>{t(language, 'خصم (ر.س)', 'Discount')}</label>
+              <label className={labelClass}>{t(language, 'خصم على الفاتورة كلها (ر.س)', 'Whole-invoice discount')}</label>
               <input className={inputClass} value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" placeholder="0" />
             </div>
             <div>
@@ -620,17 +829,57 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               <input className={inputClass} value={tendered} onChange={(e) => setTendered(e.target.value)} inputMode="decimal" disabled={payment !== 'cash'} placeholder="0" />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setPayment('cash')} className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 font-black ${payment === 'cash' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+          <div className="grid grid-cols-3 gap-2">
+            <button type="button" onClick={() => setPayment('cash')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'cash' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
               <Banknote className="h-4 w-4" /> {t(language, 'نقدي', 'Cash')}
             </button>
-            <button type="button" onClick={() => setPayment('card')} className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 font-black ${payment === 'card' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
-              <CreditCard className="h-4 w-4" /> {t(language, 'بطاقة (يدوي)', 'Card (manual)')}
+            <button type="button" onClick={() => setPayment('card')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'card' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+              <CreditCard className="h-4 w-4" /> {t(language, 'شبكة', 'Card')}
+            </button>
+            <button type="button" onClick={() => setPayment('mixed')} className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 font-black ${payment === 'mixed' ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+              <Wallet className="h-4 w-4" /> {t(language, 'دفع مختلط', 'Mixed')}
             </button>
           </div>
+          {payment === 'mixed' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={labelClass}>{t(language, 'مبلغ الكاش (ر.س)', 'Cash amount')}</label>
+                <input
+                  className={inputClass} value={cashAmount} inputMode="decimal" placeholder="0"
+                  onChange={(e) => {
+                    setCashAmount(e.target.value);
+                    const rest = Math.max(0, Math.round((grandTotal - (Number(e.target.value) || 0)) * 100) / 100);
+                    setCardAmount(rest > 0 ? String(rest) : '');
+                  }}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'مبلغ الشبكة (ر.س)', 'Card amount')}</label>
+                <input
+                  className={inputClass} value={cardAmount} inputMode="decimal" placeholder="0"
+                  onChange={(e) => {
+                    setCardAmount(e.target.value);
+                    const rest = Math.max(0, Math.round((grandTotal - (Number(e.target.value) || 0)) * 100) / 100);
+                    setCashAmount(rest > 0 ? String(rest) : '');
+                  }}
+                />
+              </div>
+              <p className="col-span-2 text-xs font-bold text-stone-500">
+                {t(language, 'اكتب أحد المبلغين ويُحسب الثاني تلقائياً ليكمل الإجمالي.', 'Type one amount; the other completes the total.')}
+              </p>
+            </div>
+          )}
           <div className="space-y-1 text-sm">
             <p className="flex justify-between"><span>{t(language, 'المجموع', 'Subtotal')}</span><b>{formatCurrency(subtotal, org.currency, language)}</b></p>
-            {discountValue > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'الخصم', 'Discount')}</span><b>-{formatCurrency(discountValue, org.currency, language)}</b></p>}
+            {totalsCalc.offerDiscount > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم العروض', 'Offer discount')}</span><b>-{formatCurrency(totalsCalc.offerDiscount, org.currency, language)}</b></p>}
+            {totalsCalc.itemDiscountTotal > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الأصناف', 'Item discounts')}</span><b>-{formatCurrency(totalsCalc.itemDiscountTotal, org.currency, language)}</b></p>}
+            {discountValue > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الفاتورة', 'Invoice discount')}</span><b>-{formatCurrency(discountValue, org.currency, language)}</b></p>}
+            {totalsCalc.taxAmount > 0 && (
+              <>
+                <p className="flex justify-between"><span>{t(language, 'المجموع قبل الضريبة', 'Before tax')}</span><b>{formatCurrency(totalsCalc.netBeforeTax, org.currency, language)}</b></p>
+                <p className="flex justify-between"><span>{t(language, `الضريبة (${totalsCalc.taxPercent}٪)`, `Tax (${totalsCalc.taxPercent}%)`)}</span><b>{formatCurrency(totalsCalc.taxAmount, org.currency, language)}</b></p>
+              </>
+            )}
             <p className="flex justify-between text-lg font-black"><span>{t(language, 'الإجمالي', 'Total')}</span><span>{formatCurrency(grandTotal, org.currency, language)}</span></p>
             {change !== null && <p className="flex justify-between font-bold text-emerald-700"><span>{t(language, 'الباقي للعميل', 'Change')}</span><span>{formatCurrency(change, org.currency, language)}</span></p>}
           </div>
@@ -638,6 +887,16 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             className="w-full rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
             {selling ? t(language, 'جارٍ البيع…', 'Selling…') : `${terms.sellAr} — ${formatCurrency(grandTotal, org.currency, language)}`}
           </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={cartDetailed.length === 0} onClick={holdInvoice}
+              className="flex items-center justify-center gap-2 rounded-xl border-2 border-stone-300 px-3 py-3 font-black disabled:opacity-40 dark:border-stone-700">
+              <PauseCircle className="h-4 w-4" /> {t(language, 'تعليق الفاتورة', 'Hold invoice')}
+            </button>
+            <button type="button" disabled={cartDetailed.length === 0} onClick={clearCart}
+              className="flex items-center justify-center gap-2 rounded-xl border-2 border-stone-300 px-3 py-3 font-black text-rose-700 disabled:opacity-40 dark:border-stone-700">
+              <Trash2 className="h-4 w-4" /> {t(language, 'إفراغ السلة', 'Clear cart')}
+            </button>
+          </div>
           {lastSale && (
             <button type="button" onClick={() => printSale(lastSale)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 px-4 py-2.5 font-bold dark:border-stone-700">
               <Printer className="h-4 w-4" /> {t(language, `طباعة فاتورة ${lastSale.orderNumber}`, 'Print invoice')}
@@ -645,6 +904,40 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           )}
         </div>
       </div>
+
+      {held.length > 0 && (
+        <div className={cardClass}>
+          <h3 className="mb-2 flex items-center gap-2 font-black">
+            <Clock className="h-4 w-4 text-[#C9A227]" />
+            {t(language, `الفواتير المعلقة على هذا الجهاز (${held.length})`, `Held invoices on this device (${held.length})`)}
+          </h3>
+          <div className="space-y-2">
+            {held.map((invoice) => (
+              <div key={invoice.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <b>{invoice.customerName || t(language, 'زبون الكاشير', 'POS customer')}</b>
+                {invoice.orderType === 'dinein' && invoice.tableNo && (
+                  <span className="rounded-full bg-[#FAF3DC] px-2 py-0.5 text-xs font-black dark:bg-stone-800">
+                    {t(language, `محلي — طاولة ${invoice.tableNo}`, `Dine-in — table ${invoice.tableNo}`)}
+                  </span>
+                )}
+                <span className="text-stone-500">
+                  {invoice.cart.reduce((n, l) => n + l.qty, 0)} {t(language, 'صنف', 'items')} · {new Date(invoice.heldAt).toLocaleTimeString('ar-SA')}
+                </span>
+                <b className="ms-auto">{formatCurrency(invoice.grandTotal, org.currency, language)}</b>
+                <button type="button" onClick={() => restoreHeld(invoice)}
+                  className="rounded-lg bg-[#C9A227] px-4 py-2 font-black text-[#171512]">
+                  {t(language, 'استرجاع', 'Restore')}
+                </button>
+                <button type="button" aria-label="حذف الفاتورة المعلقة"
+                  onClick={() => saveHeld(held.filter((h) => h.id !== invoice.id))}
+                  className="rounded-lg border border-rose-300 px-3 py-2 font-bold text-rose-700">
+                  {t(language, 'حذف', 'Delete')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={cardClass}>
@@ -683,6 +976,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
                 <b>{order.orderNumber}</b>
                 <span className="text-stone-500">{order.items.map((i) => `${i.productName} ×${i.quantity}`).join('، ')}</span>
                 <b className="ms-auto">{formatCurrency(order.grandTotal, org.currency, language)}</b>
+                <button type="button" onClick={() => printSale(order)}
+                  className="flex items-center gap-1 rounded-lg border border-stone-300 px-3 py-1.5 font-bold dark:border-stone-700">
+                  <Printer className="h-3.5 w-3.5" /> {t(language, 'طباعة', 'Print')}
+                </button>
                 <button type="button" disabled={returning === order.id} onClick={() => doReturn(order)}
                   className="rounded-lg border border-rose-300 px-3 py-1.5 font-bold text-rose-700 disabled:opacity-40">
                   {returning === order.id ? '…' : t(language, 'مرتجع كامل', 'Full return')}
@@ -909,6 +1206,79 @@ const HospitalBilling: React.FC<{
   );
 };
 
+
+
+/**
+ * Auto-print watcher (POS phase 1): mounted on the whole org
+ * dashboard, so a new WEBSITE order prints once while any dashboard
+ * page is open — only when the cashier-screen toggle is on for this
+ * device. Existing orders are baselined as seen on mount and while
+ * the toggle is off, so enabling it never prints a backlog, and an
+ * order id is marked printed BEFORE printing so it can never print
+ * twice on this device. POS sales print from the sale itself and
+ * are excluded here by their marker.
+ */
+export const AutoPrintWatcher: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
+  const { language } = useTheme();
+  const { db, session } = usePlatform();
+  const baselinedRef = useRef(false);
+  const mountedAtRef = useRef(Date.now());
+  const [, setBaselineTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setBaselineTick((n) => n + 1), 15_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const orders = db.orders.filter((o) => o.orgId === org.id);
+  const ordersKey = orders.map((o) => `${o.id}:${o.status}`).join(',');
+
+  useEffect(() => {
+    const branchAllowed = (branchId: string) =>
+      session?.role === 'organization_manager' ||
+      !session?.branchIds.length ||
+      session.branchIds.includes(branchId);
+    const visible = orders.filter((o) => branchAllowed(o.branchId));
+    let printed: string[] = [];
+    try {
+      printed = parsePrintedIds(localStorage.getItem(autoPrintedKey(org.id)));
+    } catch { /* ignore */ }
+    const printedSet = new Set(printed);
+    const enabled = (() => {
+      try { return localStorage.getItem(autoPrintKey(org.id)) === '1'; } catch { return false; }
+    })();
+    if (!baselinedRef.current && visible.length === 0 &&
+        Date.now() - mountedAtRef.current < 15_000) {
+      // Orders subscription has not delivered yet: wait for the
+      // first real snapshot so a backlog is baselined, not printed.
+      return;
+    }
+    if (!baselinedRef.current || !enabled) {
+      // Baseline: everything currently here counts as seen.
+      baselinedRef.current = true;
+      const merged = [...new Set([...printed, ...visible.map((o) => o.id)])].slice(-300);
+      try { localStorage.setItem(autoPrintedKey(org.id), JSON.stringify(merged)); } catch { /* ignore */ }
+      return;
+    }
+    const toPrint = ordersToAutoPrint(visible, org.id, printedSet);
+    if (toPrint.length === 0) return;
+    const merged = [...new Set([...printed, ...toPrint])].slice(-300);
+    try { localStorage.setItem(autoPrintedKey(org.id), JSON.stringify(merged)); } catch { /* ignore */ }
+    for (const id of toPrint) {
+      const order = visible.find((o) => o.id === id);
+      if (!order) continue;
+      printReceipt(
+        `${store.name} — طلب موقع ${order.orderNumber}`,
+        orderReceiptLines(order, (n) => formatCurrency(n, org.currency, language)),
+        'طلب جديد من الموقع — موقعي الإلكتروني'
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordersKey, org.id]);
+
+  // Toggling on in the cashier screen baselines the current backlog
+  // (the effect above already ran while off); nothing to do here
+  // beyond re-checking on the next order arrival.
+  return null;
+};
 
 /**
  * POS is a paid add-on (محمد 2026-12-28, 40 SAR/month): a new

@@ -117,16 +117,16 @@ export function percentChange(current: number, previous: number): number | null 
 
 // ------------------------------------------------------- payment filter
 
-export type ReportPaymentFilter = 'all' | 'cod' | 'electronic' | 'pos_cash' | 'pos_card';
+export type ReportPaymentFilter = 'all' | 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed';
 
 /**
  * POS sales ride in the COD order shape the rules require, but they
  * are paid at the cashier — reports must not count them as unpaid
  * cash-on-delivery (محمد 2026-12-29).
  */
-export function orderPaymentKind(order: Order): 'cod' | 'electronic' | 'pos_cash' | 'pos_card' {
+export function orderPaymentKind(order: Order): 'cod' | 'electronic' | 'pos_cash' | 'pos_card' | 'pos_mixed' {
   const marker = parsePosMarker(order.notes);
-  if (marker?.kind === 'sale') return marker.payment === 'card' ? 'pos_card' : 'pos_cash';
+  if (marker?.kind === 'sale') return marker.payment === 'mixed' ? 'pos_mixed' : marker.payment === 'card' ? 'pos_card' : 'pos_cash';
   return order.paymentMethod === 'cash_on_delivery' ? 'cod' : 'electronic';
 }
 

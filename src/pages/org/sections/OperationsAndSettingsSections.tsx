@@ -37,7 +37,7 @@ import {
 } from '../../../utils/i18n';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
-import { posPaymentLabel } from '../../../services/groceryPos';
+import { parsePosMarker, posOrderTypeLabel, posPaymentLabel } from '../../../services/groceryPos';
 import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
 import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
@@ -681,9 +681,11 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </div>
                   <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                     {ord.customerName} · <span className="font-mono-num">{ord.customerPhone}</span> ·{' '}
-                    {ord.fulfillmentType === 'delivery'
-                      ? `${t(language, 'توصيل:', 'Delivery:')} ${ord.customerAddress}`
-                      : t(language, 'استلام من الفرع', 'Branch Pickup')}
+                    {posOrderTypeLabel(ord.notes)
+                      ? `${posOrderTypeLabel(ord.notes)![language]}${ord.customerAddress ? ` — ${ord.customerAddress}` : ''}`
+                      : ord.fulfillmentType === 'delivery'
+                        ? `${t(language, 'توصيل:', 'Delivery:')} ${ord.customerAddress}`
+                        : t(language, 'استلام من الفرع', 'Branch Pickup')}
                   </div>
                   <div className="mt-1 text-[11px] text-stone-400 flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
@@ -699,6 +701,9 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </div>
                   <div className="text-[11px] text-stone-500 tabular-nums">
                     {t(language, 'خصم:', 'Discount:')} {formatCurrency(ord.discountTotal, org.currency, language)} ·{' '}
+                    {(parsePosMarker(ord.notes)?.taxAmount ?? 0) > 0 && (
+                      <>{t(language, `ضريبة ${parsePosMarker(ord.notes)?.taxPercent ?? 0}٪:`, `Tax ${parsePosMarker(ord.notes)?.taxPercent ?? 0}%:`)} {formatCurrency(parsePosMarker(ord.notes)!.taxAmount!, org.currency, language)} ·{' '}</>
+                    )}
                     {t(language, 'توصيل:', 'Delivery:')} {formatCurrency(ord.deliveryFee, org.currency, language)}
                   </div>
                 </div>

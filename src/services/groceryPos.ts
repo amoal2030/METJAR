@@ -490,13 +490,31 @@ export function posTerms(profileId: BusinessTypeId): PosTerms {
   }
 }
 
-export type PosPayment = 'cash' | 'card';
+export type PosPayment = 'cash' | 'card' | 'mixed';
+/** How the customer takes a POS sale (محمد 2026-12-29, POS phase 1).
+ * The stored order stays fulfillmentType 'pickup' (published rules +
+ * lifecycle walk); the real type rides in the marker and is what the
+ * receipt and the orders list show. */
+export type PosOrderType = 'dinein' | 'takeaway' | 'delivery' | 'counter';
 export interface PosMarker {
   payment: PosPayment;
   cashier: string;
   shiftId: string;
   kind: 'sale' | 'return';
   ofOrder: string;
+  /** Phase-1 extras; absent on legacy markers. */
+  orderType?: PosOrderType;
+  /** Table number for dine-in, free text capped short. */
+  tableNo?: string;
+  /** Tax percent applied at the cashier (org taxPercent). */
+  taxPercent?: number;
+  /** Tax amount inside grandTotal (folded into the order lines). */
+  taxAmount?: number;
+  /** Mixed payment split; cashAmount + cardAmount = grandTotal. */
+  cashAmount?: number;
+  cardAmount?: number;
+  /** Sum of per-item discounts inside discountTotal. */
+  itemDiscountTotal?: number;
 }
 
 /** Rules cap order notes at 500 chars (isValidOrderCreate). */
@@ -512,27 +530,68 @@ export const ORDER_NOTES_MAX = 500;
  * note itself was under the limit, which is how the remaining
  * length caps were audited).
  */
+const markerNum = (v: number | undefined): string =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0
+    ? String(Math.round(v * 100) / 100)
+    : '';
+
 export function posNotes(marker: PosMarker, extra = ''): string {
   const segment = (v: string, max: number) =>
     (v ?? '').replace(/[|\]]/g, '').trim().slice(0, max) || 'no-shift';
+  // Phase-1 extras as key=value pairs in a 5th segment; the first
+  // four segments keep the legacy shape so older bundles still parse
+  // payment/shift/kind (mixed reads as no marker there, never wrong).
+  const extras = [
+    marker.orderType ? `t=${marker.orderType}` : '',
+    marker.tableNo?.trim() ? `tb=${marker.tableNo.replace(/[|;\]]/g, '').trim().slice(0, 12)}` : '',
+    markerNum(marker.taxPercent) ? `tx=${markerNum(marker.taxPercent)}` : '',
+    markerNum(marker.taxAmount) ? `txa=${markerNum(marker.taxAmount)}` : '',
+    markerNum(marker.cashAmount) ? `pc=${markerNum(marker.cashAmount)}` : '',
+    markerNum(marker.cardAmount) ? `pk=${markerNum(marker.cardAmount)}` : '',
+    markerNum(marker.itemDiscountTotal) ? `id=${markerNum(marker.itemDiscountTotal)}` : '',
+  ].filter(Boolean).join(';');
+  const tailSegments = [
+    marker.ofOrder ? segment(marker.ofOrder, 64) : '',
+    extras,
+  ].filter(Boolean);
   const head =
     `[pos:${marker.payment}|${segment(marker.shiftId, 64)}|${marker.kind}` +
-    `${marker.ofOrder ? `|${segment(marker.ofOrder, 64)}` : ''}]` +
+    `${tailSegments.length ? `|${tailSegments.join('|')}` : ''}]` +
     ` كاشير موقعي الإلكتروني — ${(marker.cashier ?? '').replace(/—/g, '-').trim().slice(0, 80)}`;
   const tail = extra.trim() ? ` — ${extra.trim()}` : '';
   return `${head}${tail}`.slice(0, ORDER_NOTES_MAX);
 }
 export function parsePosMarker(notes: string | null | undefined): PosMarker | null {
-  const m = /\[pos:(cash|card)\|([^|\]]+)\|(sale|return)(?:\|([^\]]+))?\]/.exec(notes ?? '');
+  const m = /\[pos:(cash|card|mixed)\|([^|\]]+)\|(sale|return)(?:\|([^|\]]*))?(?:\|([^\]]*))?\]/.exec(notes ?? '');
   if (!m) return null;
   const cashier = /كاشير (?:موقعي الإلكتروني|مِتجار) — ([^—]+)/.exec(notes ?? '')?.[1]?.trim() ?? '';
-  return {
+  // Segments after kind: an ofOrder id (no '=') and/or the extras
+  // key=value segment, in either presence combination.
+  const segments = [m[4] ?? '', m[5] ?? ''].filter(Boolean);
+  const extrasSegment = segments.find((s) => s.includes('=')) ?? '';
+  const marker: PosMarker = {
     payment: m[1] as PosPayment,
     shiftId: m[2],
     kind: m[3] as 'sale' | 'return',
-    ofOrder: m[4] ?? '',
+    ofOrder: segments.find((s) => !s.includes('=')) ?? '',
     cashier,
   };
+  for (const pair of extrasSegment.split(';')) {
+    const eq = pair.indexOf('=');
+    if (eq < 0) continue;
+    const key = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+    const num = Number(value);
+    if (key === 't' && ['dinein', 'takeaway', 'delivery', 'counter'].includes(value)) {
+      marker.orderType = value as PosOrderType;
+    } else if (key === 'tb' && value) marker.tableNo = value.slice(0, 12);
+    else if (key === 'tx' && Number.isFinite(num) && num > 0) marker.taxPercent = num;
+    else if (key === 'txa' && Number.isFinite(num) && num > 0) marker.taxAmount = num;
+    else if (key === 'pc' && Number.isFinite(num) && num > 0) marker.cashAmount = num;
+    else if (key === 'pk' && Number.isFinite(num) && num > 0) marker.cardAmount = num;
+    else if (key === 'id' && Number.isFinite(num) && num > 0) marker.itemDiscountTotal = num;
+  }
+  return marker;
 }
 export function isPosOrder(notes: string | null | undefined): boolean {
   return parsePosMarker(notes) !== null;
@@ -556,9 +615,38 @@ export function posPaymentLabel(
       ? { ar: 'مرتجع كاشير — استرجاع بطاقة', en: 'POS return — card refund' }
       : { ar: 'مرتجع كاشير — استرجاع نقدي', en: 'POS return — cash refund' };
   }
+  if (marker.payment === 'mixed') {
+    const cash = marker.cashAmount ?? 0;
+    const card = marker.cardAmount ?? 0;
+    return {
+      ar: `دفع مختلط عند الكاشير — نقدي ${cash.toFixed(2)} + شبكة ${card.toFixed(2)} ر.س`,
+      en: `Mixed POS payment — cash ${cash.toFixed(2)} + card ${card.toFixed(2)} SAR`,
+    };
+  }
   return marker.payment === 'card'
     ? { ar: 'بطاقة يدوية مدفوعة عند الكاشير', en: 'Manual card paid at POS' }
     : { ar: 'نقدي مدفوع عند الكاشير', en: 'Cash paid at POS' };
+}
+
+/** Arabic/English label for a POS order type (+ table when dine-in). */
+export function posOrderTypeLabel(
+  notes: string | null | undefined
+): { ar: string; en: string } | null {
+  const marker = parsePosMarker(notes);
+  if (!marker?.orderType) return null;
+  switch (marker.orderType) {
+    case 'dinein':
+      return {
+        ar: marker.tableNo ? `محلي — طاولة ${marker.tableNo}` : 'محلي',
+        en: marker.tableNo ? `Dine-in — table ${marker.tableNo}` : 'Dine-in',
+      };
+    case 'takeaway':
+      return { ar: 'سفري', en: 'Takeaway' };
+    case 'delivery':
+      return { ar: 'توصيل (من الكاشير)', en: 'Delivery (from POS)' };
+    case 'counter':
+      return { ar: 'استلام من المحل', en: 'Counter pickup' };
+  }
 }
 
 /** Totals for a shift/drawer from POS orders of that shift. */
@@ -574,7 +662,11 @@ export function shiftTotals(
     if (order.status === 'cancelled') continue;
     sales += order.grandTotal;
     count++;
-    if (marker.payment === 'cash') cash += order.grandTotal;
+    if (marker.payment === 'mixed') {
+      // Drawer truth: only the cash part is expected in the drawer.
+      cash += marker.cashAmount ?? 0;
+      card += marker.cardAmount ?? Math.max(0, order.grandTotal - (marker.cashAmount ?? 0));
+    } else if (marker.payment === 'cash') cash += order.grandTotal;
     else card += order.grandTotal;
   }
   const round = (n: number) => Math.round(n * 100) / 100;

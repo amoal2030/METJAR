@@ -213,6 +213,10 @@ export interface CartSelectionInput {
   /** optionGroupId -> choiceId (single) or choiceIds (multi-choice). */
   selectedOptionChoices: Record<string, string | string[]>;
   selectedAddonIds: Record<string, string[]>; // addonGroupId -> itemIds
+  /** POS only (محمد 2026-12-29): discount on THIS line alone, in SAR
+   * for the whole line quantity. Folded into the line's
+   * discountPerUnit so the rules line equation stays exact. */
+  itemDiscount?: number;
 }
 
 function assertSelectionCount(params: {
@@ -267,12 +271,21 @@ export function verifyAndBuildOrderPricing(params: {
   deliveryFeeOverride?: number;
   /** Extra manual discount (POS cashier), capped at the subtotal. */
   extraDiscount?: number;
+  /** POS only: org taxPercent. Tax is computed on the discounted net
+   * and FOLDED into each line's unitBasePrice, so the published
+   * rules equations (line total, subtotal-discount >= first line,
+   * grandTotal = subtotal - discountTotal + deliveryFee) hold
+   * exactly with no rules change; subtotal is then tax-inclusive
+   * gross and taxTotal is the tax inside grandTotal. */
+  taxPercent?: number;
 }): {
   items: OrderItem[];
   subtotal: number;
   discountTotal: number;
   deliveryFee: number;
   grandTotal: number;
+  taxTotal: number;
+  itemDiscountTotal: number;
 } {
   const {
     orgId,
@@ -287,8 +300,8 @@ export function verifyAndBuildOrderPricing(params: {
   } = params;
 
   const orderItems: OrderItem[] = [];
-  let subtotal = 0;
-  let discountTotal = 0;
+  /** Per-line share of the POS item discount, aligned with orderItems. */
+  const itemDiscountShares: number[] = [];
 
   for (const input of cartItems) {
     if (!Number.isFinite(input.quantity) || Math.floor(input.quantity) < 1) {
@@ -452,15 +465,17 @@ export function verifyAndBuildOrderPricing(params: {
       if (unitBasePrice < 0) unitBasePrice = 0;
     }
 
-    const unitPreDiscount = round2(unitBasePrice + optionsTotal + addonsTotal);
     const unitFinal = priced.discountedPrice;
-
-    subtotal += unitPreDiscount * qty;
-    discountTotal += priced.discountPerUnit * qty;
 
     // Rules cap items[0].quantity at 999 (isValidOrderCreate); a
     // larger cashier quantity is split into <=999 lines so the
     // sale is never rules-invalid for quantity alone.
+    const lineItemDiscount = Math.max(
+      0,
+      typeof input.itemDiscount === 'number' && Number.isFinite(input.itemDiscount)
+        ? round2(input.itemDiscount)
+        : 0
+    );
     for (let remainingQty = qty; remainingQty > 0; remainingQty -= 999) {
       const chunkQty = Math.min(999, remainingQty);
       orderItems.push({
@@ -475,6 +490,7 @@ export function verifyAndBuildOrderPricing(params: {
         selectedOptions,
         selectedAddons,
       });
+      itemDiscountShares.push(round2((lineItemDiscount * chunkQty) / qty));
     }
   }
 
@@ -492,35 +508,71 @@ export function verifyAndBuildOrderPricing(params: {
   const deliveryFee = fulfillmentType === 'delivery'
     ? round2(Math.max(0, params.deliveryFeeOverride ?? branch.deliveryFee))
     : 0;
-  const roundedSubtotal = round2(subtotal);
-  // Manual POS discount must be folded INTO the lines, not only into
+  const round6 = (n: number): number => Number(n.toFixed(6));
+  const refoldLine = (item: OrderItem) => {
+    item.lineTotal = round2(
+      item.quantity * (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)
+    );
+  };
+  // Manual POS discounts must be folded INTO the lines, not only into
   // discountTotal: firestore.rules requires
   // subtotal - discountTotal >= items[0].lineTotal and each line to
   // equal qty*(base+options+addons-discountPerUnit), so a discount
   // that lives only in the totals makes every discounted cashier
-  // sale rules-invalid (محمد 2026-12-29). Distribute it across the
-  // lines proportionally, remainder on the last line, then derive
-  // discountTotal from the lines so all three equations hold exact.
-  const offerDiscount = round2(discountTotal);
+  // sale rules-invalid (محمد 2026-12-29). Item discounts land on
+  // their own line first; the whole-invoice discount is then
+  // distributed proportionally, remainder on the last line.
+  let itemDiscountTotal = 0;
+  orderItems.forEach((item, index) => {
+    const share = Math.min(item.lineTotal, Math.max(0, itemDiscountShares[index] ?? 0));
+    if (share <= 0) return;
+    itemDiscountTotal = round2(itemDiscountTotal + share);
+    item.discountPerUnit = round6(item.discountPerUnit + share / item.quantity);
+    refoldLine(item);
+  });
+  const netBeforeExtra = round2(orderItems.reduce((sum, i) => sum + i.lineTotal, 0));
   const extra = round2(Math.min(
-    Math.max(0, roundedSubtotal - offerDiscount),
+    Math.max(0, netBeforeExtra),
     Math.max(0, params.extraDiscount ?? 0)
   ));
   if (extra > 0) {
-    const linesTotal = round2(orderItems.reduce((sum, i) => sum + i.lineTotal, 0));
     let remaining = extra;
     orderItems.forEach((item, index) => {
       const share = Math.min(item.lineTotal, index === orderItems.length - 1
         ? remaining
-        : round2(Math.min(remaining, linesTotal > 0 ? (extra * item.lineTotal) / linesTotal : 0)));
+        : round2(Math.min(remaining, netBeforeExtra > 0 ? (extra * item.lineTotal) / netBeforeExtra : 0)));
       remaining = round2(remaining - share);
       if (share <= 0) return;
-      item.discountPerUnit = round2(item.discountPerUnit + share / item.quantity);
-      item.lineTotal = round2(
-        item.quantity * (item.unitBasePrice + item.optionsTotal + item.addonsTotal - item.discountPerUnit)
-      );
+      item.discountPerUnit = round6(item.discountPerUnit + share / item.quantity);
+      refoldLine(item);
     });
   }
+  // Tax (POS phase 1): on the discounted net, folded into each
+  // line's unitBasePrice — pickup orders must keep deliveryFee == 0
+  // in the rules, so tax can never ride there. Subtotal below is
+  // re-derived from the folded lines (tax-inclusive gross), keeping
+  // grandTotal = subtotal - discountTotal + deliveryFee exact.
+  const taxPercent = Math.min(100, Math.max(0,
+    typeof params.taxPercent === 'number' && Number.isFinite(params.taxPercent)
+      ? params.taxPercent
+      : 0));
+  const netTotal = round2(orderItems.reduce((sum, i) => sum + i.lineTotal, 0));
+  const taxTotal = taxPercent > 0 ? round2((netTotal * taxPercent) / 100) : 0;
+  if (taxTotal > 0) {
+    let remaining = taxTotal;
+    orderItems.forEach((item, index) => {
+      const share = index === orderItems.length - 1
+        ? remaining
+        : round2(Math.min(remaining, netTotal > 0 ? (taxTotal * item.lineTotal) / netTotal : 0));
+      remaining = round2(remaining - share);
+      if (share <= 0) return;
+      item.unitBasePrice = round6(item.unitBasePrice + share / item.quantity);
+      refoldLine(item);
+    });
+  }
+  const roundedSubtotal = round2(orderItems.reduce(
+    (sum, i) => sum + i.quantity * (i.unitBasePrice + i.optionsTotal + i.addonsTotal), 0
+  ));
   const roundedDiscount = round2(
     roundedSubtotal - orderItems.reduce((sum, i) => sum + i.lineTotal, 0)
   );
@@ -532,5 +584,7 @@ export function verifyAndBuildOrderPricing(params: {
     discountTotal: roundedDiscount,
     deliveryFee,
     grandTotal,
+    taxTotal,
+    itemDiscountTotal,
   };
 }

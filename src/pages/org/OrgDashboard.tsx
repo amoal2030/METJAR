@@ -49,7 +49,7 @@ import {
 } from './sections/CatalogAndMarketingSections';
 import { SiteContentSection } from './sections/SiteContentSection';
 import { MobileAppSection } from './sections/MobileAppSection';
-import { PosSection } from './sections/PosSection';
+import { AutoPrintWatcher, PosSection } from './sections/PosSection';
 import { posTerms } from '../../services/groceryPos';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
@@ -249,6 +249,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       storeSlug={store.slug}
       onOpenStorefront={onOpenStorefront}
     >
+      <AutoPrintWatcher org={org} store={store} />
       {isOrgAdmin && sub.status === 'active' && (
         <div
           className={`mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${

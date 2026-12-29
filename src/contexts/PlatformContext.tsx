@@ -2450,6 +2450,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         branches: db.branches,
         deliveryFeeOverride: input.deliveryFeeOverride,
         extraDiscount: input.extraDiscount,
+        // POS phase 1: org taxPercent applies at the cashier only,
+        // folded into the lines (no rules change). Website orders
+        // keep their current totals until a later phase.
+        taxPercent: input.posSale ? org.taxPercent : 0,
       });
     } catch (error) {
       throw input.posSale ? tagErrorStage(error, 'تسعير سلة البيع') : error;
