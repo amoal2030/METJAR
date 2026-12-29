@@ -1,16 +1,16 @@
 export const METJAR_SITE_URL = 'https://amoal2030.github.io/METJAR/';
 
 export const PUBLIC_SEO = {
-  title: 'مِتجار | منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة في السعودية',
+  title: 'موقعي الإلكتروني | منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة في السعودية',
   description:
-    'مِتجار منصة متاجر إلكترونية سعودية للمطاعم والكافيهات والبقالة والسوبرماركت والمستشفيات: منتجات وفروع وطلبات وعروض وتقارير، تجربة مجانية 15 يوماً وباقات تبدأ من 99 ريالاً شهرياً.',
+    'موقعي الإلكتروني منصة متاجر إلكترونية سعودية للمطاعم والكافيهات والبقالة والسوبرماركت والمستشفيات: منتجات وفروع وطلبات وعروض وتقارير، تجربة مجانية 15 يوماً وباقات تبدأ من 99 ريالاً شهرياً.',
   canonical: METJAR_SITE_URL,
   robots: 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1',
 } as const;
 
 export const PRIVATE_SEO = {
-  title: 'لوحة مِتجار | METJAR',
-  description: 'لوحة خاصة في منصة مِتجار.',
+  title: 'لوحة موقعي الإلكتروني',
+  description: 'لوحة خاصة في موقعي الإلكتروني.',
   canonical: METJAR_SITE_URL,
   robots: 'noindex,nofollow,noarchive',
 } as const;
@@ -59,8 +59,8 @@ export function applySeo(metadata: SeoMetadata): void {
 export function storefrontSeo(slug: string): SeoMetadata {
   const canonical = `${METJAR_SITE_URL}store/${encodeURIComponent(slug)}`;
   return {
-    title: 'متجر إلكتروني على منصة مِتجار | METJAR',
-    description: 'تصفح منتجات هذا المتجر واطلب عبر منصة مِتجار.',
+    title: 'متجر إلكتروني على موقعي الإلكتروني',
+    description: 'تصفح منتجات هذا المتجر واطلب عبر موقعي الإلكتروني.',
     canonical,
     robots: 'index,follow,max-image-preview:large',
   };

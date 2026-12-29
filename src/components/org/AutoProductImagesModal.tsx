@@ -109,7 +109,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
         (err) => setRequestsError(err.message)
       );
     } catch {
-      setRequestsError('تعذر تحميل حالة طلب الصور؛ يعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.');
+      setRequestsError('تعذر تحميل حالة طلب الصور؛ يعمل بعد اكتمال نشر قواعد موقعي الإلكتروني المحدّثة.');
       return undefined;
     }
   }, [isOpen, orgId]);
@@ -247,7 +247,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
               <p className="text-stone-600 dark:text-stone-400">
                 {t(
                   language,
-                  'اطلب وادفع واتساب، وصاحب مِتجار يفعّله لتشغيل واحد. السعر لأن التشغيل يستهلك قراءة المنصة اليومية.',
+                  'اطلب وادفع واتساب، وصاحب المنصة يفعّله لتشغيل واحد. السعر لأن التشغيل يستهلك قراءة المنصة اليومية.',
                   'Request and pay on WhatsApp; the owner activates one run. The fee covers daily read usage.'
                 )}
               </p>
@@ -273,7 +273,7 @@ export const AutoProductImagesModal: React.FC<Props> = ({
                   {latestRequest.status === 'pending'
                     ? t(language, 'بانتظار الدفع', 'Awaiting payment')
                     : latestRequest.status === 'approved'
-                      ? t(language, 'بانتظار تفعيل صاحب مِتجار', 'Awaiting owner activation')
+                      ? t(language, 'بانتظار تفعيل صاحب المنصة', 'Awaiting owner activation')
                       : latestRequest.status === 'used'
                         ? t(language, 'استُخدم — اطلب تشغيلاً جديداً', 'Used — request a new run')
                         : t(language, 'مرفوض — يمكنك الطلب مجدداً', 'Rejected — request again')}

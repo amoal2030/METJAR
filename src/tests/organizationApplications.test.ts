@@ -59,7 +59,7 @@ test('WhatsApp redirect targets the owner number with prefilled application', ()
   const url = organizationApplicationWhatsAppUrl(valid);
   assert.ok(url.startsWith('https://wa.me/966541821068?text='));
   const text = decodeURIComponent(url.split('?text=')[1]);
-  assert.ok(text.includes('فتح حساب مؤسسة في منصة مِتجار'));
+  assert.ok(text.includes('فتح حساب مؤسسة في موقعي الإلكتروني'));
   assert.ok(text.includes('محمد الكامل'));
   assert.ok(text.includes('مؤسسة النور'));
   assert.ok(text.includes('باقة الأعمال (249 ر.س/شهر)'));

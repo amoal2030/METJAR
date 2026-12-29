@@ -49,7 +49,7 @@ async function seedBaselineData() {
     });
 
     await setDoc(doc(db, 'platformSettings', 'global'), {
-      platformName: 'مِتجار | METJAR',
+      platformName: 'موقعي الإلكتروني | METJAR',
       supportEmail: 'support@metjar.local',
       allowPublicStoreDirectory: true,
       defaultCurrency: 'SAR',

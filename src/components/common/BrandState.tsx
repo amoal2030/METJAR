@@ -15,10 +15,10 @@ interface BrandStateProps {
 /**
  * Full-screen loading / recovery / unavailable state.
  *
- * Refreshing METJAR must immediately read as the black, white, and gold
+ * Refreshing موقعي الإلكتروني must immediately read as the black, white, and gold
  * identity — never as a bare light page with a lone error line (which
  * looks like the retired design). Every such state therefore carries the
- * black brand band, the METJAR wordmark, and a white card with a gold rule.
+ * black brand band, the موقعي الإلكتروني wordmark, and a white card with a gold rule.
  */
 export const BrandState: React.FC<BrandStateProps> = ({
   title,
@@ -35,9 +35,9 @@ export const BrandState: React.FC<BrandStateProps> = ({
         <div className="mx-auto flex w-full max-w-5xl items-center gap-3">
           <BrandMark size={36} />
           <div className="leading-tight">
-            <p className="text-base font-bold text-white">مِتجار</p>
-            <p className="text-[11px] font-semibold tracking-[0.22em] text-[#C9A227]">
-              METJAR
+            <p className="text-base font-bold text-white">موقعي الإلكتروني</p>
+            <p className="text-[11px] font-semibold text-[#C9A227]">
+              منصة متجرك الإلكتروني
             </p>
           </div>
         </div>

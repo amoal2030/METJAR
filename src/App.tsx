@@ -102,7 +102,7 @@ const AppRouter: React.FC<{
       <BrandState
         loading
         title="جاري التحقق من جلسة المصادقة..."
-        description="لحظة واحدة، نجهّز لوحتك في منصة مِتجار."
+        description="لحظة واحدة، نجهّز لوحتك في موقعي الإلكتروني."
       />
     );
   }

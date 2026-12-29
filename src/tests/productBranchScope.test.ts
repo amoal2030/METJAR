@@ -89,7 +89,7 @@ test('template section: one numbered flow, no duplicated headings, preview refle
     assert.ok(!ui.includes(gone), gone);
   }
   assert.match(ui, /previewPalette/);
-  assert.match(ui, /يعمل بعد الدفع وتفعيل صاحب مِتجار/);
+  assert.match(ui, /يعمل بعد الدفع وتفعيل صاحب المنصة/);
   // No self-activation anywhere in the template flow.
   assert.ok(!ui.includes('تم تفعيل طلبي'));
 });
@@ -109,14 +109,14 @@ test('simple wording: one request-and-pay button, plain states (محمد: سهل
   // One clear button per paid gate; no separate record + WhatsApp pair.
   assert.match(ui, /اطلب وادفع واتساب/);
   assert.ok(!ui.includes('تسجيل طلب إضافة فرع'));
-  assert.ok(!ui.includes('إكمال الدفع واتساب مع صاحب مِتجار'));
+  assert.ok(!ui.includes('إكمال الدفع واتساب مع صاحب المنصة'));
   assert.match(images, /اطلب وادفع واتساب/);
   assert.ok(!images.includes('اطلب التفعيل واتساب'));
   // Plain states a non-technical owner understands in seconds.
-  for (const label of ['يعمل الآن', 'بانتظار الدفع', 'بانتظار تفعيل صاحب مِتجار']) {
+  for (const label of ['يعمل الآن', 'بانتظار الدفع', 'بانتظار تفعيل صاحب المنصة']) {
     assert.ok(ui.includes(label) || images.includes(label), label);
   }
   const templates = readFileSync(new URL('../services/storeTemplates.ts', import.meta.url), 'utf8');
   assert.match(templates, /يعمل الآن/);
-  assert.match(templates, /بانتظار تفعيل صاحب مِتجار/);
+  assert.match(templates, /بانتظار تفعيل صاحب المنصة/);
 });

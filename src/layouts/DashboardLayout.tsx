@@ -104,7 +104,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <BrandMark size={34} />
           <div className="min-w-0">
             <div className="text-base font-bold tracking-tight truncate">
-              {t(language, 'مِتجار', 'METJAR')}
+              {t(language, 'موقعي الإلكتروني', 'موقعي الإلكتروني')}
             </div>
             <div className="text-xs text-stone-300 truncate">{roleLabel}</div>
           </div>

@@ -78,7 +78,7 @@ test('customer notes cannot forge test payment state', () => {
 test('org settings and checkout expose Moyasar test mode honestly', () => {
   const settings = read('../pages/org/sections/OperationsAndSettingsSections.tsx');
   assert.match(settings, /بوابة الدفع — ميسر Moyasar/);
-  assert.match(settings, /لا تدخل المفتاح السري في مِتجار أبداً/);
+  assert.match(settings, /لا تدخل المفتاح السري في موقعي الإلكتروني أبداً/);
   assert.match(settings, /وضع اختبار — لا خصم/);
   const checkout = read('../pages/storefront/CustomerStorefront.tsx');
   assert.match(checkout, /electronicCheckoutAvailable\(store\.paymentGateway\)/);

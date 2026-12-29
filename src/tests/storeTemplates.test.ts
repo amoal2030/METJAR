@@ -60,7 +60,7 @@ test('activation applies palette only from owner flow, rules untouched shape', (
     'utf8'
   );
   assert.match(org, /اختر شكل متجرك/);
-  assert.match(org, /يعمل بعد الدفع وتفعيل صاحب مِتجار/);
+  assert.match(org, /يعمل بعد الدفع وتفعيل صاحب المنصة/);
   const admin = readFileSync(
     new URL('../pages/platform/PlatformAdminDashboard.tsx', import.meta.url),
     'utf8'

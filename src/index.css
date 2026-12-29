@@ -2,7 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * METJAR visual identity — black, white, and gold (محمد's final decision).
+ * موقعي الإلكتروني visual identity — black, white, and gold (محمد's final decision).
  * Gold has two working shades for accessible contrast:
  *   --metjar-gold       bright gold for fills, borders, and accents on dark
  *                       surfaces; pair it with black text, never white.

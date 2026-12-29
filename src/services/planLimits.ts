@@ -70,7 +70,7 @@ export function planUpgradeRequestUrl(input: {
   const idx = SUBSCRIPTION_PLANS.findIndex((p) => p.id === input.currentPlanId);
   const next = SUBSCRIPTION_PLANS[idx + 1];
   return whatsappRequestUrl([
-    'طلب ترقية باقة / زيادة منتجات في مِتجار',
+    'طلب ترقية باقة / زيادة منتجات في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     `الباقة الحالية: ${current?.nameAr ?? input.currentPlanId}${current?.monthlyPriceSar ? ` (${current.monthlyPriceSar} ر.س شهرياً)` : ''}`,
     `المنتجات النشطة: ${input.activeProducts}${input.limit !== null ? ` من حد ${input.limit}` : ''}`,

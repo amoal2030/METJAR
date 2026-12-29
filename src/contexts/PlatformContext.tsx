@@ -1200,7 +1200,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
         updates.subscriptionStartsAt !== undefined ||
         updates.subscriptionEndsAt !== undefined)
     ) {
-      throw new Error('الباقة وحدودها والاشتراك يديرها صاحب مِتجار فقط.');
+      throw new Error('الباقة وحدودها والاشتراك يديرها صاحب المنصة فقط.');
     }
     if (updates.name !== undefined && !updates.name.trim()) {
       throw new Error('اسم المؤسسة لا يمكن أن يكون فارغاً.');
@@ -1295,7 +1295,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     // and there is no self-approval path.
     if (!existing && session?.role !== 'platform_admin' &&
         db.branches.some((b) => b.orgId === orgId)) {
-      throw new Error('الفرع الإضافي بطلب مدفوع: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب مِتجار من لوحته. لا يمكن إنشاؤه من حساب المؤسسة.');
+      throw new Error('الفرع الإضافي بطلب مدفوع: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب المنصة من لوحته. لا يمكن إنشاؤه من حساب المؤسسة.');
     }
     if (!existing) {
       const org = db.organizations.find((o) => o.id === orgId);
@@ -1681,7 +1681,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     if (orgForLimit && exceedsProductLimit(orgForLimit, db.products, product)) {
       const limit = orgLimits(orgForLimit).products;
       throw new Error(
-        `بلغت حد باقة ${orgPlanId(orgForLimit)} للمنتجات النشطة (${limit}). عطّل منتجاً أو اطلب ترقية الباقة/زيادة منتجات من صاحب مِتجار.`
+        `بلغت حد باقة ${orgPlanId(orgForLimit)} للمنتجات النشطة (${limit}). عطّل منتجاً أو اطلب ترقية الباقة/زيادة منتجات من صاحب المنصة.`
       );
     }
     if (product.branchScope && product.branchScope !== 'all' && product.branchScope !== '__none__') {
@@ -2166,7 +2166,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     const currentEmployees = db.accounts.filter((m) => m.orgId === orgId && m.role === 'employee').length +
       db.invitations.filter((i) => i.organizationId === orgId && i.targetRole === 'employee' && i.status === 'pending').length;
     if (employeeLimit !== null && currentEmployees + 1 > employeeLimit) {
-      throw new Error(`بلغت حد موظفي باقتك (${employeeLimit}). رقِّ الباقة أو زد حد الموظفين من صاحب مِتجار.`);
+      throw new Error(`بلغت حد موظفي باقتك (${employeeLimit}). رقِّ الباقة أو زد حد الموظفين من صاحب المنصة.`);
     }
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -2250,7 +2250,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       await updateStaffAccountDoc(accountId, firestoreUpdates);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`تعذر حفظ تغييرات الموظف: ${reason} إن غيّرت الاسم ولم تكن قواعد مِتجار المحدّثة منشورة بعد، فتعديل الاسم يعمل بعد نشرها على قاعدة مِتجار فقط.`);
+      throw new Error(`تعذر حفظ تغييرات الموظف: ${reason} إن غيّرت الاسم ولم تكن قواعد موقعي الإلكتروني المحدّثة منشورة بعد، فتعديل الاسم يعمل بعد نشرها على قاعدة موقعي الإلكتروني فقط.`);
     }
     recordAudit(orgId, 'org.employee_updated', target.email);
     setDb((prev) => ({
@@ -2296,7 +2296,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     });
     if (result.failures.length > 0) {
       throw new Error(
-        `لم يكتمل حذف المؤسسة. حُذف ${result.deletedDocuments} مستنداً وفُصل ${result.detachedAccounts} حساباً، وبقي: ${result.failures.join('، ')}. غالباً تحتاج نشر قواعد مِتجار المجهزة على قاعدة مِتجار فقط ثم إعادة المحاولة؛ لم تُحذف المؤسسة نفسها بعد.`
+        `لم يكتمل حذف المؤسسة. حُذف ${result.deletedDocuments} مستنداً وفُصل ${result.detachedAccounts} حساباً، وبقي: ${result.failures.join('، ')}. غالباً تحتاج نشر قواعد موقعي الإلكتروني المجهزة على قاعدة موقعي الإلكتروني فقط ثم إعادة المحاولة؛ لم تُحذف المؤسسة نفسها بعد.`
       );
     }
     recordAudit(null, 'platform.organization_deleted', `${target.name} (${orgId})`);
@@ -2409,7 +2409,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     // Expired trial/subscription: organization closed and suspended
     // for 30 days, no orders until renewal (محمد 2026-12-26).
     if (subscriptionState(org).locked) {
-      throw new Error('هذا المتجر مغلق تحت التعليق لانتهاء اشتراكه؛ لا تُقبل طلبات جديدة حتى يجدد صاحبه الاشتراك ويعيد صاحب مِتجار فتحه.');
+      throw new Error('هذا المتجر مغلق تحت التعليق لانتهاء اشتراكه؛ لا تُقبل طلبات جديدة حتى يجدد صاحبه الاشتراك ويعيد صاحب المنصة فتحه.');
     }
 
     const branch = db.branches.find(

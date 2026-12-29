@@ -149,7 +149,7 @@ export async function extractPalettesFromLogo(imageDataUrl: string): Promise<Sto
 function getFallbackPalettes(): StoreThemePalette[] {
   return [
     {
-      // METJAR identity: black / white / gold
+      // موقعي الإلكتروني identity: black / white / gold
       primary: '#171512',
       secondary: '#8A6508',
       accent: '#C9A227',

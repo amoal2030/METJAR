@@ -70,7 +70,7 @@ export const MenuQrCard: React.FC<{
       ctx.fillText(targetUrl.replace(/^https?:\/\//, ''), 540, 1240, 940);
       ctx.fillStyle = '#8A8171';
       ctx.font = '600 26px system-ui, sans-serif';
-      ctx.fillText('مدعوم بمنصة مِتجار', 540, 1310, 920);
+      ctx.fillText('مدعوم بموقعي الإلكتروني', 540, 1310, 920);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
       a.download = `qr-menu-${storeSlug}${branchName ? `-${branchName}` : ''}.png`;
@@ -97,7 +97,7 @@ p{font-size:24px;font-weight:700}.qr{background:#fff;border-radius:32px;padding:
 @media print{body{background:#fff}.poster{background:#171512;-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head>
 <body><div class="poster"><h1>${esc(storeName)}</h1><p>${branchName ? `فرع ${esc(branchName)}` : 'امسح الرمز لعرض المنيو والطلب'}</p>
 <div class="qr"><img src="${qrDataUrl}" alt="QR"></div><p>امسح بكاميرا جوالك</p>
-<p class="url">${esc(targetUrl.replace(/^https?:\/\//, ''))}</p><p class="foot">مدعوم بمنصة مِتجار</p></div>
+<p class="url">${esc(targetUrl.replace(/^https?:\/\//, ''))}</p><p class="foot">مدعوم بموقعي الإلكتروني</p></div>
 <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
     win.document.close();
   };

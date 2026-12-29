@@ -12,7 +12,7 @@ safeLocalStorage.remove('metjar_platform_db_v1');
 export function createEmptyDatabaseState(): MetjarDatabaseState {
   return {
     platformSettings: {
-      platformName: 'مِتجار | METJAR',
+      platformName: 'موقعي الإلكتروني',
       supportEmail: 'support@metjar.local',
       allowPublicStoreDirectory: true,
       defaultCurrency: 'SAR',

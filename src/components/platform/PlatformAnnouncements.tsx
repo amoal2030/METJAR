@@ -154,7 +154,7 @@ export const OrgHomeAnnouncements: React.FC = () => {
           )}
           <div className="bg-[#171512] px-4 py-3.5 sm:px-5">
             <div className="text-[11px] font-bold text-[#C9A227]">
-              {t(language, 'إعلان من صاحب مِتجار', 'Announcement from the METJAR owner')}
+              {t(language, 'إعلان من صاحب المنصة', 'Announcement from the platform owner')}
             </div>
             <h3 className="mt-0.5 text-base font-black text-white sm:text-lg">{current.title}</h3>
             <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm leading-relaxed text-stone-300">
@@ -270,8 +270,8 @@ export const PlatformAnnouncementsAdmin: React.FC = () => {
       showToast(
         t(
           language,
-          'تعذر حفظ وقت التقليب؛ قد يحتاج نشر قواعد مِتجار المحدّثة بإذنك أولاً على قاعدة مِتجار فقط.',
-          'Could not save the slide interval; the updated METJAR rules may need publishing first.'
+          'تعذر حفظ وقت التقليب؛ قد يحتاج نشر قواعد موقعي الإلكتروني المحدّثة بإذنك أولاً على قاعدة موقعي الإلكتروني فقط.',
+          'Could not save the slide interval; the updated platform rules may need publishing first.'
         ),
         'error'
       );
@@ -437,7 +437,7 @@ export const PlatformAnnouncementsAdmin: React.FC = () => {
             <span className="mb-1.5 block text-xs font-bold">{t(language, 'عنوان الإعلان *', 'Title *')}</span>
             <input className={inputCls} value={form.title} maxLength={140}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder={t(language, 'مثال: ميزة جديدة في مِتجار', 'e.g. A new METJAR feature')} />
+              placeholder={t(language, 'مثال: ميزة جديدة في موقعي الإلكتروني', 'e.g. A new موقعي الإلكتروني feature')} />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-xs font-bold">{t(language, 'يظهر لمن؟', 'Audience')}</span>

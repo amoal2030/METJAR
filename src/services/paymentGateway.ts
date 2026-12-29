@@ -1,9 +1,9 @@
 import type { PaymentGatewayConfig, PaymentStatus } from '../types/metjar';
 
 /**
- * Moyasar is METJAR's approved customer-payment gateway (chosen
+ * Moyasar is موقعي الإلكتروني approved customer-payment gateway (chosen
  * 2026-12-26): Saudi-focused, mada + Apple Pay + STC Pay + cards,
- * PCI DSS Level 1, hosted form so card data never touches METJAR,
+ * PCI DSS Level 1, hosted form so card data never touches موقعي الإلكتروني,
  * and a clear publishable/secret key split.
  *
  * The Cloud Functions server is prepared in functions/. It is not

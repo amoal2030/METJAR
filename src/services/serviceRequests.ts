@@ -17,7 +17,7 @@ export function extraBranchFeeSar(planId: SubscriptionPlanId): number | null {
 
 export function extraBranchFeeLabelAr(planId: SubscriptionPlanId): string {
   const fee = extraBranchFeeSar(planId);
-  return fee === null ? 'بالاتفاق مع صاحب مِتجار' : `${fee} ر.س شهرياً`;
+  return fee === null ? 'بالاتفاق مع صاحب المنصة' : `${fee} ر.س شهرياً`;
 }
 
 export function whatsappRequestUrl(lines: string[]): string {
@@ -34,7 +34,7 @@ export function branchRequestUrl(input: {
 }): string {
   const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId);
   return whatsappRequestUrl([
-    'طلب إضافة فرع في مِتجار',
+    'طلب إضافة فرع في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     `الباقة: ${plan?.nameAr ?? input.planId}`,
@@ -47,7 +47,7 @@ export function branchRequestUrl(input: {
 
 export function autoImagesRequestUrl(input: { orgName: string; storeName?: string; productCount: number }): string {
   return whatsappRequestUrl([
-    'طلب تفعيل إضافة صور للمنتجات تلقائياً في مِتجار',
+    'طلب تفعيل إضافة صور للمنتجات تلقائياً في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     `عدد المنتجات: ${input.productCount}`,
@@ -64,8 +64,8 @@ export function premiumTemplateRequestUrl(input: {
 }): string {
   return whatsappRequestUrl([
     input.kind === 'premium'
-      ? 'طلب قالب تصميم ممتاز في مِتجار'
-      : 'طلب تخصيص قالب متجر في مِتجار',
+      ? 'طلب قالب تصميم ممتاز في موقعي الإلكتروني'
+      : 'طلب تخصيص قالب متجر في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     ...(input.notes?.trim() ? [`ملاحظات التصميم: ${input.notes.trim()}`] : []),
@@ -107,7 +107,7 @@ export function autoImagesRequestDetails(productCount: number): string {
 
 /** Mobile app request (محمد 2026-12-26): the organization asks for
  * its storefront wrapped with Flutter and published under its own
- * name. Store fees are shown exactly as محمد stated them; METJAR's
+ * name. Store fees are shown exactly as محمد stated them; موقعي الإلكتروني
  * wrapping/publishing service fee is agreed on WhatsApp — never
  * invented here. */
 export type MobileAppPlatform = 'android' | 'ios' | 'both';
@@ -138,7 +138,7 @@ export function mobileAppRequestDetails(input: MobileAppRequestInput): string {
   return [
     `طلب تطبيق جوال: ${input.appName}`,
     `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
-    'النشر: في حساب مطوّر مِتجار',
+    'النشر: في حساب مطوّر موقعي الإلكتروني',
     `الرسوم: ${MOBILE_APP_SERVICE_FEE_LABEL_AR}`,
     input.iconUrl?.trim() ? `الأيقونة: ${input.iconUrl.trim()}` : '',
     input.description?.trim() ? `الوصف: ${input.description.trim()}` : '',
@@ -147,17 +147,17 @@ export function mobileAppRequestDetails(input: MobileAppRequestInput): string {
 }
 export function mobileAppRequestUrl(input: MobileAppRequestInput): string {
   return whatsappRequestUrl([
-    'طلب تطبيق جوال لمتجري في مِتجار',
+    'طلب تطبيق جوال لمتجري في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     `اسم التطبيق: ${input.appName}`,
     `المنصة: ${mobileAppPlatformLabelAr(input.platform)}`,
-    'النشر في حساب مطوّر مِتجار، ولا أحتاج حساب مطوّر خاصاً',
+    'النشر في حساب مطوّر موقعي الإلكتروني، ولا أحتاج حساب مطوّر خاصاً',
     MOBILE_APP_SERVICE_FEE_LABEL_AR,
     ...(input.iconUrl?.trim() ? [`رابط الأيقونة: ${input.iconUrl.trim()}`] : []),
     ...(input.description?.trim() ? [`وصف التطبيق: ${input.description.trim()}`] : []),
     ...(input.notes?.trim() ? [`ملاحظات: ${input.notes.trim()}`] : []),
-    'أرجو تغليف موقع متجري بفلاتر ونشره في حساب مطوّر مِتجار، وإخباري برسوم الخدمة السنوية.',
+    'أرجو تغليف موقع متجري بفلاتر ونشره في حساب مطوّر موقعي الإلكتروني، وإخباري برسوم الخدمة السنوية.',
   ]);
 }
 export function mobileAppStatusLabelAr(status: string): string {
@@ -188,12 +188,12 @@ export function posAccess(
   return 'none';
 }
 export function posRequestDetails(feeSar: number = POS_FEE_SAR_MONTHLY): string {
-  return `طلب تفعيل الكاشير POS (خدمة إضافية ${feeSar} ر.س شهرياً) · يُفعَّل بعد الدفع وتفعيل صاحب مِتجار`;
+  return `طلب تفعيل الكاشير POS (خدمة إضافية ${feeSar} ر.س شهرياً) · يُفعَّل بعد الدفع وتفعيل صاحب المنصة`;
 }
 export function posRequestUrl(input: { orgName: string; storeName?: string; feeSar?: number }): string {
   const fee = input.feeSar ?? POS_FEE_SAR_MONTHLY;
   return whatsappRequestUrl([
-    'طلب تفعيل الكاشير POS في مِتجار',
+    'طلب تفعيل الكاشير POS في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     ...(input.storeName ? [`المتجر: ${input.storeName}`] : []),
     `الرسوم: ${fee} ر.س شهرياً (خدمة إضافية، ليست ضمن الباقة)`,
@@ -202,7 +202,7 @@ export function posRequestUrl(input: { orgName: string; storeName?: string; feeS
 }
 export function posStatusLabelAr(status: string): string {
   return status === 'pending' ? 'بانتظار الدفع'
-    : status === 'approved' ? 'بانتظار تفعيل صاحب مِتجار'
+    : status === 'approved' ? 'بانتظار تفعيل صاحب المنصة'
     : status === 'activated' ? 'الكاشير مفعّل'
     : status === 'rejected' ? 'مرفوض' : status;
 }

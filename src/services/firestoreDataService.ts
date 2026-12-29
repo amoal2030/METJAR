@@ -938,7 +938,7 @@ export async function updateOrganizationDoc(org: Organization): Promise<void> {
     await setDoc(doc(db, 'organizations', org.id), organizationToFirestore(org, 'update'));
   } catch (error) {
     throw new Error(mapFirebaseErrorToArabic(error,
-      'تعذر حفظ بيانات المؤسسة وباقتها وحدودها. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فالحفظ يعمل بعد اكتمال نشرها.'));
+      'تعذر حفظ بيانات المؤسسة وباقتها وحدودها. إن لم تكن قواعد موقعي الإلكتروني المحدّثة منشورة بعد فالحفظ يعمل بعد اكتمال نشرها.'));
   }
 }
 
@@ -1411,7 +1411,10 @@ export function platformSettingsFromFirestore(
 ): PlatformSettings {
   const d = data as Raw;
   return {
-    platformName: asString(d.platformName, 'مِتجار | METJAR'),
+    // Renamed 2026-12-29: a stored legacy name reads as the new one.
+    platformName: ['مِتجار | METJAR', 'مِتجار', 'METJAR'].includes(asString(d.platformName, ''))
+      ? 'موقعي الإلكتروني'
+      : asString(d.platformName, 'موقعي الإلكتروني'),
     supportEmail: asString(d.supportEmail, 'support@metjar.local'),
     allowPublicStoreDirectory: asBool(d.allowPublicStoreDirectory, true),
     defaultCurrency: asString(d.defaultCurrency, 'SAR'),
@@ -2409,7 +2412,7 @@ export async function removeEmployeeDoc(accountId: string): Promise<void> {
     await updateDoc(doc(db, 'users', accountId), employeeRemovalToFirestore());
   } catch (error) {
     throw new Error(mapFirebaseErrorToArabic(error,
-      'تعذر حذف الموظف من المؤسسة. إن لم تكن قواعد مِتجار المحدّثة منشورة بعد فالحذف يعمل بعد اكتمال نشرها على قاعدة مِتجار فقط.'));
+      'تعذر حذف الموظف من المؤسسة. إن لم تكن قواعد موقعي الإلكتروني المحدّثة منشورة بعد فالحذف يعمل بعد اكتمال نشرها على قاعدة موقعي الإلكتروني فقط.'));
   }
 }
 
@@ -2822,7 +2825,7 @@ export function organizationApplicationWhatsAppUrl(input: OrganizationApplicatio
     ? `${plan.nameAr}${plan.monthlyPriceSar === null ? ' (سعر مخصص)' : ` (${plan.monthlyPriceSar} ر.س/شهر)`}`
     : input.planId;
   const lines = [
-    'السلام عليكم، أرغب في فتح حساب مؤسسة في منصة مِتجار.',
+    'السلام عليكم، أرغب في فتح حساب مؤسسة في موقعي الإلكتروني.',
     `الاسم: ${input.fullName.trim()}`,
     `البريد الإلكتروني: ${input.email.trim().toLowerCase()}`,
     `الجوال: ${input.phone.replace(/[\s-]/g, '')}`,
@@ -3005,7 +3008,7 @@ export async function createServiceRequest(input: {
     throw new Error(
       mapFirebaseErrorToArabic(
         error,
-        'تعذر تسجيل الطلب في المنصة. أرسله واتساب لصاحب مِتجار وسيُفعَّل بعد الدفع.'
+        'تعذر تسجيل الطلب في المنصة. أرسله واتساب لصاحب المنصة وسيُفعَّل بعد الدفع.'
       )
     );
   }
@@ -3028,7 +3031,7 @@ export function subscribeOrgServiceRequests(
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       ),
     (err) => onError(new Error(mapFirebaseErrorToArabic(err,
-      'تعذر تحميل طلبات الخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.')))
+      'تعذر تحميل طلبات الخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد موقعي الإلكتروني المحدّثة.')))
   );
 }
 
@@ -3042,7 +3045,7 @@ export function subscribeAllServiceRequests(
     q,
     (snap) => onData(snap.docs.map((d) => serviceRequestFromFirestore(d.id, d.data()))),
     (err) => onError(new Error(mapFirebaseErrorToArabic(err,
-      'تعذر تحميل طلبات القوالب والخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد مِتجار المحدّثة.')))
+      'تعذر تحميل طلبات القوالب والخدمات المدفوعة؛ تعمل بعد اكتمال نشر قواعد موقعي الإلكتروني المحدّثة.')))
   );
 }
 
@@ -3196,7 +3199,7 @@ export function subscribeOrgAppointments(
         new Error(
           mapFirebaseErrorToArabic(
             err,
-            'تعذر تحميل طلبات المواعيد؛ تصل اللوحة بعد اكتمال نشر قواعد مِتجار المحدّثة، وتصلك الآن واتساب الفرع.'
+            'تعذر تحميل طلبات المواعيد؛ تصل اللوحة بعد اكتمال نشر قواعد موقعي الإلكتروني المحدّثة، وتصلك الآن واتساب الفرع.'
           )
         )
       )

@@ -185,7 +185,7 @@ test('custom domain is an honest request, never a reservation', () => {
 test('platform settings persist to Firestore and gate the landing directory', () => {
   const data = platformSettingsToFirestore(
     {
-      platformName: 'مِتجار | METJAR', supportEmail: 'support@metjar.local',
+      platformName: 'موقعي الإلكتروني | METJAR', supportEmail: 'support@metjar.local',
       allowPublicStoreDirectory: false, defaultCurrency: 'SAR', maintenanceMode: false, announcementSlideSeconds: 7,
     },
     'SERVER_TIME'

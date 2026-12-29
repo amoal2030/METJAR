@@ -10,7 +10,7 @@
  *    is decremented on confirmation — the same hook online orders
  *    use, which is what keeps cashier, storefront and stock in sync;
  *  - delivery areas ride in palette.siteJson (see siteContent).
- * This is METJAR's built-in cashier. Linking an external system
+ * This is موقعي الإلكتروني built-in cashier. Linking an external system
  * (Foodics/Qoyod/Rewaa) needs that vendor's API + an agreement and
  * is NOT claimed here.
  */
@@ -501,13 +501,13 @@ export interface PosMarker {
 
 /** POS marker in order notes: [pos:cash|shift|sale] etc. */
 export function posNotes(marker: PosMarker, extra = ''): string {
-  const base = `[pos:${marker.payment}|${marker.shiftId}|${marker.kind}${marker.ofOrder ? `|${marker.ofOrder}` : ''}] كاشير مِتجار — ${marker.cashier}`;
+  const base = `[pos:${marker.payment}|${marker.shiftId}|${marker.kind}${marker.ofOrder ? `|${marker.ofOrder}` : ''}] كاشير موقعي الإلكتروني — ${marker.cashier}`;
   return extra.trim() ? `${base} — ${extra.trim()}`.slice(0, 500) : base;
 }
 export function parsePosMarker(notes: string | null | undefined): PosMarker | null {
   const m = /\[pos:(cash|card)\|([^|\]]+)\|(sale|return)(?:\|([^\]]+))?\]/.exec(notes ?? '');
   if (!m) return null;
-  const cashier = /كاشير مِتجار — ([^—]+)/.exec(notes ?? '')?.[1]?.trim() ?? '';
+  const cashier = /كاشير (?:موقعي الإلكتروني|مِتجار) — ([^—]+)/.exec(notes ?? '')?.[1]?.trim() ?? '';
   return {
     payment: m[1] as PosPayment,
     shiftId: m[2],

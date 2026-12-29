@@ -97,12 +97,12 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
       recorded
         ? t(
             language,
-            'سُجّل طلب التطبيق وأُرسل واتساب لصاحب مِتجار. تابع حالته هنا.',
+            'سُجّل طلب التطبيق وأُرسل واتساب لصاحب المنصة. تابع حالته هنا.',
             'App request recorded and sent to the platform owner on WhatsApp.'
           )
         : t(
             language,
-            'أُرسل طلب التطبيق واتساب لصاحب مِتجار. تسجيله داخل المنصة يعمل بعد نشر قواعد مِتجار المحدّثة.',
+            'أُرسل طلب التطبيق واتساب لصاحب المنصة. تسجيله داخل المنصة يعمل بعد نشر قواعد موقعي الإلكتروني المحدّثة.',
             'App request sent on WhatsApp. In-platform recording starts after the updated rules are published.'
           ),
       'success'
@@ -126,8 +126,8 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
         <p className="mt-2 text-sm leading-7 text-stone-600 dark:text-stone-300">
           {t(
             language,
-            'نغلّف موقع متجرك باستخدام فلاتر وننشره تطبيقاً باسم متجرك في حساب مطوّر مِتجار على Google Play وApp Store، فلا تحتاج حساب مطوّر خاصاً ولا تدفع رسوم متاجر مباشرة. فيطلب عميلك من التطبيق بنفس منتجاتك وطلباتك هنا.',
-            'We wrap your store website with Flutter and publish it under your store name in the METJAR developer account on Google Play and the App Store — no developer account or direct store fees needed from you.'
+            'نغلّف موقع متجرك باستخدام فلاتر وننشره تطبيقاً باسم متجرك في حساب مطوّر موقعي الإلكتروني على Google Play وApp Store، فلا تحتاج حساب مطوّر خاصاً ولا تدفع رسوم متاجر مباشرة. فيطلب عميلك من التطبيق بنفس منتجاتك وطلباتك هنا.',
+            'We wrap your store website with Flutter and publish it under your store name in the platform developer account on Google Play and the App Store — no developer account or direct store fees needed from you.'
           )}
         </p>
 
@@ -159,8 +159,8 @@ export const MobileAppSection: React.FC<{ org: Organization; store: StoreProfile
           <p className="text-stone-600 dark:text-stone-400">
             {t(
               language,
-              'تشمل تغليف موقعك بفلاتر والنشر في حساب مطوّر مِتجار والتحديثات الأساسية. كلفة حسابات المتاجر على صاحب مِتجار، وأنت تدفع رسوم الخدمة السنوية لمِتجار فقط.',
-              'Covers Flutter wrapping, publishing in the METJAR developer account, and basic updates. Store account costs are on METJAR; you only pay the annual service fee.'
+              'تشمل تغليف موقعك بفلاتر والنشر في حساب مطوّر موقعي الإلكتروني والتحديثات الأساسية. كلفة حسابات المتاجر على صاحب المنصة، وأنت تدفع رسوم الخدمة السنوية لموقعي الإلكتروني فقط.',
+              'Covers Flutter wrapping, publishing in the platform developer account, and basic updates. Store account costs are on موقعي الإلكتروني; you only pay the annual service fee.'
             )}
           </p>
         </div>

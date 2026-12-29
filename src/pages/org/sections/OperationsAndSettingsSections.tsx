@@ -108,7 +108,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
       showToast(
         t(
           language,
-          `تم إنشاء دعوة الموظف ${invitation.invitedEmail}. لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من مكان الدخول الواحد في مِتجار بنفس هذا البريد، وستفتح لوحته تلقائياً.`,
+          `تم إنشاء دعوة الموظف ${invitation.invitedEmail}. لا يُرسل بريد تلقائياً؛ أخبر الموظف أن يدخل من مكان الدخول الواحد في موقعي الإلكتروني بنفس هذا البريد، وستفتح لوحته تلقائياً.`,
           `Employee invitation created for ${invitation.invitedEmail}. No email is sent automatically; tell the employee to sign in from the employee portal with this exact email.`
         ),
         'success'
@@ -351,7 +351,7 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
           <p className="text-[11px] text-stone-500">
             {t(
               language,
-              'لن يُرسل بريد إلى الموظف. أخبره أن يفعّل حسابه من مكان الدخول الواحد في مِتجار (عندي دعوة؟) باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المدعو أعلاه.',
+              'لن يُرسل بريد إلى الموظف. أخبره أن يفعّل حسابه من مكان الدخول الواحد في موقعي الإلكتروني (عندي دعوة؟) باستخدام كلمة مرور يختارها أو عبر Google بنفس البريد المدعو أعلاه.',
               'No email will be sent to the employee. Tell them to activate via the Employee Portal with their own password or Google, using the exact invited email above.'
             )}
           </p>
@@ -960,12 +960,12 @@ export const PaymentSettingsSection: React.FC<{ org: Organization; store: StoreP
             <li>{t(language, 'افتح حساب تاجر باسم مؤسستك عند ميسر (moyasar.com) بسجلك وحسابك البنكي.', 'Open a merchant account for your organization at Moyasar (moyasar.com).')}</li>
             <li>{serverEnabled
               ? t(language, 'انسخ المفتاح القابل للنشر هنا، ثم المفتاح السري ورمز Webhook في قسم الخادم بالأسفل؛ يُرسلان مرة واحدة للخادم ويُحفظان مشفرين ولا يظهران مجدداً.', 'Paste the publishable key here, then the secret key and webhook token in the server section below; they are sent once to the server, encrypted, and never shown again.')
-              : t(language, 'من لوحة ميسر انسخ «المفتاح القابل للنشر» فقط والصقه هنا. لا تدخل المفتاح السري في مِتجار أبداً قبل تفعيل خادم الدفع.', 'Copy only the publishable key from Moyasar and paste it here. Never enter the secret key before the payment server is enabled.')}</li>
+              : t(language, 'من لوحة ميسر انسخ «المفتاح القابل للنشر» فقط والصقه هنا. لا تدخل المفتاح السري في موقعي الإلكتروني أبداً قبل تفعيل خادم الدفع.', 'Copy only the publishable key from Moyasar and paste it here. Never enter the secret key before the payment server is enabled.')}</li>
             <li>{serverEnabled
               ? t(language, 'جرّب وضع الاختبار أولاً بمفاتيح pk_test_/sk_test_ وبطاقات ميسر التجريبية، ثم بدّل للحقيقي بعد نجاح طلب كامل واسترجاعه.', 'Test first with pk_test_/sk_test_ keys and Moyasar test cards, then switch to live after a full order and refund succeed.')
               : t(language, 'فعّل الدفع الإلكتروني بوضع الاختبار وجرّب طلباً: لا خصم حقيقي. الدفع الحقيقي يبدأ بعد خادم آمن يتحقق من المبلغ ويستقبل تأكيد ميسر.', 'Enable test mode and try an order: no real charge. Real payment starts after a secure server verifies amounts and receives Moyasar confirmation.')}</li>
           </ol>
-          <p>{t(language, 'بيانات بطاقة العميل تذهب لميسر مباشرة ولا تمر بمِتجار. المفتاح السري يُحفظ خادمياً مشفراً ولا يُقرأ من المتصفح.', 'Card data goes straight to Moyasar and never through METJAR. The secret key is encrypted server-side and cannot be read from the browser.')}</p>
+          <p>{t(language, 'بيانات بطاقة العميل تذهب لميسر مباشرة ولا تمر بموقعي الإلكتروني. المفتاح السري يُحفظ خادمياً مشفراً ولا يُقرأ من المتصفح.', 'Card data goes straight to Moyasar and never through موقعي الإلكتروني. The secret key is encrypted server-side and cannot be read from the browser.')}</p>
         </div>
 
         <form

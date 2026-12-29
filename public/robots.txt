@@ -1,4 +1,4 @@
-# METJAR public pages. Private dashboards require sign-in and also send noindex at runtime.
+# موقعي الإلكتروني public pages. Private dashboards require sign-in and also send noindex at runtime.
 User-agent: *
 Allow: /METJAR/
 Allow: /METJAR/restaurants/

@@ -51,7 +51,7 @@ test('owner articles merge only when published and can replace a guide', () => {
   const custom: HelpArticle = {
     id: 'catalog-add-product',
     categoryId: 'catalog',
-    title: 'دليل صاحب مِتجار المحدث',
+    title: 'دليل صاحب المنصة المحدث',
     summary: 'ملخص محدث',
     steps: ['خطوة'],
     keywords: '',

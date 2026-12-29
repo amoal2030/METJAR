@@ -5,7 +5,7 @@ import type { StoreThemePalette } from '../types/metjar';
  * template that suits it in «بيانات متجرك وشكله». The standard
  * template is free and applies immediately. A paid template is only
  * a request: it never reaches the customer storefront until payment
- * is confirmed and the METJAR platform owner activates it from the
+ * is confirmed and the موقعي الإلكتروني platform owner activates it from the
  * platform dashboard (serviceRequests: pending → approved →
  * activated; activation is what applies the palette to the store).
  * No price was set by محمد, so none is invented.
@@ -126,7 +126,7 @@ export type TemplateState =
 export const TEMPLATE_STATE_LABELS: Record<TemplateState, { ar: string; en: string }> = {
   available: { ar: 'اختره ثم اطلب', en: 'Pick it, then request' },
   awaiting_payment: { ar: 'بانتظار الدفع', en: 'Awaiting payment' },
-  awaiting_activation: { ar: 'بانتظار تفعيل صاحب مِتجار', en: 'Awaiting METJAR owner activation' },
+  awaiting_activation: { ar: 'بانتظار تفعيل صاحب المنصة', en: 'Awaiting platform owner activation' },
   active: { ar: 'يعمل الآن', en: 'Live now' },
   rejected: { ar: 'لم يُقبل — اطلب من جديد', en: 'Not accepted — request again' },
 };
@@ -190,8 +190,8 @@ export function templateSaveMessageAr(look: string, state: TemplateState | null)
   if (look === 'standard') return 'تم الحفظ، ويراه عميلك الآن.';
   if (state === 'active') return 'تم الحفظ. هذا القالب مفعّل ويعمل الآن في متجرك.';
   if (state === 'awaiting_activation')
-    return 'سُجّل طلبك وهو بانتظار تفعيل صاحب مِتجار. متجرك يبقى بالشكل الحالي حتى التفعيل.';
-  return 'سُجّل طلبك: بانتظار الدفع. متجرك يبقى بالشكل الحالي حتى الدفع وتفعيل صاحب مِتجار. أكمل الدفع واتساب.';
+    return 'سُجّل طلبك وهو بانتظار تفعيل صاحب المنصة. متجرك يبقى بالشكل الحالي حتى التفعيل.';
+  return 'سُجّل طلبك: بانتظار الدفع. متجرك يبقى بالشكل الحالي حتى الدفع وتفعيل صاحب المنصة. أكمل الدفع واتساب.';
 }
 
 export function paidTemplateById(id: string | null): PaidStoreTemplate | null {

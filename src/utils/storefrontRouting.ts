@@ -1,7 +1,7 @@
 /**
  * Single source of truth for storefront URLs.
  *
- * METJAR is deployed to GitHub Pages under a subpath (VITE_BASE_PATH=/METJAR/),
+ * موقعي الإلكتروني is deployed to GitHub Pages under a subpath (VITE_BASE_PATH=/METJAR/),
  * so every generated or parsed storefront path must include Vite's base.
  * Generating a root-relative `/store/<slug>` escapes the project site and
  * lands on GitHub Pages' "Site not found", and parsing only `/store/<slug>`

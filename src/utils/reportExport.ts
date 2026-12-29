@@ -243,13 +243,13 @@ td { border-bottom: 1px solid #eee; padding: 6px 7px; }
 footer { margin-top: 22px; font-size: 11px; color: #888; border-top: 1px solid #eee; padding-top: 8px; }
 </style></head><body>
 <header><h1>${htmlEscape(input.orgName)} — تقرير ${htmlEscape(input.periodLabel)}</h1>
-<div class="sub">${htmlEscape(input.rangeLabel)} · أُنشئ ${htmlEscape(input.generatedAtLabel)} · مدعوم بمنصة مِتجار</div></header>
+<div class="sub">${htmlEscape(input.rangeLabel)} · أُنشئ ${htmlEscape(input.generatedAtLabel)} · مدعوم بموقعي الإلكتروني</div></header>
 <div class="cards">${summary}</div>
 ${input.emptyNote ? `<p>${htmlEscape(input.emptyNote)}</p>` : ''}
 <h2>${htmlEscape(input.seriesTitle)}</h2>
 <div class="chart">${bars}</div>
 ${tables}
-<footer>الأرقام من طلبات المؤسسة الحقيقية في منصة مِتجار، والطلبات الملغية لا تدخل في المبيعات.</footer>
+<footer>الأرقام من طلبات المؤسسة الحقيقية في موقعي الإلكتروني، والطلبات الملغية لا تدخل في المبيعات.</footer>
 </body></html>`;
 }
 

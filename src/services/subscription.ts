@@ -175,7 +175,7 @@ export function subscriptionRenewalRequestUrl(input: {
 }): string {
   const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId);
   return whatsappRequestUrl([
-    'طلب تجديد اشتراك مؤسسة في مِتجار',
+    'طلب تجديد اشتراك مؤسسة في موقعي الإلكتروني',
     `المؤسسة: ${input.orgName}`,
     `الباقة: ${plan?.nameAr ?? input.planId}${plan?.monthlyPriceSar ? ` (${plan.monthlyPriceSar} ر.س شهرياً)` : ' (سعر مخصص)'}`,
     input.state.endsAt

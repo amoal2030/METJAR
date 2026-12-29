@@ -309,7 +309,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     void initMoyasarIntentForm({
       element: moyasarFormRef.current,
       intent: serverIntent,
-      description: `طلب مِتجار ${serverIntent.orderNumber} — ${store.name}`,
+      description: `طلب موقعي الإلكتروني ${serverIntent.orderNumber} — ${store.name}`,
       language,
     }).catch((err) => {
       if (!cancelled) setCheckoutError(err instanceof Error ? err.message : 'تعذر تحميل نموذج دفع ميسر.');
@@ -548,8 +548,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         title={t(language, 'جاري فتح المتجر...', 'Opening store...')}
         description={t(
           language,
-          'لحظة واحدة، نجهّز واجهة المتجر في منصة مِتجار.',
-          'One moment while we prepare this storefront on METJAR.'
+          'لحظة واحدة، نجهّز واجهة المتجر في موقعي الإلكتروني.',
+          'One moment while we prepare this storefront on موقعي الإلكتروني.'
         )}
       />
     );
@@ -591,7 +591,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           onClick={onExitStorefront}
           className="rounded-lg border border-store-accent/20 dark:border-stone-700 px-5 py-2.5 text-sm font-semibold text-store-primary dark:text-stone-100 hover:border-store-accent"
         >
-          {t(language, 'العودة إلى منصة مِتجار', 'Back to METJAR')}
+          {t(language, 'العودة إلى موقعي الإلكتروني', 'Back to موقعي الإلكتروني')}
         </button>
       </BrandState>
     );
@@ -1382,8 +1382,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         description={t(
           language,
           subState.suspensionEnded
-            ? 'انتهى اشتراك هذه المؤسسة وانتهت مدة تعليقها، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب مِتجار.'
-            : `انتهى اشتراك هذه المؤسسة، وهي معلّقة مؤقتاً وباقي ${subState.suspensionDaysRemaining} يوم من 30، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب مِتجار.`,
+            ? 'انتهى اشتراك هذه المؤسسة وانتهت مدة تعليقها، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب المنصة.'
+            : `انتهى اشتراك هذه المؤسسة، وهي معلّقة مؤقتاً وباقي ${subState.suspensionDaysRemaining} يوم من 30، فلا تظهر منتجاتها ولا يمكن الطلب منها. بياناتها محفوظة، ويُعاد فتحها بعد تجديد صاحبها الاشتراك وتفعيل صاحب المنصة.`,
           'This organization subscription ended and it is temporarily suspended; its products are not shown and ordering is unavailable until renewal and platform-owner activation.'
         )}
         detail={store.name}
@@ -2619,7 +2619,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
         <div className="border-t border-store-accent/20 py-5 text-center text-xs text-[#6B6252] dark:border-stone-800 dark:text-stone-500">
-          © {new Date().getFullYear()} {store.name} · <a href="https://amoal2030.github.io/METJAR" className="font-semibold text-store-accent-ink underline-offset-4 transition hover:text-store-accent-ink hover:underline dark:text-store-accent">{t(language, 'مدعوم بمنصة مِتجار', 'Powered by METJAR')}</a>
+          © {new Date().getFullYear()} {store.name} · <a href="https://amoal2030.github.io/METJAR" className="font-semibold text-store-accent-ink underline-offset-4 transition hover:text-store-accent-ink hover:underline dark:text-store-accent">{t(language, 'مدعوم بموقعي الإلكتروني', 'Powered by موقعي الإلكتروني')}</a>
         </div>
         </footer>
         )}
@@ -3094,8 +3094,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 p-3">
                             <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
                               {store.paymentGateway?.mode === 'live'
-                                ? t(language, 'دفع إلكتروني حقيقي عبر ميسر: يُعاد تسعير طلبك خادمياً، وبيانات بطاقتك تذهب لميسر مباشرة ولا تمر بمِتجار.', 'Real electronic payment via Moyasar: your order is repriced server-side and card data goes directly to Moyasar.')
-                                : t(language, 'دفع إلكتروني اختباري عبر خادم مِتجار وميسر: لا خصم حقيقي، واستخدم بطاقات ميسر التجريبية فقط.', 'Server test payment via Moyasar: no real charge; use Moyasar test cards only.')}
+                                ? t(language, 'دفع إلكتروني حقيقي عبر ميسر: يُعاد تسعير طلبك خادمياً، وبيانات بطاقتك تذهب لميسر مباشرة ولا تمر بموقعي الإلكتروني.', 'Real electronic payment via Moyasar: your order is repriced server-side and card data goes directly to Moyasar.')
+                                : t(language, 'دفع إلكتروني اختباري عبر خادم موقعي الإلكتروني وميسر: لا خصم حقيقي، واستخدم بطاقات ميسر التجريبية فقط.', 'Server test payment via Moyasar: no real charge; use Moyasar test cards only.')}
                             </p>
                           </div>
                         )}
@@ -3191,7 +3191,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           <p className="text-xs text-stone-500">
             {t(
               language,
-              `طلبك ${serverIntent?.orderNumber ?? ''} أُنشئ بعد إعادة تسعيره خادمياً. أكمل الدفع هنا؛ بيانات البطاقة تذهب لميسر مباشرة ولا تمر بمِتجار، ولن يُجهّز الطلب قبل تأكيد الدفع خادمياً.`,
+              `طلبك ${serverIntent?.orderNumber ?? ''} أُنشئ بعد إعادة تسعيره خادمياً. أكمل الدفع هنا؛ بيانات البطاقة تذهب لميسر مباشرة ولا تمر بموقعي الإلكتروني، ولن يُجهّز الطلب قبل تأكيد الدفع خادمياً.`,
               `Order ${serverIntent?.orderNumber ?? ''} was created after server repricing. Complete payment here; card data goes directly to Moyasar.`
             )}
           </p>

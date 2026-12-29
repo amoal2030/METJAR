@@ -106,7 +106,7 @@ test('4c. Refresh states carry black/white/gold identity; platform admin routes 
   const brandState = read('src/components/common/BrandState.tsx');
 
   // The shared state screen is unmistakably the current identity.
-  for (const token of ['#171512', '#C9A227', '#FAF7F0', 'مِتجار', 'METJAR', 'BrandMark']) {
+  for (const token of ['#171512', '#C9A227', '#FAF7F0', 'موقعي الإلكتروني', 'BrandMark']) {
     assert.ok(brandState.includes(token), `BrandState missing ${token}`);
   }
   // Loading, missing-organization recovery, and storefront

@@ -820,7 +820,7 @@ export const StoreProfileSection: React.FC<{
           <div>
             <h3 className="text-xl font-black">{t(language, 'اختر شكل متجرك', 'Pick your store look')}</h3>
             <p className="mt-1 text-sm text-stone-500">
-              {t(language, standardLive ? 'العادي مجاناً وهو الذي يعمل الآن. الممتاز بفلوس، ويعمل بعد الدفع وتفعيل صاحب مِتجار.' : 'الممتاز المفعّل هو الذي يعمل الآن. العادي مجاناً، والممتاز الآخر بفلوس ويعمل بعد الدفع والتفعيل.', standardLive ? 'Standard is free and live now. Premium is paid, live after payment and owner activation.' : 'The activated premium template is live now. Standard is free; other premium templates are paid.')}
+              {t(language, standardLive ? 'العادي مجاناً وهو الذي يعمل الآن. الممتاز بفلوس، ويعمل بعد الدفع وتفعيل صاحب المنصة.' : 'الممتاز المفعّل هو الذي يعمل الآن. العادي مجاناً، والممتاز الآخر بفلوس ويعمل بعد الدفع والتفعيل.', standardLive ? 'Standard is free and live now. Premium is paid, live after payment and owner activation.' : 'The activated premium template is live now. Standard is free; other premium templates are paid.')}
             </p>
           </div>
 
@@ -906,7 +906,7 @@ export const StoreProfileSection: React.FC<{
             <p className="mt-2 text-sm text-stone-500">
               {t(language, look === 'standard'
                 ? 'غيّر الشكل وشاهد المعاينة فوراً، ثم اضغط «حفظ» فيراه عميلك. العادي مجاناً.'
-                : 'غيّر الشكل وشاهد المعاينة فوراً. الممتاز لا يراه العميل إلا بعد الدفع وتفعيل صاحب مِتجار.',
+                : 'غيّر الشكل وشاهد المعاينة فوراً. الممتاز لا يراه العميل إلا بعد الدفع وتفعيل صاحب المنصة.',
                 look === 'standard'
                   ? 'Change the shape, watch the preview, press Save and customers see it. Standard is free.'
                   : 'Change the shape with an instant preview. Premium reaches customers only after payment and owner activation.')}
@@ -1077,7 +1077,7 @@ export const StoreProfileSection: React.FC<{
                     </p>
                     <p className="mt-1 text-sm text-stone-500">
                       {t(language, TEMPLATE_PRICE_LABEL_AR, TEMPLATE_PRICE_LABEL_EN)}
-                      {' · '}{t(language, 'يعمل بعد الدفع وتفعيل صاحب مِتجار.', 'Live after payment and owner activation.')}
+                      {' · '}{t(language, 'يعمل بعد الدفع وتفعيل صاحب المنصة.', 'Live after payment and owner activation.')}
                     </p>
                     {state === 'available' || state === 'rejected' ? (
                       <button type="button" disabled={busy}
@@ -1367,7 +1367,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
     // branch, or after the owner approved the paid request.
     if (!editing && !isFirstBranch) {
       showToast(
-        t(language, 'الفرع الإضافي لا يُنشأ من حساب المؤسسة: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب مِتجار من لوحته.', 'Extra branches are not created from the organization account: send a branch request; after payment the METJAR owner creates it from his dashboard.'),
+        t(language, 'الفرع الإضافي لا يُنشأ من حساب المؤسسة: أرسل طلب إضافة فرع، وبعد الدفع ينشئه صاحب المنصة من لوحته.', 'Extra branches are not created from the organization account: send a branch request; after payment the platform owner creates it from his dashboard.'),
         'error'
       );
       return;
@@ -1432,7 +1432,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
 
       {!isFirstBranch && (
         <p className="text-xs text-stone-500 leading-relaxed">
-          {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ينشئه صاحب مِتجار بعد الدفع، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم في الطلب.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), created by the METJAR owner after payment, starting empty unless you choose sync in the request.')}
+          {t(language, 'فرعك الأول ضمن باقتك. كل فرع إضافي بطلب مدفوع حسب باقتك (49/49/39 ر.س شهرياً أو بالاتفاق للمؤسسات)، ينشئه صاحب المنصة بعد الدفع، ويبدأ فارغاً بلا منتجات إلا إن اخترت مزامنته من فرع قائم في الطلب.', 'Your first branch is included. Each extra branch is a paid request by plan (49/49/39 SAR monthly, or by agreement for Enterprise), created by the platform owner after payment, starting empty unless you choose sync in the request.')}
         </p>
       )}
 
@@ -1640,7 +1640,7 @@ export const BranchesSection: React.FC<{ org: Organization }> = ({ org }) => {
         isOpen={requestOpen}
         onClose={() => setRequestOpen(false)}
         title={t(language, 'طلب إضافة فرع', 'Request an extra branch')}
-        subtitle={t(language, 'اطلب وادفع واتساب، وصاحب مِتجار ينشئ الفرع بعد الدفع. يبدأ فارغاً إلا إن اخترت نسخ منتجات فرع آخر.', 'Request and pay on WhatsApp; the owner creates the branch after payment. It starts empty unless you copy another branch.')}
+        subtitle={t(language, 'اطلب وادفع واتساب، وصاحب المنصة ينشئ الفرع بعد الدفع. يبدأ فارغاً إلا إن اخترت نسخ منتجات فرع آخر.', 'Request and pay on WhatsApp; the owner creates the branch after payment. It starts empty unless you copy another branch.')}
       >
         <div className="space-y-4">
           <div>

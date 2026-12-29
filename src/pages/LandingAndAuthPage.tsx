@@ -159,7 +159,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
     setApplicationSent(true);
     showToast(
       saved
-        ? t(language, 'تم استلام طلبك، نحوّلك الآن إلى واتساب لإكمال فتح حسابك في مِتجار.', 'Request received; redirecting you to WhatsApp to finish opening your METJAR account.')
+        ? t(language, 'تم استلام طلبك، نحوّلك الآن إلى واتساب لإكمال فتح حسابك في موقعي الإلكتروني.', 'Request received; redirecting you to WhatsApp to finish opening your موقعي الإلكتروني account.')
         : t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن لا يضيع طلبك: نحوّلك إلى واتساب لإرساله مباشرة.', 'We could not save the request on the platform right now, but it is not lost: redirecting you to WhatsApp to send it directly.'),
       saved ? 'success' : 'error'
     );
@@ -263,7 +263,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       setVerificationNotice(
         language === 'ar'
           ? res.message
-          : 'If this email is registered with METJAR, a password-reset link will arrive within a few minutes. Check your inbox and spam folder.'
+          : 'If this email is registered with موقعي الإلكتروني, a password-reset link will arrive within a few minutes. Check your inbox and spam folder.'
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : t(language, 'تعذر إرسال رابط إعادة تعيين كلمة المرور.', 'Could not send the password-reset link.'), 'error');
@@ -414,7 +414,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
           {t(language, 'طلب فتح مؤسسة جديدة', 'Open a new organization')}
         </h2>
         <p className="mt-1 text-sm text-stone-500 dark:text-stone-400 leading-relaxed">
-          {t(language, 'عبّئ البيانات واختر باقتك، وبعد الإرسال نحوّلك إلى واتساب لإكمال فتح حسابك في مِتجار. لا دفع الآن.', 'Fill in your details and pick your plan; after submitting we redirect you to WhatsApp to finish opening your METJAR account. No payment now.')}
+          {t(language, 'عبّئ البيانات واختر باقتك، وبعد الإرسال نحوّلك إلى واتساب لإكمال فتح حسابك في موقعي الإلكتروني. لا دفع الآن.', 'Fill in your details and pick your plan; after submitting we redirect you to WhatsApp to finish opening your موقعي الإلكتروني account. No payment now.')}
         </p>
       </div>
       {applicationSent ? (
@@ -425,7 +425,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             : t(language, 'تم استلام طلبك بنجاح', 'Your request was received')}</p>
           <p className="text-sm text-stone-600 dark:text-stone-300 mt-1">{applicationSaveFailed
             ? t(language, 'تعذر حفظ الطلب في المنصة حالياً، لكن بياناتك جاهزة في رسالة واتساب؛ أرسلها ليصل طلبك مباشرة ولا يضيع.', 'The request could not be saved on the platform right now, but your details are ready in a WhatsApp message; send it so your request reaches us directly.')
-            : t(language, 'حوّلناك إلى واتساب لإكمال فتح حسابك في مِتجار؛ إن لم تُفتح المحادثة اضغط الزر التالي.', 'We redirected you to WhatsApp to finish opening your METJAR account; if the chat did not open, tap the button below.')}</p>
+            : t(language, 'حوّلناك إلى واتساب لإكمال فتح حسابك في موقعي الإلكتروني؛ إن لم تُفتح المحادثة اضغط الزر التالي.', 'We redirected you to WhatsApp to finish opening your موقعي الإلكتروني account; if the chat did not open, tap the button below.')}</p>
           <a href={organizationApplicationWhatsAppUrl(application)} target="_blank" rel="noopener noreferrer"
             className="mt-4 inline-block px-6 py-3 rounded-lg bg-[#25D366] hover:bg-[#1DA851] text-white font-bold text-sm">
             {t(language, 'إكمال الطلب عبر واتساب', 'Continue on WhatsApp')}
@@ -507,7 +507,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
             className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#171512] dark:text-white whitespace-nowrap shrink-0"
           >
             <BrandMark size={30} />
-            <span>{t(language, 'مِتجار | METJAR', 'METJAR')}</span>
+            <span>{t(language, 'موقعي الإلكتروني', 'موقعي الإلكتروني')}</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-600 dark:text-stone-300">
@@ -571,7 +571,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
         <div className="max-w-3xl mx-auto text-center mb-8">
           <h1 className="text-3xl sm:text-4xl font-extrabold leading-snug text-[#171512] dark:text-white">
-            {t(language, 'مِتجار — منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والمستشفيات في السعودية', 'METJAR — an online store platform for restaurants, cafes, groceries and hospitals in Saudi Arabia')}
+            {t(language, 'موقعي الإلكتروني — منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والمستشفيات في السعودية', 'موقعي الإلكتروني — an online store platform for restaurants, cafes, groceries and hospitals in Saudi Arabia')}
           </h1>
           <p className="mt-3 text-base sm:text-lg leading-relaxed text-stone-600 dark:text-stone-300">
             {t(language, 'أنشئ متجر نشاطك وأدر المنتجات والفروع والطلبات والعروض والموظفين والتقارير من مكان واحد، مع تجربة مجانية 15 يوماً وباقات تبدأ من 99 ريالاً شهرياً.', 'Create your business store and manage products, branches, orders, offers, staff and reports in one place, with a 15-day free trial and plans from SAR 99/month.')}
@@ -1057,7 +1057,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       <section id="pricing" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <div className="mb-6">
           <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
-            {t(language, 'باقات الاشتراك في مِتجار', 'METJAR Subscription Plans')}
+            {t(language, 'باقات الاشتراك في موقعي الإلكتروني', 'موقعي الإلكتروني Subscription Plans')}
           </h2>
           <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
             {t(language, 'للمطاعم والمقاهي والسوبرماركت ومتاجر التجزئة. ابدأ بتجربة مجانية 15 يوماً، والأسعار شهرية قبل ضريبة القيمة المضافة إن انطبقت، والكاشير POS خدمة إضافية مدفوعة 40 ر.س شهرياً ليست مشمولة في أي باقة.', 'For restaurants, cafes, supermarkets and retail stores. Start with a 15-day free trial; monthly prices before VAT if applicable, with the POS cashier as a paid add-on at 40 SAR/month, not included in any plan.')}
@@ -1124,7 +1124,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       <section id="capabilities" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <div className="mb-6">
           <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
-            {t(language, 'القدرات الأساسية في مِتجار', 'Core Capabilities')}
+            {t(language, 'القدرات الأساسية في موقعي الإلكتروني', 'Core Capabilities')}
           </h2>
           <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
             {t(
@@ -1279,10 +1279,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
 
       <section id="solutions" className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
         <h2 className="text-xl sm:text-2xl font-bold text-[#171512] dark:text-white">
-          {t(language, 'حلول مِتجار حسب نشاطك', 'METJAR solutions by business type')}
+          {t(language, 'حلول موقعي الإلكتروني حسب نشاطك', 'موقعي الإلكتروني solutions by business type')}
         </h2>
         <p className="mt-2 text-sm sm:text-base text-stone-600 dark:text-stone-400">
-          {t(language, 'اختر نشاطك لتعرف كيف يخدمك مِتجار في المنيو والطلبات والفروع أو الأقسام والأطباء وحجز المواعيد.', 'Choose your business type to see how METJAR supports menus, orders and branches, or departments, doctors and appointments.')}
+          {t(language, 'اختر نشاطك لتعرف كيف يخدمك موقعي الإلكتروني في المنيو والطلبات والفروع أو الأقسام والأطباء وحجز المواعيد.', 'Choose your business type to see how موقعي الإلكتروني supports menus, orders and branches, or departments, doctors and appointments.')}
         </p>
         <nav className="mt-5 grid grid-cols-2 lg:grid-cols-5 gap-3" aria-label={t(language, 'حلول حسب النشاط', 'Solutions by business type')}>
           {[
@@ -1300,10 +1300,10 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
         </nav>
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
           {[
-            ['ما هي منصة مِتجار؟', 'مِتجار منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والسوبرماركت والمستشفيات، تدير المنتجات والفروع والطلبات والعروض والموظفين والتقارير من لوحة واحدة.', 'What is METJAR?', 'METJAR is an online store platform for restaurants, cafes, groceries, supermarkets and hospitals, managing products, branches, orders, offers, staff and reports in one dashboard.'],
-            ['كم تكلفة الاشتراك في مِتجار؟', 'تبدأ الباقات الشهرية من 99 ريالاً، ثم 249 و499 ريالاً، وباقة المؤسسات بسعر مخصص. الأسعار قبل ضريبة القيمة المضافة إن انطبقت.', 'How much does METJAR cost?', 'Monthly plans start at SAR 99, then SAR 249 and SAR 499, with a custom enterprise plan. Prices are before VAT if applicable.'],
+            ['ما هو «موقعي الإلكتروني»؟', 'موقعي الإلكتروني منصة متاجر إلكترونية للمطاعم والكافيهات والبقالة والسوبرماركت والمستشفيات، تدير المنتجات والفروع والطلبات والعروض والموظفين والتقارير من لوحة واحدة.', 'What is موقعي الإلكتروني?', 'موقعي الإلكتروني is an online store platform for restaurants, cafes, groceries, supermarkets and hospitals, managing products, branches, orders, offers, staff and reports in one dashboard.'],
+            ['كم تكلفة الاشتراك في موقعي الإلكتروني؟', 'تبدأ الباقات الشهرية من 99 ريالاً، ثم 249 و499 ريالاً، وباقة المؤسسات بسعر مخصص. الأسعار قبل ضريبة القيمة المضافة إن انطبقت.', 'How much does موقعي الإلكتروني cost?', 'Monthly plans start at SAR 99, then SAR 249 and SAR 499, with a custom enterprise plan. Prices are before VAT if applicable.'],
             ['هل توجد تجربة مجانية؟', 'نعم، تبدأ تجربة مجانية لمدة 15 يوماً عند اعتماد طلب فتح المؤسسة وإنشاء حسابها.', 'Is there a free trial?', 'Yes, a 15-day free trial starts when an organization application is approved and its account is created.'],
-            ['هل يناسب مِتجار المستشفيات؟', 'نعم، في نشاط المستشفى تكون التصنيفات أقساماً طبية والمنتجات أطباء، وتظهر طلبات المواعيد والحجز داخل الطلبات من دون سلة شراء.', 'Does METJAR suit hospitals?', 'Yes. For hospitals, categories become medical departments and products become doctors, with appointment requests inside orders and no shopping cart.'],
+            ['هل يناسب موقعي الإلكتروني المستشفيات؟', 'نعم، في نشاط المستشفى تكون التصنيفات أقساماً طبية والمنتجات أطباء، وتظهر طلبات المواعيد والحجز داخل الطلبات من دون سلة شراء.', 'Does موقعي الإلكتروني suit hospitals?', 'Yes. For hospitals, categories become medical departments and products become doctors, with appointment requests inside orders and no shopping cart.'],
           ].map(([qAr, aAr, qEn, aEn]) => (
             <article key={qAr} className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
               <h3 className="font-bold text-[#171512] dark:text-white">{t(language, qAr, qEn)}</h3>
@@ -1314,7 +1314,7 @@ export const LandingAndAuthPage: React.FC<LandingAndAuthPageProps> = ({ onOpenSt
       </section>
 
       <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
-        <HelpCenterSection id="help-center" context={t(language, 'الصفحة الرئيسية لمِتجار', 'METJAR landing page')} />
+        <HelpCenterSection id="help-center" context={t(language, 'الصفحة الرئيسية لموقعي الإلكتروني', 'موقعي الإلكتروني landing page')} />
       </section>
 
       {/* Architecture & Firebase Status */}

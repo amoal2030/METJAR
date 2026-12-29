@@ -468,7 +468,7 @@ export async function signInWithEmailForPortal(
  * the address is registered.
  */
 export const PASSWORD_RESET_SENT_MESSAGE_AR =
-  'إن كان هذا البريد مسجلاً في مِتجار، فسيصلك رابط إعادة تعيين كلمة المرور خلال دقائق. تحقق من صندوق الوارد والبريد غير المرغوب.';
+  'إن كان هذا البريد مسجلاً في موقعي الإلكتروني، فسيصلك رابط إعادة تعيين كلمة المرور خلال دقائق. تحقق من صندوق الوارد والبريد غير المرغوب.';
 
 /**
  * Sends a Firebase password-reset email for the email/password

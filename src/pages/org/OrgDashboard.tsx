@@ -212,8 +212,8 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
         description={t(
           language,
           sub.suspensionEnded
-            ? `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel} وانتهت مدة التعليق 30 يوماً. بياناتك محفوظة ولم تُحذف؛ جدّد وادفع ليعيد صاحب مِتجار فتح مؤسستك.`
-            : `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel}. مؤسستك مغلقة وتحت التعليق، باقي ${sub.suspensionDaysRemaining} يوم من 30، وبياناتك محفوظة ولم يُحذف شيء. جدّد وادفع ليعيد صاحب مِتجار فتحها.`,
+            ? `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel} وانتهت مدة التعليق 30 يوماً. بياناتك محفوظة ولم تُحذف؛ جدّد وادفع ليعيد صاحب المنصة فتح مؤسستك.`
+            : `${sub.kind === 'trial' ? 'انتهت تجربتك المجانية' : 'انتهى اشتراكك'} في ${subEndsLabel}. مؤسستك مغلقة وتحت التعليق، باقي ${sub.suspensionDaysRemaining} يوم من 30، وبياناتك محفوظة ولم يُحذف شيء. جدّد وادفع ليعيد صاحب المنصة فتحها.`,
           sub.suspensionEnded
             ? `Your period ended on ${subEndsLabel} and the 30-day suspension has ended. Your data is preserved; renew and pay for the platform owner to reopen your organization.`
             : `Your period ended on ${subEndsLabel}. Your organization is closed and suspended, ${sub.suspensionDaysRemaining} of 30 days left, data preserved. Renew and pay to reopen.`

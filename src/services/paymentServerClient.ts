@@ -7,7 +7,7 @@ import type { CartSelectionInput } from './pricingEngine';
  * Every call is gated by VITE_PAYMENT_SERVER_ENABLED, which stays false
  * until محمد enables Blaze and explicitly approves deploying functions
  * and rules. Card data is collected only by Moyasar's hosted form and
- * sent directly to Moyasar; it never passes through METJAR.
+ * sent directly to Moyasar; it never passes through موقعي الإلكتروني.
  */
 export const PAYMENT_FUNCTIONS_REGION = 'europe-west2';
 

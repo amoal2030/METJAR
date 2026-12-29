@@ -94,7 +94,7 @@ test('every auth path wraps failures in Arabic (no raw/JSON errors)', () => {
   }
   // Password reset: real Firebase call + honest conditional wording.
   assert.match(auth, /sendPasswordResetEmail\(services\.auth, cleanEmail\)/);
-  assert.match(auth, /إن كان هذا البريد مسجلاً في مِتجار/);
+  assert.match(auth, /إن كان هذا البريد مسجلاً في موقعي الإلكتروني/);
   // Forgot-password entry in both email portal forms (staff + admin).
   const landing = read('pages/LandingAndAuthPage.tsx');
   assert.equal((landing.match(/نسيت كلمة المرور؟/g) ?? []).length >= 2, true);

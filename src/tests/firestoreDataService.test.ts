@@ -654,7 +654,7 @@ test('a manager invitation addressed to the platform admin is invalid, never pen
 test('index.html boots with a branded splash and stale-bundle watchdog, never a blank page', () => {
   const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
   assert.match(html, /id="metjar-boot"/);
-  assert.match(html, /جاري تحميل منصة مِتجار/);
+  assert.match(html, /جاري تحميل موقعي الإلكتروني/);
   assert.match(html, /metjarBooted/);
   assert.match(html, /تأخر تحميل المنصة/);
   const main = fs.readFileSync(path.join(process.cwd(), 'src/main.tsx'), 'utf8');

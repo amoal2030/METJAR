@@ -4,6 +4,11 @@ interface BrandMarkProps {
   size?: number;
 }
 
+/**
+ * «موقعي الإلكتروني» mark (محمد 2026-12-29, replacing the old crown):
+ * a gold browser window — a website — holding a white Arabic ميم whose
+ * tail drops like a storefront door line. Black, white, and gold.
+ */
 export const BrandMark: React.FC<BrandMarkProps> = ({ size = 32 }) => {
   return (
     <svg
@@ -16,15 +21,19 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ size = 32 }) => {
       className="shrink-0"
     >
       <rect width="36" height="36" rx="9" fill="#171512" />
+      {/* Browser window */}
+      <rect x="7" y="7.5" width="22" height="21" rx="3.5" stroke="#C9A227" strokeWidth="2" />
+      <path d="M7 12.5H29" stroke="#C9A227" strokeWidth="2" />
+      <circle cx="10.2" cy="10" r="1" fill="#C9A227" />
+      <circle cx="13.4" cy="10" r="1" fill="#FAF7F0" />
+      {/* ميم: loop + descending tail */}
+      <circle cx="18" cy="19" r="3.4" stroke="#FFFFFF" strokeWidth="2.3" />
       <path
-        d="M9 24.5V12.5L14.5 18L18 13.5L21.5 18L27 12.5V24.5"
+        d="M18 22.4V26.2"
         stroke="#FFFFFF"
-        strokeWidth="2.4"
+        strokeWidth="2.3"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      <path d="M9 27.5H27" stroke="#C9A227" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="18" cy="9.5" r="2" fill="#C9A227" />
     </svg>
   );
 };

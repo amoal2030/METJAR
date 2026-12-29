@@ -153,7 +153,7 @@ export function announcementFromFirestore(id: string, data: DocumentData): Platf
 }
 
 const RULES_HINT =
-  'إعلانات المنصة تعمل بعد نشر قواعد مِتجار المحدّثة بإذن صاحب المنصة على قاعدة مِتجار فقط.';
+  'إعلانات المنصة تعمل بعد نشر قواعد موقعي الإلكتروني المحدّثة بإذن صاحب المنصة على قاعدة موقعي الإلكتروني فقط.';
 
 export function subscribePlatformAnnouncements(
   onData: (items: PlatformAnnouncement[]) => void,

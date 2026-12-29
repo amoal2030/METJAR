@@ -215,7 +215,7 @@ export const HelpCenterSection: React.FC<HelpCenterSectionProps> = ({
                     <span>
                       <span className="text-xs font-black text-[#8A6508] dark:text-[#C9A227]">
                         {language === 'ar' ? category?.labelAr : category?.labelEn}
-                        {item.source === 'owner' ? t(language, ' · مقال من صاحب مِتجار', ' · Owner article') : ''}
+                        {item.source === 'owner' ? t(language, ' · مقال من صاحب المنصة', ' · Owner article') : ''}
                       </span>
                       <span className="mt-1 block text-base font-black text-[#171512] dark:text-white">{item.title}</span>
                       <span className="mt-1 block text-sm leading-7 text-stone-600 dark:text-stone-400">{item.summary}</span>
@@ -250,7 +250,7 @@ export const HelpCenterSection: React.FC<HelpCenterSectionProps> = ({
           </p>
           {sent ? (
             <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm leading-7 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200" role="status">
-              <strong className="block text-base">{t(language, 'وصل طلبك إلى صاحب مِتجار ✅', 'Your request reached the METJAR owner ✅')}</strong>
+              <strong className="block text-base">{t(language, 'وصل طلبك إلى صاحب المنصة ✅', 'Your request reached the platform owner ✅')}</strong>
               {t(language, 'سنراجعه ونرد عليك على وسيلة التواصل التي كتبتها.', 'We will review it and reply to your contact.')}
             </div>
           ) : (

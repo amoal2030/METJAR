@@ -358,7 +358,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         `عهدة بداية الوردية: ${formatCurrency(shift.openingCash, org.currency, language)}`,
         `المتوقع في الدرج: ${formatCurrency(shift.openingCash + totals.cash, org.currency, language)}`,
       ],
-      'مِتجار — كاشير مدمج'
+      'موقعي الإلكتروني — كاشير مدمج'
     );
     localStorage.removeItem(shiftKey);
     setShift(null);
@@ -425,7 +425,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         parsePosMarker(order.notes)?.payment === 'card' ? 'الدفع: بطاقة' : 'الدفع: نقدي',
         new Date(order.createdAt).toLocaleString('ar-SA'),
       ],
-      'شكراً لزيارتكم — مِتجار'
+      'شكراً لزيارتكم — موقعي الإلكتروني'
     );
   };
 
@@ -483,8 +483,8 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         <p className="text-xs text-stone-500">{terms.hintAr}</p>
         <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
           {t(language,
-            'هذا كاشير مِتجار المدمج ومزامنته مع متجرك ومخزونك. ربط نظام خارجي مثل فودكس أو قيود أو رواء يحتاج API واتفاقاً معهم لاحقاً، وهو غير مربوط الآن.',
-            'This is METJAR’s built-in cashier, synced with your store and stock. Linking Foodics/Qoyod/Rewaa needs their API and an agreement; it is not linked yet.')}
+            'هذا كاشير موقعي الإلكتروني المدمج ومزامنته مع متجرك ومخزونك. ربط نظام خارجي مثل فودكس أو قيود أو رواء يحتاج API واتفاقاً معهم لاحقاً، وهو غير مربوط الآن.',
+            'This is موقعي الإلكتروني built-in cashier, synced with your store and stock. Linking Foodics/Qoyod/Rewaa needs their API and an agreement; it is not linked yet.')}
         </p>
       </div>
 
@@ -832,7 +832,7 @@ const HospitalBilling: React.FC<{
          `الإجمالي: ${formatCurrency(value, org.currency, language)}`,
          payment === 'cash' ? 'الدفع: نقدي' : 'الدفع: بطاقة',
          new Date().toLocaleString('ar-SA')],
-        'شكراً لزيارتكم — مِتجار'
+        'شكراً لزيارتكم — موقعي الإلكتروني'
       );
       setPatient(''); setPhone(''); setService(''); setAmount('');
       showToast(t(language, 'صُدرت الفاتورة وسُجلت في لوحتك.', 'Invoice issued and recorded.'), 'success');
@@ -947,7 +947,7 @@ export const PosSection: React.FC<{ org: Organization; store: StoreProfile }> = 
     } catch { recorded = false; }
     setSending(false);
     showToast(recorded
-      ? t(language, 'سُجّل طلبك: بانتظار الدفع ثم تفعيل صاحب مِتجار. الكاشير لا يعمل قبل التفعيل.', 'Request recorded: awaiting payment, then owner activation. The cashier stays off until then.')
+      ? t(language, 'سُجّل طلبك: بانتظار الدفع ثم تفعيل صاحب المنصة. الكاشير لا يعمل قبل التفعيل.', 'Request recorded: awaiting payment, then owner activation. The cashier stays off until then.')
       : t(language, 'تعذر تسجيل الطلب في المنصة الآن؛ أرسله واتساب وسيُفعَّل بعد الدفع.', 'Could not record the request in the platform now; send it on WhatsApp and it activates after payment.'),
     recorded ? 'success' : 'error');
     window.open(posRequestUrl({ orgName: org.name, storeName: store.name, feeSar: fee }), '_blank', 'noopener');
@@ -959,7 +959,7 @@ export const PosSection: React.FC<{ org: Organization; store: StoreProfile }> = 
       <h2 className="text-xl font-black">{t(language, 'الكاشير POS خدمة إضافية مدفوعة', 'POS cashier is a paid add-on')}</h2>
       <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
         {t(language,
-          `الكاشير والمزامنة اللحظية للمخزون ليستا ضمن باقتك. الرسوم ${fee} ر.س شهرياً، وتُفعَّل لمؤسستك بعد الدفع وتفعيل صاحب مِتجار من لوحته — لا تفعيل ذاتياً.`,
+          `الكاشير والمزامنة اللحظية للمخزون ليستا ضمن باقتك. الرسوم ${fee} ر.س شهرياً، وتُفعَّل لمؤسستك بعد الدفع وتفعيل صاحب المنصة من لوحته — لا تفعيل ذاتياً.`,
           `The cashier and live stock sync are not in your plan. The fee is ${fee} SAR/month, activated for your organization after payment and owner activation — no self-activation.`)}
       </p>
       {latest && (

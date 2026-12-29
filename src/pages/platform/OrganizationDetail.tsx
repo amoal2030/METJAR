@@ -343,7 +343,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
               onChange={(e) => setOrgDraft({ ...orgDraft, taxPercent: e.target.value })} />
           </div>
           <div>
-            <label className={labelClass}>{t(language, 'باقة المؤسسة (صاحب مِتجار)', 'Organization plan (platform owner)')}</label>
+            <label className={labelClass}>{t(language, 'باقة المؤسسة (صاحب المنصة)', 'Organization plan (platform owner)')}</label>
             <select className={inputClass} value={orgDraft.planId}
               onChange={(e) => setOrgDraft({ ...orgDraft, planId: e.target.value as SubscriptionPlanId })}>
               {SUBSCRIPTION_PLANS.map((pl) => (
@@ -372,7 +372,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
               onChange={(e) => setOrgDraft({ ...orgDraft, employeeLimit: e.target.value })} />
           </div>
           <div className="sm:col-span-2 lg:col-span-3 text-[11px] text-amber-700 dark:text-amber-300">
-            {t(language, 'حفظ الباقة والحدود يعمل بعد اكتمال نشر قواعد مِتجار المحدّثة الجاري بموافقتك؛ قبل اكتماله قد يرفض الحفظ برسالة عربية تسمي السبب.', 'Saving plan/limits works once the updated METJAR rules finish publishing; before that it may be rejected with an Arabic reason.')}
+            {t(language, 'حفظ الباقة والحدود يعمل بعد اكتمال نشر قواعد موقعي الإلكتروني المحدّثة الجاري بموافقتك؛ قبل اكتماله قد يرفض الحفظ برسالة عربية تسمي السبب.', 'Saving plan/limits works once the updated platform rules finish publishing; before that it may be rejected with an Arabic reason.')}
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
             <button type="submit" disabled={saving === 'org'} className={goldButton}>
@@ -400,7 +400,7 @@ export const OrganizationDetail: React.FC<OrganizationDetailProps> = ({
                   ` · ${t(language, 'المتبقي', 'Remaining')} ${sub.daysRemaining} ${t(language, 'يوم', 'days')}`}
               </p>
               <p className="text-xs text-stone-500">
-                {t(language, 'عند انتهاء التجربة أو الاشتراك تُغلق المؤسسة وتظل تحت التعليق 30 يوماً وبياناتها محفوظة، والمتجر واللوحة مغلقان عن الاستخدام والطلبات. تفعيلك بعد الدفع يعيد فتحها، وبعد 30 يوماً لا حذف تلقائياً؛ تظهر «انتهى التعليق» لتقرر. حفظ تاريخ الاشتراك يحتاج نشر قواعد مِتجار المحدّثة بموافقتك.', 'On expiry the organization closes and stays suspended 30 days with data preserved. Your activation after payment reopens it; after 30 days no automatic deletion. Saving dates needs the updated rules published.')}
+                {t(language, 'عند انتهاء التجربة أو الاشتراك تُغلق المؤسسة وتظل تحت التعليق 30 يوماً وبياناتها محفوظة، والمتجر واللوحة مغلقان عن الاستخدام والطلبات. تفعيلك بعد الدفع يعيد فتحها، وبعد 30 يوماً لا حذف تلقائياً؛ تظهر «انتهى التعليق» لتقرر. حفظ تاريخ الاشتراك يحتاج نشر قواعد موقعي الإلكتروني المحدّثة بموافقتك.', 'On expiry the organization closes and stays suspended 30 days with data preserved. Your activation after payment reopens it; after 30 days no automatic deletion. Saving dates needs the updated rules published.')}
               </p>
               <div className="flex flex-wrap items-end gap-3">
                 <button
