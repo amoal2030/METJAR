@@ -114,6 +114,53 @@ export function toArabicFirebaseError(error: unknown, fallback: string): ArabicF
   return wrapped;
 }
 
+export interface StagedError extends Error {
+  code?: string;
+  /** Arabic name of the step that failed, e.g. «إنشاء الطلب». */
+  stageAr?: string;
+}
+
+/**
+ * Tags a failure with the step that threw it, preserving the Firebase
+ * code. A generic «permission-denied» toast cannot tell محمد (or us)
+ * WHICH await the rules rejected; the stage can (POS sale still
+ * denied after the isActiveUser rules publish, 2026-12-29 — the
+ * denial had to be narrowed by reading code instead of one live
+ * retry). Stage + code carry no sensitive data.
+ */
+export function tagErrorStage(error: unknown, stageAr: string): StagedError {
+  const base = error instanceof Error ? error : new Error(String(error));
+  const staged = base as StagedError;
+  if (!staged.stageAr) staged.stageAr = stageAr;
+  const code = firebaseErrorCode(error);
+  if (code && !staged.code) staged.code = code;
+  return staged;
+}
+
+/**
+ * Our own already-Arabic diagnostic message (contains «مرحلة:»), or
+ * undefined — raw Firebase English must never pass through this.
+ */
+export function stagedMessageAr(error: unknown): string | undefined {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.includes('مرحلة:') ? message : undefined;
+}
+
+export function errorStageAr(error: unknown): string | undefined {
+  const stage = (error as { stageAr?: unknown } | null)?.stageAr;
+  return typeof stage === 'string' && stage ? stage : undefined;
+}
+
+/** « (مرحلة: إنشاء الطلب — رمز الخطأ: permission-denied)» or ''. */
+export function diagnosticSuffixAr(error: unknown, fallbackStageAr?: string): string {
+  const stage = errorStageAr(error) ?? fallbackStageAr;
+  const code = firebaseErrorCode(error);
+  if (stage && code) return ` (مرحلة: ${stage} — رمز الخطأ: ${code})`;
+  if (stage) return ` (مرحلة: ${stage})`;
+  if (code) return ` (رمز الخطأ: ${code})`;
+  return '';
+}
+
 /**
  * True when registration failed because the email already has an
  * account — detectable via the preserved code even though the message

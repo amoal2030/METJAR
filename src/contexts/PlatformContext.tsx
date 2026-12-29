@@ -53,7 +53,7 @@ import {
   subscribeFirebaseAuthSession,
 } from '../services/authService';
 import { checkoutEligibility, posSaleEligibility, ORDER_PERMISSION_DENIED_AR, POS_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
-import { firebaseErrorCode, mapFirebaseErrorToArabic } from '../services/firebaseErrors';
+import { diagnosticSuffixAr, errorStageAr, firebaseErrorCode, mapFirebaseErrorToArabic, tagErrorStage } from '../services/firebaseErrors';
 import { getFirebaseEnvStatus } from '../services/firebaseConfigStatus';
 import { menuNameKey } from '../services/menuPdfImport';
 import {
@@ -2499,11 +2499,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
     try {
       saved = await saveCustomerOrder(order);
     } catch (error) {
-      throw new Error(
+      // A POS denial must name the failing stage + Firebase code:
+      // the bare generic message survived two rules publishes
+      // because nothing said WHICH await was rejected (2026-12-29).
+      const base =
         firebaseErrorCode(error) === 'permission-denied'
           ? (input.posSale ? POS_PERMISSION_DENIED_AR : ORDER_PERMISSION_DENIED_AR)
-          : mapFirebaseErrorToArabic(error, 'تعذر إرسال الطلب؛ تحقق من اتصالك وحاول مجدداً. سلتك محفوظة كما هي.')
-      );
+          : mapFirebaseErrorToArabic(error, 'تعذر إرسال الطلب؛ تحقق من اتصالك وحاول مجدداً. سلتك محفوظة كما هي.');
+      const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}` : base;
+      const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء الطلب');
+      const code = firebaseErrorCode(error);
+      if (code) staged.code = code;
+      throw staged;
     }
 
     // Contact record is best-effort and stats-free (rules forbid the

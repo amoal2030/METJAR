@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkoutEligibility, posSaleEligibility, ORDER_PERMISSION_DENIED_AR, POS_PERMISSION_DENIED_AR } from '../services/checkoutGuard';
 import { addCartLine } from '../services/storefrontLogic';
-import { mapFirebaseErrorToArabic } from '../services/firebaseErrors';
+import { diagnosticSuffixAr, errorStageAr, mapFirebaseErrorToArabic, tagErrorStage } from '../services/firebaseErrors';
+import { readFileSync } from 'node:fs';
 import type { UserSession } from '../types/metjar';
 
 const base: UserSession = {
@@ -64,4 +65,33 @@ test('POS: authorized employee on assigned branch may sell unverified; others ma
   assert.equal(posSaleEligibility({ ...emp, permissions: [] }, 'org1', 'br1').allowed, false);
   assert.equal(posSaleEligibility(base, 'org1', 'br1').allowed, false);
   assert.doesNotMatch(POS_PERMISSION_DENIED_AR, /بريدك موثّق|Google/);
+});
+
+test('POS denial diagnostic names the failing stage and Firebase code', () => {
+  const denied = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  const staged = tagErrorStage(denied, 'إنشاء الطلب');
+  assert.equal(errorStageAr(staged), 'إنشاء الطلب');
+  assert.equal(
+    diagnosticSuffixAr(staged),
+    ' (مرحلة: إنشاء الطلب — رمز الخطأ: permission-denied)'
+  );
+  // Fallback stage from the cashier screen when the error is untagged.
+  assert.equal(
+    diagnosticSuffixAr(Object.assign(new Error('x'), { code: 'permission-denied' }), 'تأكيد الطلب'),
+    ' (مرحلة: تأكيد الطلب — رمز الخطأ: permission-denied)'
+  );
+  assert.equal(diagnosticSuffixAr(new Error('x')), '');
+});
+
+test('POS sell path tags every await stage and read-back cannot fail a created sale', () => {
+  const data = readFileSync(new URL('../services/firestoreDataService.ts', import.meta.url), 'utf8');
+  assert.match(data, /tagErrorStage\(error, 'قراءة الطلب قبل الإنشاء'\)/);
+  assert.match(data, /tagErrorStage\(error, 'إنشاء الطلب'\)/);
+  assert.match(data, /Order read-back after create failed/);
+  assert.match(data, /wrapped\.stageAr = 'تغيير حالة الطلب'/);
+  const pos = readFileSync(new URL('../pages/org/sections/PosSection.tsx', import.meta.url), 'utf8');
+  for (const stage of ['إنشاء طلب البيع', 'تأكيد الطلب', 'تجهيز الطلب', 'إكمال البيع']) {
+    assert.ok(pos.includes(stage), stage);
+  }
+  assert.match(pos, /diagnosticSuffixAr\(err, stageAr\)/);
 });

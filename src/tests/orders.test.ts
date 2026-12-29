@@ -153,7 +153,7 @@ test('POS sale path: denied pre-read of a new order falls through to create; lif
   const service = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreDataService.ts'), 'utf8');
   // getDoc on a not-yet-created order is permission-denied for an
   // unverified manager; saveCustomerOrder must not die there.
-  assert.match(service, /firebaseErrorCode\(error\) !== 'permission-denied'\) throw error/);
+  assert.match(service, /firebaseErrorCode\(error\) !== 'permission-denied'\) \{\s*throw tagErrorStage\(error, 'قراءة الطلب قبل الإنشاء'\)/);
   const context = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'), 'utf8');
   assert.match(context, /knownOrder && knownOrder\.id === orderId/);
   const pos = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/org/sections/PosSection.tsx'), 'utf8');

@@ -47,7 +47,7 @@ import {
   StoreThemePalette,
 } from '../types/metjar';
 import { getFirebaseServices } from './firebaseClient';
-import { firebaseErrorCode, mapFirebaseErrorToArabic } from './firebaseErrors';
+import { firebaseErrorCode, mapFirebaseErrorToArabic, tagErrorStage } from './firebaseErrors';
 import { normalizeAnnouncementSlideSeconds } from './platformAnnouncements';
 import { isValidOrderTransition } from './orderStatus';
 import {
@@ -2143,7 +2143,9 @@ export async function saveCustomerOrder(order: Order): Promise<Order> {
   try {
     existing = await getDoc(ref);
   } catch (error) {
-    if (firebaseErrorCode(error) !== 'permission-denied') throw error;
+    if (firebaseErrorCode(error) !== 'permission-denied') {
+      throw tagErrorStage(error, 'قراءة الطلب قبل الإنشاء');
+    }
   }
   if (existing?.exists()) {
     const stored = orderFromFirestore(existing.id, order.orgId, existing.data());
@@ -2165,10 +2167,18 @@ export async function saveCustomerOrder(order: Order): Promise<Order> {
         return stored;
       }
     }
-    throw error;
+    throw tagErrorStage(error, 'إنشاء الطلب');
   }
-  const saved = await getDoc(ref);
-  return saved.exists() ? orderFromFirestore(saved.id, order.orgId, saved.data()) : order;
+  // The create was ACCEPTED, so the sale/order exists; a denied or
+  // failed read-back must not report it as a failed sale (it would
+  // also invite a duplicate retry under a new idempotency key).
+  try {
+    const saved = await getDoc(ref);
+    return saved.exists() ? orderFromFirestore(saved.id, order.orgId, saved.data()) : order;
+  } catch (error) {
+    console.error('[METJAR] Order read-back after create failed:', error);
+    return order;
+  }
 }
 
 /**
@@ -2234,9 +2244,16 @@ export async function updateOrderStatusInFirestore(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    throw new Error(
+    // Preserve code + stage: wrapping in a bare Arabic Error lost
+    // both, so a denied lifecycle step looked identical to every
+    // other Firestore denial (محمد 2026-12-29).
+    const wrapped = new Error(
       mapFirebaseErrorToArabic(error, 'تعذر تغيير حالة الطلب. حدّث الصفحة ثم حاول مجدداً.')
-    );
+    ) as Error & { code?: string; stageAr?: string };
+    const code = firebaseErrorCode(error);
+    if (code) wrapped.code = code;
+    wrapped.stageAr = 'تغيير حالة الطلب';
+    throw wrapped;
   }
   return { ...order, status: nextStatus, timeline, updatedAt: nowIso };
 }

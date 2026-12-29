@@ -24,7 +24,7 @@ import {
 } from '../../../services/serviceRequests';
 import { generateId } from '../../../services/storageService';
 import { addonGroupBounds, optionGroupBounds } from '../../../services/pricingEngine';
-import { mapFirebaseErrorToArabic } from '../../../services/firebaseErrors';
+import { diagnosticSuffixAr, mapFirebaseErrorToArabic, stagedMessageAr } from '../../../services/firebaseErrors';
 import { GroceryTools } from './GroceryTools';
 
 /**
@@ -375,6 +375,11 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       return;
     }
     setSelling(true);
+    // Which await failed must be visible in the toast: a bare
+    // «permission-denied» survived two rules publishes because the
+    // message never said whether create, a lifecycle step, or
+    // something else was rejected (محمد 2026-12-29).
+    let stageAr = 'إنشاء طلب البيع';
     try {
       const activeShift = shift ?? { id: 'no-shift', openedAt: '', openingCash: 0, cashier: session?.name ?? '' };
       const order = await placeCustomerOrder({
@@ -405,16 +410,23 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       // Walk the normal lifecycle: confirming decrements tracked
       // stock (sync with the storefront), completed closes the sale.
       let current = order;
+      stageAr = 'تأكيد الطلب';
       current = await updateOrderStatus(org.id, order.id, 'confirming', 'بيع كاشير', current);
+      stageAr = 'تجهيز الطلب';
       current = await updateOrderStatus(org.id, order.id, 'preparing', 'بيع كاشير', current);
+      stageAr = 'تجهيز الطلب للاستلام';
       current = await updateOrderStatus(org.id, order.id, 'ready_for_pickup', 'بيع كاشير', current);
+      stageAr = 'إكمال البيع';
       current = await updateOrderStatus(org.id, order.id, 'completed', 'بيع كاشير — استلم العميل', current);
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
       showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');
       searchRef.current?.focus();
     } catch (err) {
-      showToast(mapFirebaseErrorToArabic(err, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.'), 'error');
+      const base = stagedMessageAr(err)
+        ?? mapFirebaseErrorToArabic(err, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.');
+      const suffix = base.includes('مرحلة:') ? '' : diagnosticSuffixAr(err, stageAr);
+      showToast(`${base}${suffix}`, 'error');
     } finally {
       setSelling(false);
     }
