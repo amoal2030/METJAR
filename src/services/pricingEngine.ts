@@ -225,12 +225,16 @@ function assertSelectionCount(params: {
   const { kind, groupName, productName, count, bounds } = params;
   if (count < bounds.minSelect) {
     throw new Error(
-      `Select at least ${bounds.minSelect} ${kind}(s) from "${groupName}" for "${productName}" (got ${count}).`
+      kind === 'option'
+        ? `اختر ${bounds.minSelect} على الأقل من «${groupName}» لمنتج «${productName}» قبل الإضافة.`
+        : `اختر ${bounds.minSelect} على الأقل من إضافات «${groupName}» لمنتج «${productName}» قبل الإضافة.`
     );
   }
   if (bounds.maxSelect > 0 && count > bounds.maxSelect) {
     throw new Error(
-      `Select at most ${bounds.maxSelect} ${kind}(s) from "${groupName}" for "${productName}" (got ${count}).`
+      kind === 'option'
+        ? `يمكنك اختيار ${bounds.maxSelect} كحد أقصى من «${groupName}» لمنتج «${productName}».`
+        : `يمكنك اختيار ${bounds.maxSelect} كحد أقصى من إضافات «${groupName}» لمنتج «${productName}».`
     );
   }
 }
@@ -239,7 +243,7 @@ function assertNoDuplicates(ids: string[], kind: string, groupName: string, prod
   const seen = new Set<string>();
   for (const id of ids) {
     if (seen.has(id)) {
-      throw new Error(`Duplicate ${kind} selection "${id}" in "${groupName}" for "${productName}".`);
+      throw new Error(`اخترت العنصر نفسه أكثر من مرة في «${groupName}» لمنتج «${productName}»؛ أعد الاختيار.`);
     }
     seen.add(id);
   }
@@ -288,28 +292,24 @@ export function verifyAndBuildOrderPricing(params: {
 
   for (const input of cartItems) {
     if (!Number.isFinite(input.quantity) || Math.floor(input.quantity) < 1) {
-      throw new Error(`Invalid quantity for product ${input.productId}: ${input.quantity}.`);
+      throw new Error('الكمية غير صحيحة؛ اختر كمية واحدة على الأقل.');
     }
     const qty = Math.floor(input.quantity);
     const product = products.find((p) => p.id === input.productId && p.orgId === orgId);
     if (!product) {
-      throw new Error(`Product not found in organization catalog: ${input.productId}`);
+      throw new Error('أحد المنتجات لم يعد موجوداً في كتالوج المؤسسة؛ حدّث الصفحة وأعد المحاولة.');
     }
 
     // Strict validation: a selection pointing at a group that is not
     // linked to this product is an error, never silently ignored.
     for (const groupId of Object.keys(input.selectedOptionChoices ?? {})) {
       if (!product.optionGroupIds.includes(groupId)) {
-        throw new Error(
-          `Option group "${groupId}" is not linked to product "${product.name}".`
-        );
+        throw new Error(`اختيار غير مرتبط بمنتج «${product.name}»؛ أعد اختيار المنتج وخياراته.`);
       }
     }
     for (const groupId of Object.keys(input.selectedAddonIds ?? {})) {
       if (!product.addonGroupIds.includes(groupId)) {
-        throw new Error(
-          `Add-on group "${groupId}" is not linked to product "${product.name}".`
-        );
+        throw new Error(`إضافة غير مرتبطة بمنتج «${product.name}»؛ أعد اختيار المنتج وإضافاته.`);
       }
     }
 
@@ -318,9 +318,7 @@ export function verifyAndBuildOrderPricing(params: {
     for (const groupId of [...new Set(product.optionGroupIds)]) {
       const group = optionGroups.find((g) => g.id === groupId && g.orgId === orgId);
       if (!group) {
-        throw new Error(
-          `Option group "${groupId}" linked to product "${product.name}" is missing from the catalog.`
-        );
+        throw new Error(`خيارات منتج «${product.name}» غير مكتملة في الكتالوج؛ راجع إعداد المنتج ثم حاول مجدداً.`);
       }
       const raw = input.selectedOptionChoices?.[groupId];
       const choiceIds = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
@@ -335,14 +333,10 @@ export function verifyAndBuildOrderPricing(params: {
       for (const choiceId of choiceIds) {
         const choice = group.choices.find((c) => c.id === choiceId);
         if (!choice) {
-          throw new Error(
-            `Unknown option choice "${choiceId}" in group "${group.name}" for "${product.name}".`
-          );
+          throw new Error(`اختيار غير معروف في «${group.name}» لمنتج «${product.name}»؛ أعد الاختيار.`);
         }
         if (!Number.isFinite(choice.priceDelta)) {
-          throw new Error(
-            `Option choice "${choice.label}" in group "${group.name}" has an invalid price.`
-          );
+          throw new Error(`سعر اختيار «${choice.label}» في «${group.name}» غير صحيح؛ راجع إعداد المنتج.`);
         }
         selectedOptions.push({
           groupName: group.name,
@@ -358,9 +352,7 @@ export function verifyAndBuildOrderPricing(params: {
     for (const groupId of [...new Set(product.addonGroupIds)]) {
       const group = addonGroups.find((g) => g.id === groupId && g.orgId === orgId);
       if (!group) {
-        throw new Error(
-          `Add-on group "${groupId}" linked to product "${product.name}" is missing from the catalog.`
-        );
+        throw new Error(`إضافات منتج «${product.name}» غير مكتملة في الكتالوج؛ راجع إعداد المنتج ثم حاول مجدداً.`);
       }
       const chosenIds = input.selectedAddonIds?.[groupId] ?? [];
       assertNoDuplicates(chosenIds, 'add-on', group.name, product.name);
@@ -375,14 +367,10 @@ export function verifyAndBuildOrderPricing(params: {
       for (const itemId of chosenIds) {
         const addonItem = group.items.find((i) => i.id === itemId);
         if (!addonItem) {
-          throw new Error(
-            `Unknown add-on "${itemId}" in group "${group.name}" for "${product.name}".`
-          );
+          throw new Error(`إضافة غير معروفة في «${group.name}» لمنتج «${product.name}»؛ أعد الاختيار.`);
         }
         if (!Number.isFinite(addonItem.price) || addonItem.price < 0) {
-          throw new Error(
-            `Add-on "${addonItem.label}" in group "${group.name}" has an invalid price.`
-          );
+          throw new Error(`سعر إضافة «${addonItem.label}» في «${group.name}» غير صحيح؛ راجع إعداد المنتج.`);
         }
         selectedAddons.push({
           groupName: group.name,
@@ -411,7 +399,7 @@ export function verifyAndBuildOrderPricing(params: {
     });
 
     if (!priced.isAvailableInBranch) {
-      throw new Error(`Product "${product.name}" is currently unavailable in branch "${branch.name}".`);
+      throw new Error(`منتج «${product.name}» غير متاح حالياً في فرع «${branch.name}».`);
     }
     // Tracked stock (grocery/POS sync): never sell more than remains.
     const stock = productStock(product.description);
@@ -445,14 +433,14 @@ export function verifyAndBuildOrderPricing(params: {
   }
 
   if (orderItems.length === 0) {
-    throw new Error('Cannot submit an empty order.');
+    throw new Error('السلة فارغة؛ أضف منتجاً أولاً.');
   }
 
   if (fulfillmentType === 'delivery' && !branch.supportsDelivery) {
-    throw new Error(`Branch "${branch.name}" does not support delivery.`);
+    throw new Error(`فرع «${branch.name}» لا يوفر التوصيل. اختر فرعاً آخر أو الاستلام.`);
   }
   if (fulfillmentType === 'pickup' && !branch.supportsPickup) {
-    throw new Error(`Branch "${branch.name}" does not support pickup.`);
+    throw new Error(`فرع «${branch.name}» لا يوفر الاستلام. فعّل الاستلام لهذا الفرع من قسم الفروع.`);
   }
 
   const deliveryFee = fulfillmentType === 'delivery'

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Banknote, Camera, CreditCard, Minus, Plus, Printer,
+  AlertTriangle, Banknote, Camera, Check, CreditCard, Minus, Plus, Printer, X,
   RotateCcw, ScanBarcode, Search, ShoppingCart, Trash2,
 } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -23,6 +23,8 @@ import {
   posAccess, posRequestDetails, posRequestUrl, posStatusLabelAr,
 } from '../../../services/serviceRequests';
 import { generateId } from '../../../services/storageService';
+import { addonGroupBounds, optionGroupBounds } from '../../../services/pricingEngine';
+import { mapFirebaseErrorToArabic } from '../../../services/firebaseErrors';
 import { GroceryTools } from './GroceryTools';
 
 /**
@@ -58,7 +60,17 @@ function printReceipt(title: string, lines: string[], footer: string) {
 }
 
 interface Shift { id: string; openedAt: string; openingCash: number; cashier: string }
-interface CartLine { productId: string; qty: number }
+interface CartLine {
+  /** product + exact selections: same pizza, different size = own line. */
+  key: string;
+  productId: string;
+  qty: number;
+  selectedOptionChoices: Record<string, string[]>;
+  selectedAddonIds: Record<string, string[]>;
+  /** Base/branch price + chosen option/add-on prices, for display. */
+  unitPrice: number;
+  selectionLabels: string[];
+}
 
 const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
   const { language } = useTheme();
@@ -87,6 +99,11 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selling, setSelling] = useState(false);
+  // Product with options/add-ons: easy Arabic choice sheet first
+  // (محمد 2026-12-29: size was required but POS never asked).
+  const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
+  const [pendingOptions, setPendingOptions] = useState<Record<string, string[]>>({});
+  const [pendingAddons, setPendingAddons] = useState<Record<string, string[]>>({});
   const [lastSale, setLastSale] = useState<Order | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -131,25 +148,129 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, products, branch?.id, db.branchOverrides]);
 
+  const optionGroupsOf = (product: Product) =>
+    [...new Set(product.optionGroupIds)]
+      .map((id) => db.optionGroups.find((g) => g.id === id && g.orgId === org.id))
+      .filter((g): g is NonNullable<typeof g> => Boolean(g));
+  const addonGroupsOf = (product: Product) =>
+    [...new Set(product.addonGroupIds)]
+      .map((id) => db.addonGroups.find((g) => g.id === id && g.orgId === org.id))
+      .filter((g): g is NonNullable<typeof g> => Boolean(g));
+  const hasChoices = (product: Product) =>
+    optionGroupsOf(product).length > 0 || addonGroupsOf(product).length > 0;
+
+  const addLine = (
+    product: Product,
+    selectedOptionChoices: Record<string, string[]>,
+    selectedAddonIds: Record<string, string[]>
+  ) => {
+    const labels: string[] = [];
+    let extras = 0;
+    for (const group of optionGroupsOf(product)) {
+      for (const choiceId of selectedOptionChoices[group.id] ?? []) {
+        const choice = group.choices.find((c) => c.id === choiceId);
+        if (choice) { labels.push(`${group.name}: ${choice.label}`); extras += choice.priceDelta; }
+      }
+    }
+    for (const group of addonGroupsOf(product)) {
+      for (const itemId of selectedAddonIds[group.id] ?? []) {
+        const item = group.items.find((i) => i.id === itemId);
+        if (item) { labels.push(`${group.name}: ${item.label}`); extras += item.price; }
+      }
+    }
+    const key = [
+      product.id,
+      ...Object.entries(selectedOptionChoices).sort().map(([g, ids]) => `${g}=${[...ids].sort().join(',')}`),
+      ...Object.entries(selectedAddonIds).sort().map(([g, ids]) => `${g}=${[...ids].sort().join(',')}`),
+    ].join('|');
+    const stock = productStock(product.description);
+    const inCart = cart.filter((l) => l.productId === product.id).reduce((n, l) => n + l.qty, 0);
+    if (stock !== null && inCart + 1 > stock) {
+      showToast(t(language, `المتبقي من «${product.name}» ${stock} فقط.`, 'Not enough stock.'), 'error');
+      return false;
+    }
+    setCart((prev) => {
+      const line = prev.find((l) => l.key === key);
+      return line
+        ? prev.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l))
+        : [...prev, {
+            key, productId: product.id, qty: 1,
+            selectedOptionChoices, selectedAddonIds,
+            unitPrice: Math.round((priceOf(product) + extras) * 100) / 100,
+            selectionLabels: labels,
+          }];
+    });
+    setQuery(''); searchRef.current?.focus();
+    return true;
+  };
+
   const addToCart = (product: Product) => {
     if (!availableInBranch(product)) {
       showToast(t(language, `«${product.name}» غير متاح أو نفد من المخزون.`, 'Unavailable or out of stock.'), 'error');
       return;
     }
-    setCart((prev) => {
-      const line = prev.find((l) => l.productId === product.id);
-      const stock = productStock(product.description);
-      const nextQty = (line?.qty ?? 0) + 1;
-      if (stock !== null && nextQty > stock) {
-        showToast(t(language, `المتبقي من «${product.name}» ${stock} فقط.`, 'Not enough stock.'), 'error');
+    if (hasChoices(product)) {
+      setPendingProduct(product);
+      setPendingOptions({});
+      setPendingAddons({});
+      return;
+    }
+    addLine(product, {}, {});
+  };
+
+  const togglePending = (
+    kind: 'option' | 'addon', groupId: string, choiceId: string, maxSelect: number
+  ) => {
+    const setter = kind === 'option' ? setPendingOptions : setPendingAddons;
+    setter((prev) => {
+      const current = prev[groupId] ?? [];
+      if (current.includes(choiceId)) {
+        return { ...prev, [groupId]: current.filter((id) => id !== choiceId) };
+      }
+      if (maxSelect === 1) return { ...prev, [groupId]: [choiceId] };
+      if (maxSelect > 1 && current.length >= maxSelect) {
+        showToast(t(language, `يمكنك اختيار ${maxSelect} كحد أقصى هنا.`, `Choose at most ${maxSelect} here.`), 'error');
         return prev;
       }
-      return line
-        ? prev.map((l) => (l.productId === product.id ? { ...l, qty: nextQty } : l))
-        : [...prev, { productId: product.id, qty: 1 }];
+      return { ...prev, [groupId]: [...current, choiceId] };
     });
-    setQuery('');
-    searchRef.current?.focus();
+  };
+
+  const pendingMissing = pendingProduct
+    ? [
+        ...optionGroupsOf(pendingProduct)
+          .filter((g) => (pendingOptions[g.id]?.length ?? 0) < optionGroupBounds(g).minSelect)
+          .map((g) => g.name),
+        ...addonGroupsOf(pendingProduct)
+          .filter((g) => (pendingAddons[g.id]?.length ?? 0) < addonGroupBounds(g).minSelect)
+          .map((g) => g.name),
+      ]
+    : [];
+  const pendingExtras = pendingProduct
+    ? optionGroupsOf(pendingProduct).reduce((sum, g) => sum +
+        (pendingOptions[g.id] ?? []).reduce((n, id) =>
+          n + (g.choices.find((c) => c.id === id)?.priceDelta ?? 0), 0), 0) +
+      addonGroupsOf(pendingProduct).reduce((sum, g) => sum +
+        (pendingAddons[g.id] ?? []).reduce((n, id) =>
+          n + (g.items.find((i) => i.id === id)?.price ?? 0), 0), 0)
+    : 0;
+
+  const confirmPending = () => {
+    if (!pendingProduct) return;
+    if (pendingMissing.length > 0) {
+      showToast(
+        t(language,
+          `اختر ${pendingMissing.map((n) => `«${n}»`).join(' و')} لمنتج «${pendingProduct.name}» قبل الإضافة.`,
+          'Choose the required options first.'),
+        'error'
+      );
+      return;
+    }
+    if (addLine(pendingProduct, pendingOptions, pendingAddons)) {
+      setPendingProduct(null);
+      setPendingOptions({});
+      setPendingAddons({});
+    }
   };
 
   const onSearchEnter = () => {
@@ -208,7 +329,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const cartDetailed = cart
     .map((line) => ({ line, product: products.find((p) => p.id === line.productId) }))
     .filter((x): x is { line: CartLine; product: Product } => Boolean(x.product));
-  const subtotal = cartDetailed.reduce((sum, x) => sum + priceOf(x.product) * x.line.qty, 0);
+  const subtotal = cartDetailed.reduce((sum, x) => sum + x.line.unitPrice * x.line.qty, 0);
   const discountValue = Math.min(subtotal, Math.max(0, Number(discount) || 0));
   const grandTotal = Math.round((subtotal - discountValue) * 100) / 100;
   const change = payment === 'cash' && tendered !== '' ? changeDue(grandTotal, Number(tendered) || 0) : null;
@@ -272,7 +393,8 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         idempotencyKey: generateId('pos'),
         cartItems: cartDetailed.map((x) => ({
           productId: x.product.id, quantity: x.line.qty,
-          selectedOptionChoices: {}, selectedAddonIds: {},
+          selectedOptionChoices: x.line.selectedOptionChoices,
+          selectedAddonIds: x.line.selectedAddonIds,
         })),
         extraDiscount: discountValue,
       });
@@ -287,7 +409,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       showToast(t(language, `تم البيع — فاتورة ${order.orderNumber}`, `Sale done — ${order.orderNumber}`), 'success');
       searchRef.current?.focus();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر إتمام البيع.', 'error');
+      showToast(mapFirebaseErrorToArabic(err, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.'), 'error');
     } finally {
       setSelling(false);
     }
@@ -340,7 +462,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       }).catch(() => undefined);
       showToast(t(language, `تم المرتجع وأُعيد للمخزون — ${order.orderNumber}`, 'Return done and restocked.'), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر المرتجع.', 'error');
+      showToast(mapFirebaseErrorToArabic(err, 'تعذر المرتجع؛ حاول مجدداً.'), 'error');
     } finally {
       setReturning('');
     }
@@ -422,8 +544,13 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
                       ? stock <= 0 ? t(language, 'نفد من المخزون', 'Out of stock') : `${t(language, 'المخزون', 'Stock')}: ${stock}`
                       : productBarcode(p.description) || ''}
                   </span>
+                  {hasChoices(p) && (
+                    <span className="mt-0.5 block text-[11px] font-bold text-[#8A6508]">
+                      {[...optionGroupsOf(p), ...addonGroupsOf(p)].map((g) => g.name).join(' · ')}
+                    </span>
+                  )}
                   <span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#C9A227] px-2 py-1 text-xs font-black text-[#171512]">
-                    <Plus className="h-3.5 w-3.5" /> {t(language, 'أضف', 'Add')}
+                    <Plus className="h-3.5 w-3.5" /> {hasChoices(p) ? t(language, 'اختر وأضف', 'Choose & add') : t(language, 'أضف', 'Add')}
                   </span>
                 </button>
               );
@@ -444,15 +571,18 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             <p className="py-6 text-center text-sm text-stone-500">{t(language, 'امسح أو اختر منتجاً لبدء البيع.', 'Scan or pick an item.')}</p>
           )}
           {cartDetailed.map(({ line, product }) => (
-            <div key={line.productId} className="flex items-center gap-2 border-b border-dashed border-stone-200 pb-2 dark:border-stone-700">
+            <div key={line.key} className="flex items-center gap-2 border-b border-dashed border-stone-200 pb-2 dark:border-stone-700">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{product.name}</p>
-                <p className="text-xs text-stone-500">{formatCurrency(priceOf(product) * line.qty, org.currency, language)}</p>
+                {line.selectionLabels.length > 0 && (
+                  <p className="text-xs font-semibold text-[#8A6508]">{line.selectionLabels.join(' · ')}</p>
+                )}
+                <p className="text-xs text-stone-500">{formatCurrency(line.unitPrice * line.qty, org.currency, language)}</p>
               </div>
-              <button type="button" aria-label="إنقاص" className="rounded-lg border p-1.5 dark:border-stone-700" onClick={() => setCart((prev) => prev.map((l) => l.productId === line.productId ? { ...l, qty: l.qty - 1 } : l).filter((l) => l.qty > 0))}><Minus className="h-3.5 w-3.5" /></button>
+              <button type="button" aria-label="إنقاص" className="rounded-lg border p-1.5 dark:border-stone-700" onClick={() => setCart((prev) => prev.map((l) => l.key === line.key ? { ...l, qty: l.qty - 1 } : l).filter((l) => l.qty > 0))}><Minus className="h-3.5 w-3.5" /></button>
               <span className="w-8 text-center font-black">{line.qty}</span>
-              <button type="button" aria-label="زيادة" className="rounded-lg border p-1.5 dark:border-stone-700" onClick={() => addToCart(product)}><Plus className="h-3.5 w-3.5" /></button>
-              <button type="button" aria-label="حذف" className="rounded-lg p-1.5 text-rose-600" onClick={() => setCart((prev) => prev.filter((l) => l.productId !== line.productId))}><Trash2 className="h-4 w-4" /></button>
+              <button type="button" aria-label="زيادة" className="rounded-lg border p-1.5 dark:border-stone-700" onClick={() => addLine(product, line.selectedOptionChoices, line.selectedAddonIds)}><Plus className="h-3.5 w-3.5" /></button>
+              <button type="button" aria-label="حذف" className="rounded-lg p-1.5 text-rose-600" onClick={() => setCart((prev) => prev.filter((l) => l.key !== line.key))}><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}
           <div className="grid grid-cols-2 gap-2">
@@ -546,6 +676,118 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         </div>
       </div>
 
+
+      {pendingProduct && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={`اختيار خيارات ${pendingProduct.name}`}>
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl dark:bg-stone-900">
+            <div className="mb-1 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black">{pendingProduct.name}</h3>
+                <p className="text-sm text-stone-500">
+                  {t(language, 'اختر الحجم والخيارات ثم أضف إلى سلة البيع.', 'Choose size/options, then add to the sale cart.')}
+                </p>
+              </div>
+              <button type="button" aria-label="إغلاق" onClick={() => setPendingProduct(null)}
+                className="rounded-full border border-stone-300 p-2 dark:border-stone-700">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {optionGroupsOf(pendingProduct).map((group) => {
+              const bounds = optionGroupBounds(group);
+              const missing = (pendingOptions[group.id]?.length ?? 0) < bounds.minSelect;
+              return (
+                <fieldset key={group.id} className="mt-4">
+                  <legend className="text-sm font-black">
+                    {group.name}
+                    {bounds.minSelect > 0 && (
+                      <span className={missing ? 'text-rose-600' : 'text-emerald-700'}>
+                        {' '}({t(language, 'إلزامي', 'required')})
+                      </span>
+                    )}
+                  </legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {group.choices.map((choice) => {
+                      const active = (pendingOptions[group.id] ?? []).includes(choice.id);
+                      return (
+                        <button key={choice.id} type="button" aria-pressed={active}
+                          onClick={() => togglePending('option', group.id, choice.id, bounds.maxSelect)}
+                          className={`rounded-2xl border-2 px-3 py-3 text-start transition ${active ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-200 hover:border-[#C9A227] dark:border-stone-700'}`}>
+                          <span className="flex items-center justify-between gap-1 text-sm font-black">
+                            {choice.label}
+                            {active && <Check className="h-4 w-4 text-[#8A6508]" />}
+                          </span>
+                          <span className="mt-1 block text-xs font-bold text-[#8A6508]">
+                            {choice.priceDelta > 0
+                              ? `+${formatCurrency(choice.priceDelta, org.currency, language)}`
+                              : choice.priceDelta < 0
+                                ? formatCurrency(choice.priceDelta, org.currency, language)
+                                : t(language, 'بلا زيادة', 'No extra')}
+                          </span>
+                          <span className="block text-[11px] text-stone-500">
+                            {t(language, 'الإجمالي', 'Total')}: {formatCurrency(priceOf(pendingProduct) + choice.priceDelta, org.currency, language)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              );
+            })}
+            {addonGroupsOf(pendingProduct).map((group) => {
+              const bounds = addonGroupBounds(group);
+              const missing = (pendingAddons[group.id]?.length ?? 0) < bounds.minSelect;
+              return (
+                <fieldset key={group.id} className="mt-4">
+                  <legend className="text-sm font-black">
+                    {group.name}
+                    {bounds.minSelect > 0 && (
+                      <span className={missing ? 'text-rose-600' : 'text-emerald-700'}>
+                        {' '}({t(language, 'إلزامي', 'required')})
+                      </span>
+                    )}
+                  </legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {group.items.map((item) => {
+                      const active = (pendingAddons[group.id] ?? []).includes(item.id);
+                      return (
+                        <button key={item.id} type="button" aria-pressed={active}
+                          onClick={() => togglePending('addon', group.id, item.id, bounds.maxSelect)}
+                          className={`rounded-2xl border-2 px-3 py-3 text-start transition ${active ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-200 hover:border-[#C9A227] dark:border-stone-700'}`}>
+                          <span className="flex items-center justify-between gap-1 text-sm font-black">
+                            {item.label}
+                            {active && <Check className="h-4 w-4 text-[#8A6508]" />}
+                          </span>
+                          <span className="mt-1 block text-xs font-bold text-[#8A6508]">
+                            {item.price > 0 ? `+${formatCurrency(item.price, org.currency, language)}` : t(language, 'بلا زيادة', 'No extra')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              );
+            })}
+            {pendingMissing.length > 0 && (
+              <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm font-bold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" role="alert">
+                {t(language,
+                  `اختر ${pendingMissing.map((n) => `«${n}»`).join(' و')} أولاً.`,
+                  'Choose the required options first.')}
+              </p>
+            )}
+            <div className="mt-5 flex gap-2">
+              <button type="button" onClick={confirmPending} disabled={pendingMissing.length > 0}
+                className="flex-1 rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
+                {t(language, 'أضف إلى سلة البيع', 'Add to sale cart')} — {formatCurrency(priceOf(pendingProduct) + pendingExtras, org.currency, language)}
+              </button>
+              <button type="button" onClick={() => setPendingProduct(null)}
+                className="rounded-xl border border-stone-300 px-4 py-3 font-bold dark:border-stone-700">
+                {t(language, 'إلغاء', 'Cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <GroceryTools org={org} store={store} />
     </div>
   );
@@ -595,7 +837,7 @@ const HospitalBilling: React.FC<{
       setPatient(''); setPhone(''); setService(''); setAmount('');
       showToast(t(language, 'صُدرت الفاتورة وسُجلت في لوحتك.', 'Invoice issued and recorded.'), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر إصدار الفاتورة.', 'error');
+      showToast(mapFirebaseErrorToArabic(err, 'تعذر إصدار الفاتورة؛ حاول مجدداً.'), 'error');
     } finally { setBusy(false); }
   };
 

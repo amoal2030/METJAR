@@ -129,6 +129,25 @@ export function isEmailAlreadyInUseError(error: unknown): boolean {
  * errors (محمد screenshot 2026-12-26: "Missing or insufficient
  * permissions"). Arabic and ordinary English UI copy pass through. */
 export function sanitizeUserMessage(message: string): string {
+  // Legacy/raw pricing validation (محمد screenshot 2026-12-29):
+  // 'for "الحجم" Select at least 1 option(s) from "بيتزا تونا" (got 0)'
+  // must never reach the user in English, even from an old bundle.
+  const selectMatch = message.match(/Select at (least|most) (\d+) (?:option|add-on)\(s\) from "([^"]*)" for "([^"]*)"/);
+  if (selectMatch) {
+    return selectMatch[1] === 'least'
+      ? `اختر ${selectMatch[2]} على الأقل من «${selectMatch[3]}» لمنتج «${selectMatch[4]}» قبل الإضافة.`
+      : `يمكنك اختيار ${selectMatch[2]} كحد أقصى من «${selectMatch[3]}» لمنتج «${selectMatch[4]}».`;
+  }
+  // Screenshot order: for "<group>" Select at least N option(s) from "<product>"
+  const reversedMatch = message.match(/for "([^"]*)" Select at (least|most) (\d+) (?:option|add-on)\(s\) from "([^"]*)"/);
+  if (reversedMatch) {
+    return reversedMatch[2] === 'least'
+      ? `اختر ${reversedMatch[3]} على الأقل من «${reversedMatch[1]}» لمنتج «${reversedMatch[4]}» قبل الإضافة.`
+      : `يمكنك اختيار ${reversedMatch[3]} كحد أقصى من «${reversedMatch[1]}» لمنتج «${reversedMatch[4]}».`;
+  }
+  if (/^(Duplicate|Unknown|Invalid|Product not found|Cannot submit|Branch .* does not support)/.test(message)) {
+    return 'تعذر إتمام الطلب بهذا الاختيار؛ راجع المنتج وخياراته ثم حاول مجدداً.';
+  }
   if (message === 'Error' || message.includes('Missing or insufficient permissions')) {
     return FIREBASE_ERROR_MESSAGES_AR['permission-denied'] && message !== 'Error'
       ? FIREBASE_ERROR_MESSAGES_AR['permission-denied']

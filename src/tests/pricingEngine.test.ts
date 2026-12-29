@@ -152,7 +152,7 @@ test('option min/max violations throw instead of being silently fixed', () => {
           selectedOptionChoices: { opt_size: 'large', opt_sauce: [] },
         },
       ]),
-    /at least 1 option/
+    /اختر 1 على الأقل من «الصوصات»/
   );
   // Above max (sauce max 2, three chosen).
   assert.throws(
@@ -163,7 +163,7 @@ test('option min/max violations throw instead of being silently fixed', () => {
           selectedOptionChoices: { opt_size: 'large', opt_sauce: ['garlic', 'spicy', 'cheese'] },
         },
       ]),
-    /at most 2 option/
+    /يمكنك اختيار 2 كحد أقصى من «الصوصات»/
   );
   // Single-choice group given two choices.
   assert.throws(
@@ -174,7 +174,7 @@ test('option min/max violations throw instead of being silently fixed', () => {
           selectedOptionChoices: { opt_size: ['small', 'large'], opt_sauce: ['garlic'] },
         },
       ]),
-    /at most 1 option/
+    /يمكنك اختيار 1 كحد أقصى من «الحجم»/
   );
 });
 
@@ -187,7 +187,7 @@ test('unknown, duplicate and unlinked selections throw', () => {
           selectedOptionChoices: { opt_size: 'huge', opt_sauce: ['garlic'] },
         },
       ]),
-    /Unknown option choice "huge"/
+    /اختيار غير معروف في «الحجم»/
   );
   assert.throws(
     () =>
@@ -197,7 +197,7 @@ test('unknown, duplicate and unlinked selections throw', () => {
           selectedOptionChoices: { opt_size: 'large', opt_sauce: ['garlic', 'garlic'] },
         },
       ]),
-    /Duplicate option selection "garlic"/
+    /اخترت العنصر نفسه أكثر من مرة في «الصوصات»/
   );
   assert.throws(
     () =>
@@ -207,7 +207,7 @@ test('unknown, duplicate and unlinked selections throw', () => {
           selectedAddonIds: { add_extras: ['fries', 'fries'] },
         },
       ]),
-    /Duplicate add-on selection "fries"/
+    /اخترت العنصر نفسه أكثر من مرة في «إضافات»/
   );
   assert.throws(
     () =>
@@ -217,7 +217,7 @@ test('unknown, duplicate and unlinked selections throw', () => {
           selectedAddonIds: { add_extras: ['mystery'] },
         },
       ]),
-    /Unknown add-on "mystery"/
+    /إضافة غير معروفة في «إضافات»/
   );
   assert.throws(
     () =>
@@ -229,7 +229,7 @@ test('unknown, duplicate and unlinked selections throw', () => {
           selectedAddonIds: {},
         },
       ]),
-    /not linked to product/
+    /اختيار غير مرتبط بمنتج/
   );
 });
 
@@ -247,21 +247,21 @@ test('missing linked group throws instead of being skipped', () => {
         overrides: [],
         offers: [],
       }),
-    /missing from the catalog/
+    /خيارات منتج «برجر» غير مكتملة/
   );
 });
 
 test('add-on minimum is enforced and max is not silently capped', () => {
   assert.throws(
     () => price([{ ...validSelection, selectedAddonIds: { add_extras: [] } }]),
-    /at least 1 add-on/
+    /اختر 1 على الأقل من إضافات «إضافات»/
   );
   assert.throws(
     () =>
       price([
         { ...validSelection, selectedAddonIds: { add_extras: ['fries', 'drink', 'salad'] } },
       ]),
-    /at most 2 add-on/
+    /يمكنك اختيار 2 كحد أقصى من إضافات «إضافات»/
   );
   // maxSelect <= 0 means unlimited for add-ons.
   const unlimited: ProductAddonGroup = { ...extrasGroup, minSelect: 0, maxSelect: 0 };
@@ -415,5 +415,33 @@ test('branch override custom price and availability are honored', () => {
     offers: [],
   });
   assert.equal(pricedUnavailable.isAvailableInBranch, false);
-  assert.throws(() => price([validSelection], [], [unavailable]), /unavailable in branch/);
+  assert.throws(() => price([validSelection], [], [unavailable]), /غير متاح حالياً في فرع/);
+});
+
+test('missing required size errors in Arabic, never raw English (POS 2026-12-29)', async () => {
+  assert.throws(
+    () => price([{ productId: 'prd_1', quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} }]),
+    (err: unknown) => {
+      const message = err instanceof Error ? err.message : '';
+      assert.match(message, /اختر 1 على الأقل من «الحجم» لمنتج «برجر» قبل الإضافة/);
+      assert.doesNotMatch(message, /Select at least|option\(s\)|got/);
+      return true;
+    }
+  );
+  const { sanitizeUserMessage } = await import('../services/firebaseErrors');
+  assert.equal(
+    sanitizeUserMessage('for "الحجم" Select at least 1 option(s) from "بيتزا تونا" (got 0).'),
+    'اختر 1 على الأقل من «الحجم» لمنتج «بيتزا تونا» قبل الإضافة.'
+  );
+});
+
+test('POS asks for size/options in Arabic and sends selections to pricing', async () => {
+  const { readFileSync } = await import('node:fs');
+  const pos = readFileSync(new URL('../pages/org/sections/PosSection.tsx', import.meta.url), 'utf8');
+  assert.match(pos, /اختر الحجم والخيارات ثم أضف إلى سلة البيع/);
+  assert.match(pos, /pendingMissing/);
+  assert.match(pos, /selectedOptionChoices: x\.line\.selectedOptionChoices/);
+  assert.match(pos, /selectedAddonIds: x\.line\.selectedAddonIds/);
+  assert.doesNotMatch(pos, /selectedOptionChoices: \{\}, selectedAddonIds: \{\}/);
+  assert.doesNotMatch(pos, /err instanceof Error \? err\.message/);
 });
