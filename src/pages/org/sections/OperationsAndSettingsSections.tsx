@@ -37,6 +37,7 @@ import {
 } from '../../../utils/i18n';
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
+import { posPaymentLabel } from '../../../services/groceryPos';
 import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
 import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
 import { computeCustomerStats } from '../../../services/firestoreDataService';
@@ -686,7 +687,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                   </div>
                   <div className="mt-1 text-[11px] text-stone-400 flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
-                    <span className={ord.paymentStatus === 'failed' ? 'font-bold text-rose-600' : ord.paymentStatus === 'paid_test' ? 'font-bold text-emerald-600' : ''}>{PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}{ord.paymentStatus === 'failed' ? t(language, ' — لا تجهّز الطلب حتى يدفع العميل أو يختار الاستلام', ' — do not prepare until the customer pays') : ''}</span>
+                    <span className={ord.paymentStatus === 'failed' ? 'font-bold text-rose-600' : ord.paymentStatus === 'paid_test' || posPaymentLabel(ord.notes) ? 'font-bold text-emerald-600' : ''}>{posPaymentLabel(ord.notes)?.[language] ?? PAYMENT_STATUS_LABELS[ord.paymentStatus][language]}{ord.paymentStatus === 'failed' ? t(language, ' — لا تجهّز الطلب حتى يدفع العميل أو يختار الاستلام', ' — do not prepare until the customer pays') : ''}</span>
                     <span>·</span>
                     <span className="tabular-nums">{formatDateTime(ord.createdAt, language)}</span>
                   </div>

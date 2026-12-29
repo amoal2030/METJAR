@@ -11,7 +11,7 @@ import { formatCurrency, t } from '../../../utils/i18n';
 import { productBarcode, resolveBusinessType, stripBarcodeMarker } from '../../../services/businessTypes';
 import { stripAllergenMarker } from '../../../services/restaurantPlan';
 import {
-  adjustStockDescription, changeDue, isLowStock, isOutOfStock, parsePosMarker,
+  adjustStockDescription, changeDue, isLowStock, isOutOfStock, parsePosMarker, posPaymentLabel,
   posNotes, posTerms, productStock, productUnit, shiftTotals, smartSearchMatch,
   stripGroceryMarkers, unitLabel, type PosPayment,
 } from '../../../services/groceryPos';
@@ -439,7 +439,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         ...order.items.map((i) => `${i.productName} × ${i.quantity} — ${formatCurrency(i.lineTotal, org.currency, language)}`),
         ...(order.discountTotal > 0 ? [`خصم: -${formatCurrency(order.discountTotal, org.currency, language)}`] : []),
         `الإجمالي: ${formatCurrency(order.grandTotal, org.currency, language)}`,
-        parsePosMarker(order.notes)?.payment === 'card' ? 'الدفع: بطاقة' : 'الدفع: نقدي',
+        `الدفع: ${posPaymentLabel(order.notes)?.ar ?? 'نقدي مدفوع عند الكاشير'}`,
         new Date(order.createdAt).toLocaleString('ar-SA'),
       ],
       'شكراً لزيارتكم — موقعي الإلكتروني'

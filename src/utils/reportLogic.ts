@@ -1,4 +1,5 @@
 import { Order } from '../types/metjar';
+import { parsePosMarker } from '../services/groceryPos';
 
 /**
  * Report math, kept pure for regression tests.
@@ -116,9 +117,16 @@ export function percentChange(current: number, previous: number): number | null 
 
 // ------------------------------------------------------- payment filter
 
-export type ReportPaymentFilter = 'all' | 'cod' | 'electronic';
+export type ReportPaymentFilter = 'all' | 'cod' | 'electronic' | 'pos_cash' | 'pos_card';
 
-export function orderPaymentKind(order: Order): 'cod' | 'electronic' {
+/**
+ * POS sales ride in the COD order shape the rules require, but they
+ * are paid at the cashier — reports must not count them as unpaid
+ * cash-on-delivery (محمد 2026-12-29).
+ */
+export function orderPaymentKind(order: Order): 'cod' | 'electronic' | 'pos_cash' | 'pos_card' {
+  const marker = parsePosMarker(order.notes);
+  if (marker?.kind === 'sale') return marker.payment === 'card' ? 'pos_card' : 'pos_cash';
   return order.paymentMethod === 'cash_on_delivery' ? 'cod' : 'electronic';
 }
 
@@ -153,6 +161,8 @@ export interface DetailedReport {
   cancellationRate: number; // % of filtered orders
   cod: { orders: number; revenue: number };
   electronic: { orders: number; revenue: number };
+  posCash: { orders: number; revenue: number };
+  posCard: { orders: number; revenue: number };
   topProducts: RankedRow[];
   topCategories: RankedRow[];
   topCustomers: RankedRow[];
@@ -196,6 +206,8 @@ export function computeDetailedReport(
 
   const cod = { orders: 0, revenue: 0 };
   const electronic = { orders: 0, revenue: 0 };
+  const posCash = { orders: 0, revenue: 0 };
+  const posCard = { orders: 0, revenue: 0 };
   const products = new Map<string, RankedRow>();
   const categories = new Map<string, RankedRow>();
   const customers = new Map<string, RankedRow>();
@@ -226,7 +238,8 @@ export function computeDetailedReport(
   }
 
   for (const order of counted) {
-    const bucket = orderPaymentKind(order) === 'cod' ? cod : electronic;
+    const kind = orderPaymentKind(order);
+    const bucket = kind === 'cod' ? cod : kind === 'pos_cash' ? posCash : kind === 'pos_card' ? posCard : electronic;
     bucket.orders += 1;
     bucket.revenue += order.grandTotal;
 
@@ -277,6 +290,8 @@ export function computeDetailedReport(
     cancellationRate: orders.length > 0 ? (cancelledCount / orders.length) * 100 : 0,
     cod,
     electronic,
+    posCash,
+    posCard,
     topProducts: rank(products),
     topCategories: rank(categories),
     topCustomers: rank(customers),

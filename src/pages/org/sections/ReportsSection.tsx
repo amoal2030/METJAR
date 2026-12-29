@@ -181,6 +181,10 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       [t(language, 'دفع عند الاستلام (مبلغ)', 'COD amount'), report.cod.revenue],
       [t(language, 'دفع إلكتروني (طلبات)', 'Electronic orders'), report.electronic.orders],
       [t(language, 'دفع إلكتروني (مبلغ)', 'Electronic amount'), report.electronic.revenue],
+      [t(language, 'كاشير نقدي مدفوع (طلبات)', 'POS cash paid orders'), report.posCash.orders],
+      [t(language, 'كاشير نقدي مدفوع (مبلغ)', 'POS cash paid amount'), report.posCash.revenue],
+      [t(language, 'كاشير بطاقة مدفوعة (طلبات)', 'POS card paid orders'), report.posCard.orders],
+      [t(language, 'كاشير بطاقة مدفوعة (مبلغ)', 'POS card paid amount'), report.posCard.revenue],
       [t(language, 'مبيعات الفترة السابقة', 'Previous period sales'), prevReport.stats.totalRevenue],
       [t(language, 'طلبات الفترة السابقة', 'Previous period orders'), prevReport.stats.countedCount],
     ];
@@ -208,9 +212,13 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
         rows: filteredOrders.map((o) => [
           o.orderNumber, o.branchName, o.customerName, o.customerPhone,
           ORDER_STATUS_LABELS[o.status][language],
-          orderPaymentKind(o) === 'cod'
-            ? t(language, 'عند الاستلام', 'COD')
-            : t(language, 'إلكتروني', 'Electronic'),
+          orderPaymentKind(o) === 'pos_cash'
+            ? t(language, 'كاشير نقدي مدفوع', 'POS cash paid')
+            : orderPaymentKind(o) === 'pos_card'
+              ? t(language, 'كاشير بطاقة مدفوعة', 'POS card paid')
+              : orderPaymentKind(o) === 'cod'
+                ? t(language, 'عند الاستلام', 'COD')
+                : t(language, 'إلكتروني', 'Electronic'),
           o.grandTotal, formatDateTime(o.createdAt, language),
         ]),
         widths: [16, 18, 20, 16, 16, 14, 14, 22],
@@ -492,6 +500,8 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           <option value="all">{t(language, 'كل طرق الدفع', 'All payments')}</option>
           <option value="cod">{t(language, 'الدفع عند الاستلام', 'Cash on delivery')}</option>
           <option value="electronic">{t(language, 'الدفع الإلكتروني', 'Electronic payment')}</option>
+          <option value="pos_cash">{t(language, 'كاشير نقدي مدفوع', 'POS cash paid')}</option>
+          <option value="pos_card">{t(language, 'كاشير بطاقة مدفوعة', 'POS card paid')}</option>
         </select>
         {period === 'custom' ? (
           <div className="flex gap-2">
@@ -546,7 +556,7 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           label={t(language, 'دفع عند الاستلام', 'Cash on delivery')}
           value={`${report.cod.orders} · ${money(report.cod.revenue)}`}
@@ -558,6 +568,18 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           value={`${report.electronic.orders} · ${money(report.electronic.revenue)}`}
           icon={CreditCard}
           tone="charcoal"
+        />
+        <StatCard
+          label={t(language, 'كاشير نقدي مدفوع', 'POS cash paid')}
+          value={`${report.posCash.orders} · ${money(report.posCash.revenue)}`}
+          icon={CreditCard}
+          tone="gold"
+        />
+        <StatCard
+          label={t(language, 'كاشير بطاقة مدفوعة', 'POS card paid')}
+          value={`${report.posCard.orders} · ${money(report.posCard.revenue)}`}
+          icon={CreditCard}
+          tone="ink"
         />
         <StatCard
           label={t(language, 'ساعة الذروة', 'Peak hour')}

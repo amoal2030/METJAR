@@ -520,6 +520,29 @@ export function isPosOrder(notes: string | null | undefined): boolean {
   return parsePosMarker(notes) !== null;
 }
 
+/**
+ * Honest payment label for a POS order, from its marker. The stored
+ * order shape must stay unpaid_cod/cash_on_delivery (published rules
+ * require it at create), but a cashier sale IS paid — displaying
+ * «الدفع عند الاستلام (غير مدفوع)» for it is false (محمد
+ * 2026-12-29, order MJ-4EQGSTXE). Display only; never trusted for
+ * authorization, which the rules read from users/{uid}.
+ */
+export function posPaymentLabel(
+  notes: string | null | undefined
+): { ar: string; en: string } | null {
+  const marker = parsePosMarker(notes);
+  if (!marker) return null;
+  if (marker.kind === 'return') {
+    return marker.payment === 'card'
+      ? { ar: 'مرتجع كاشير — استرجاع بطاقة', en: 'POS return — card refund' }
+      : { ar: 'مرتجع كاشير — استرجاع نقدي', en: 'POS return — cash refund' };
+  }
+  return marker.payment === 'card'
+    ? { ar: 'بطاقة يدوية مدفوعة عند الكاشير', en: 'Manual card paid at POS' }
+    : { ar: 'نقدي مدفوع عند الكاشير', en: 'Cash paid at POS' };
+}
+
 /** Totals for a shift/drawer from POS orders of that shift. */
 export function shiftTotals(
   orders: Array<{ notes: string; grandTotal: number; status: string }>,

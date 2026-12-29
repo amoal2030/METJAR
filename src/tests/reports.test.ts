@@ -10,6 +10,7 @@ import {
   reportPeriodRange,
 } from '../utils/reportLogic';
 import { buildReportPrintHtml, buildXlsx, crc32 } from '../utils/reportExport';
+import { posPaymentLabel } from '../services/groceryPos';
 
 function order(partial: Partial<Order>): Order {
   return {
@@ -153,4 +154,23 @@ test('reports: clean A4 print document with org identity and chart', () => {
   assert.ok(html.includes('dir="rtl"'));
   assert.ok(html.includes('بيتزا تونا'));
   assert.ok(html.includes('class="bar"'));
+});
+
+
+test('reports: POS cash/card sales are paid at cashier, never COD unpaid', () => {
+  const cash = order({
+    id: 'pos-cash', grandTotal: 10,
+    notes: '[pos:cash|shift_1|sale] كاشير موقعي الإلكتروني — محمد — دفع نقدي عند الكاشير',
+  });
+  const card = order({
+    id: 'pos-card', grandTotal: 20,
+    notes: '[pos:card|shift_1|sale] كاشير موقعي الإلكتروني — محمد — دفع بطاقة عند الكاشير (يدوي)',
+  });
+  const report = computeDetailedReport([cash, card], catalog, { fromDate: '2026-12-01', toDate: '2026-12-26' });
+  assert.deepEqual(report.cod, { orders: 0, revenue: 0 });
+  assert.deepEqual(report.posCash, { orders: 1, revenue: 10 });
+  assert.deepEqual(report.posCard, { orders: 1, revenue: 20 });
+  assert.equal(posPaymentLabel(cash.notes)?.ar, 'نقدي مدفوع عند الكاشير');
+  assert.equal(posPaymentLabel(card.notes)?.ar, 'بطاقة يدوية مدفوعة عند الكاشير');
+  assert.equal(posPaymentLabel('طلب عادي'), null);
 });
