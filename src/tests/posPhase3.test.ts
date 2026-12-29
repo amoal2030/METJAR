@@ -387,3 +387,21 @@ test('prepared rules: pos.cashier, posPrivate and shifts present, unpublished no
   const phase3 = readFileSync('src/services/posPhase3.ts', 'utf8');
   assert.ok(!phase3.includes('managerPinHash:'));
 });
+
+test('manual live-test fixes: Z close first, invoice search replaceable, order type reset', () => {
+  const pos = readFileSync('src/pages/org/sections/PosSection.tsx', 'utf8');
+  // Z closing: local close happens before printing/cloud, both
+  // best-effort, and every outcome toasts in Arabic.
+  const closeAt = pos.indexOf('saveShiftLocal(null);');
+  const printAt = pos.indexOf('printed = printReceipt(');
+  assert.ok(closeAt > -1 && printAt > closeAt);
+  assert.ok(pos.includes('أُغلقت الوردية بتقفيل Z، لكن تعذّرت الطباعة'));
+  assert.ok(pos.includes('لا توجد وردية مفتوحة لإغلاقها'));
+  // Invoice search query is uncontrolled so text replacement always
+  // works, with a clear button.
+  assert.ok(pos.includes('ref={queryInputRef}'));
+  assert.ok(pos.includes('defaultValue=""'));
+  assert.ok(!pos.includes('value={filters.query}'));
+  // Order type resets after a sale (and after holding an invoice).
+  assert.ok((pos.match(/setOrderType\(orderTypeOptions\[0\]\.id\)/g) ?? []).length >= 2);
+});

@@ -752,3 +752,19 @@ test('customer converter and platform-admin rename rule widening', () => {
   assert.match(detail, /الموظفون المضافون/);
   assert.match(detail, /الفروع بالتفصيل/);
 });
+
+test('orderFromFirestore: pending serverTimestamp never flashes 1/1/1970', () => {
+  const stamp = '2026-12-29T18:00:00.000Z';
+  const pending = orderFromFirestore('ord_pending', 'org_1', {
+    orderNumber: 'MJ-PEND1234',
+    branchId: 'br_1', branchName: 'الفرع الرئيسي',
+    customerUid: 'uid_customer', customerName: 'عميل', customerPhone: '0500000000',
+    fulfillmentType: 'pickup', items: [],
+    subtotal: 10, discountTotal: 0, deliveryFee: 0, grandTotal: 10,
+    status: 'new', paymentStatus: 'unpaid_cod', paymentMethod: 'cash_on_delivery',
+    createdAt: null, updatedAt: null,
+    timeline: [{ status: 'new', timestamp: stamp, actorName: 'عميل', actorRole: 'customer', note: '' }],
+  });
+  assert.equal(pending.createdAt, stamp);
+  assert.equal(pending.updatedAt, stamp);
+});

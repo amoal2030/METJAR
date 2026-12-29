@@ -1952,9 +1952,26 @@ export function orderFromFirestore(id: string, orgId: string, data: DocumentData
         refundedAmount: typeof d.refundedAmount === 'number' ? d.refundedAmount : undefined,
       };
     })(),
-    createdAt: timestampToIso(d.createdAt),
-    updatedAt: timestampToIso(d.updatedAt),
-    timeline: Array.isArray(d.timeline) ? (d.timeline as Order['timeline']) : [],
+    // A just-created order arrives in the live snapshot with its
+    // serverTimestamp still pending (null), which timestampToIso
+    // reads as the epoch — invoices flashed 1/1/1970 during a sale
+    // (manual live test 2026-12-29). Fall back to the timeline's
+    // own ISO stamp, then to now, never to 1970.
+    ...(() => {
+      const timeline = Array.isArray(d.timeline) ? (d.timeline as Order['timeline']) : [];
+      const epoch = new Date(0).toISOString();
+      const created = timestampToIso(d.createdAt);
+      const firstStamp = timeline.find(
+        (entry) => typeof entry?.timestamp === 'string' && !Number.isNaN(Date.parse(entry.timestamp))
+      )?.timestamp;
+      const createdAt = created !== epoch ? created : (firstStamp ?? new Date().toISOString());
+      const updated = timestampToIso(d.updatedAt);
+      return {
+        createdAt,
+        updatedAt: updated !== epoch ? updated : createdAt,
+        timeline,
+      };
+    })(),
   };
 }
 

@@ -198,9 +198,9 @@ function rank(map: Map<string, RankedRow>, limit = 10): RankedRow[] {
     .slice(0, limit);
 }
 
-function bump(map: Map<string, RankedRow>, key: string, name: string, qty: number, revenue: number) {
+function bump(map: Map<string, RankedRow>, key: string, name: string, qty: number, revenue: number, sign: 1 | -1 = 1) {
   const row = map.get(key) ?? { name, orders: 0, qty: 0, revenue: 0 };
-  row.orders += 1;
+  row.orders += sign;
   row.qty += qty;
   row.revenue += revenue;
   map.set(key, row);
@@ -258,20 +258,25 @@ export function computeDetailedReport(
   for (const order of counted) {
     const kind = orderPaymentKind(order);
     const signed = orderSignedRevenue(order);
-    const sign = signed < 0 ? -1 : 1;
+    // A return invoice un-sells: it must subtract from order and
+    // piece counts alike, or a category reads «6 طلب · 4 قطعة»
+    // (manual live test 2026-12-29). Sign comes from the marker,
+    // not the revenue, so an unpaid credit sale (revenue 0 until
+    // settled) still counts its pieces as sold.
+    const sign: 1 | -1 = parsePosMarker(order.notes)?.kind === 'return' ? -1 : 1;
     const bucket = kind === 'cod' ? cod : kind === 'pos_cash' ? posCash : kind === 'pos_card' ? posCard : electronic;
     bucket.orders += 1;
     bucket.revenue += signed;
 
     const itemsQty = order.items.reduce((sum, item) => sum + item.quantity, 0) * sign;
-    bump(customers, order.customerPhone || order.customerName, order.customerName || order.customerPhone, itemsQty, signed);
-    bump(branches, order.branchId || order.branchName, order.branchName || '—', itemsQty, signed);
+    bump(customers, order.customerPhone || order.customerName, order.customerName || order.customerPhone, itemsQty, signed, sign);
+    bump(branches, order.branchId || order.branchName, order.branchName || '—', itemsQty, signed, sign);
 
     const seenProducts = new Set<string>();
     const seenCategories = new Set<string>();
     for (const item of order.items) {
       const productRow = products.get(item.productId) ?? { name: item.productName, orders: 0, qty: 0, revenue: 0 };
-      if (!seenProducts.has(item.productId)) { productRow.orders += 1; seenProducts.add(item.productId); }
+      if (!seenProducts.has(item.productId)) { productRow.orders += sign; seenProducts.add(item.productId); }
       productRow.qty += item.quantity * sign;
       productRow.revenue += item.lineTotal * sign;
       products.set(item.productId, productRow);
@@ -281,7 +286,7 @@ export function computeDetailedReport(
         name: categoryName.get(categoryId) ?? 'غير مصنّف',
         orders: 0, qty: 0, revenue: 0,
       };
-      if (!seenCategories.has(categoryId)) { categoryRow.orders += 1; seenCategories.add(categoryId); }
+      if (!seenCategories.has(categoryId)) { categoryRow.orders += sign; seenCategories.add(categoryId); }
       categoryRow.qty += item.quantity * sign;
       categoryRow.revenue += item.lineTotal * sign;
       categories.set(categoryId, categoryRow);

@@ -174,3 +174,23 @@ test('reports: POS cash/card sales are paid at cashier, never COD unpaid', () =>
   assert.equal(posPaymentLabel(card.notes)?.ar, 'بطاقة يدوية مدفوعة عند الكاشير');
   assert.equal(posPaymentLabel('طلب عادي'), null);
 });
+
+test('reports: a return un-sells orders and pieces alike (no «6 طلب · 4 قطعة»)', () => {
+  const sale = order({ id: 's1', notes: '[pos:cash|shift1|sale] كاشير موقعي الإلكتروني — محمد' });
+  const ret = order({
+    id: 'r1', notes: '[pos:cash|shift1|return|ord_s1] كاشير موقعي الإلكتروني — محمد',
+    items: [{
+      productId: 'prd_1', productName: 'بيتزا تونا', quantity: 1, unitBasePrice: 15,
+      optionsTotal: 0, addonsTotal: 0, discountPerUnit: 0, lineTotal: 15,
+      selectedOptions: [], selectedAddons: [],
+    }],
+    subtotal: 15, grandTotal: 15,
+  });
+  const report = computeDetailedReport([sale, ret], catalog, { fromDate: '2026-12-01', toDate: '2026-12-26' });
+  // Net: one order sold 2 pieces, one return took 1 back.
+  assert.equal(report.topCategories[0].orders, 0);
+  assert.equal(report.topCategories[0].qty, 1);
+  assert.equal(report.topCategories[0].revenue, 15);
+  assert.equal(report.topProducts[0].orders, 0);
+  assert.equal(report.topProducts[0].qty, 1);
+});

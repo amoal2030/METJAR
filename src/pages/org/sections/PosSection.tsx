@@ -653,7 +653,12 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     : 0;
   const expectedCardTotal = Math.round(((totals?.card ?? 0) - (totals?.cardReturns ?? 0)) * 100) / 100;
   const closeShift = async () => {
-    if (!shift || !totals) return;
+    if (!shift || !totals) {
+      showToast(t(language,
+        'لا توجد وردية مفتوحة لإغلاقها؛ افتح وردية أولاً.',
+        'No open shift to close; open a shift first.'), 'error');
+      return;
+    }
     if (countedCash.trim() === '' || countedCard.trim() === '') {
       showToast(t(language,
         'تقفيل Z يحتاج إدخال النقدي الفعلي في الدرج والشبكة الفعلية أولاً حتى يظهر العجز أو الزيادة.',
@@ -671,7 +676,15 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       countedCash: Number(countedCash) || 0,
       countedCard: Number(countedCard) || 0,
     });
-    printReceipt(
+    // Close FIRST, locally and unconditionally: printing and the
+    // cloud record are best-effort afterwards and must never leave
+    // the shift open with no message (manual live test 2026-12-29:
+    // two Z-close taps, shift stayed open, no toast).
+    saveShiftLocal(null);
+    setCountedCash(''); setCountedCard('');
+    let printed = false;
+    try {
+      printed = printReceipt(
       `${store.name} — تقفيل وردية Z`,
       [
         `الكاشير: ${shift.cashier}`,
@@ -696,13 +709,19 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       ],
       'موقعي الإلكتروني — تقفيل Z',
       { size: posSettings.invoiceSize }
-    );
+      );
+    } catch {
+      printed = false;
+    }
     // Save the Z record for cross-device history (prepared rules);
     // a denial never blocks closing — the printed Z is the truth
     // and the toast says plainly where the record lives.
     let savedCloud = true;
     try {
-      await saveShiftRecordDoc({
+      // A denied/offline Firestore write can hang instead of
+      // rejecting; the shift is already closed, so cap the wait.
+      await Promise.race([
+        saveShiftRecordDoc({
         id: shift.id,
         orgId: org.id,
         branchId: branch?.id ?? '',
@@ -723,17 +742,20 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         cardVariance: z.cardVariance,
         invoiceCount: totals.count,
         expensesJson: JSON.stringify(shiftExpenses),
-      });
+        }),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(() => reject(new Error('shift-record-timeout')), 5000)),
+      ]);
     } catch {
       savedCloud = false;
     }
-    saveShiftLocal(null);
-    setCountedCash(''); setCountedCard('');
     showToast(t(language,
-      savedCloud
-        ? `أُغلقت الوردية بتقفيل Z وحُفظ سجلها. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}، فرق الشبكة: ${varianceLabelAr(z.cardVariance, money)}.`
-        : `أُغلقت الوردية وطُبع تقفيل Z. سجل الوردية في السحابة يبدأ بعد اعتماد قواعد Firestore المجهّزة؛ احتفظ بالمطبوع. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}.`,
-      'Shift closed with Z report.'), savedCloud ? 'success' : 'info');
+      !printed
+        ? `أُغلقت الوردية بتقفيل Z، لكن تعذّرت الطباعة على هذا الجهاز. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}، فرق الشبكة: ${varianceLabelAr(z.cardVariance, money)}.`
+        : savedCloud
+          ? `أُغلقت الوردية بتقفيل Z وطُبع التقرير وحُفظ سجلها. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}، فرق الشبكة: ${varianceLabelAr(z.cardVariance, money)}.`
+          : `أُغلقت الوردية وطُبع تقفيل Z. سجل الوردية في السحابة يبدأ بعد اعتماد قواعد Firestore المجهّزة؛ احتفظ بالمطبوع. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}.`,
+      'Shift closed with Z report.'), printed && savedCloud ? 'success' : 'info');
   };
 
   const sell = () => {
@@ -867,6 +889,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       // until the cashier settles it, which completes it.
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
+      // Reset the order type too: a dine-in sale must not leave
+      // «محلي» selected with an empty table field surprising the
+      // next sale (manual live test 2026-12-29).
+      setOrderType(orderTypeOptions[0].id);
       setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount(''); setDueDate('');
       setCouponCode(''); setAppliedCoupon(null); setRedeemPointsInput(''); setAppliedRedeem(null);
       if (autoPrint) printSale(order);
@@ -915,6 +941,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       grandTotal,
     }, ...held]);
     setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
+    setOrderType(orderTypeOptions[0].id);
     setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount('');
     showToast(t(language, 'عُلّقت الفاتورة على هذا الجهاز؛ استرجعها من «الفواتير المعلقة».', 'Invoice held on this device.'), 'success');
     searchRef.current?.focus();
@@ -1973,6 +2000,7 @@ const InvoiceSearchCard: React.FC<{
   const { language } = useTheme();
   const { db } = usePlatform();
   const [filters, setFilters] = useState(EMPTY_INVOICE_FILTERS);
+  const queryInputRef = useRef<HTMLInputElement>(null);
   const [expandedId, setExpandedId] = useState('');
   const [refundPayment, setRefundPayment] = useState<'cash' | 'card'>('cash');
   const [returnQtys, setReturnQtys] = useState<Record<string, string>>({});
@@ -1997,9 +2025,25 @@ const InvoiceSearchCard: React.FC<{
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <div className="lg:col-span-2">
           <label className={labelClass}>{t(language, 'رقم الفاتورة / العميل / الجوال', 'Invoice no. / customer / phone')}</label>
-          <input className={inputClass} value={filters.query}
-            onChange={(e) => set({ query: e.target.value })}
-            placeholder="MJ-…" />
+          {/* Uncontrolled on purpose: a controlled value here could
+              refuse text replacement after the first entry when the
+              live orders subscription re-rendered mid-typing
+              (manual live test 2026-12-29). The DOM owns the text;
+              state only mirrors it for filtering. */}
+          <div className="flex gap-2">
+            <input ref={queryInputRef} className={inputClass} defaultValue=""
+              onChange={(e) => set({ query: e.target.value })}
+              placeholder="MJ-…" />
+            <button type="button"
+              onClick={() => {
+                if (queryInputRef.current) queryInputRef.current.value = '';
+                set({ query: '' });
+                queryInputRef.current?.focus();
+              }}
+              className="shrink-0 rounded-xl border border-stone-300 px-3 py-2.5 font-black dark:border-stone-700">
+              {t(language, 'مسح', 'Clear')}
+            </button>
+          </div>
         </div>
         <div>
           <label className={labelClass}>{t(language, 'من تاريخ', 'From')}</label>
