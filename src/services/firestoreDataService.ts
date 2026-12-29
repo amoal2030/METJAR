@@ -1008,6 +1008,81 @@ export async function saveProductDoc(product: Product): Promise<void> {
 }
 
 /**
+ * POS preflight (محمد 2026-12-29 18:23): cart «شاورما تست مع الجبن
+ * 11 + أصابع دجاج عادي (7 قطع) 28 = 39» was denied while the same
+ * first line alone and an 11+20+10 cart sold from the same account
+ * and branch. Every client-checkable create condition is identical
+ * across those carts; the one create input that can differ per
+ * product is the product DOCUMENT itself — isValidOrderCreate
+ * requires exists(products/{items[0].productId}) with the doc not
+ * explicitly hidden/unavailable. A product can sit in the local
+ * catalog cache (quota-interrupted import/photo run, partial
+ * re-import) while its Firestore doc is missing, so it shows
+ * sellable in POS yet order creation alone is denied. Verify every
+ * cart product's doc before the sale and re-save any missing one
+ * from the catalog copy (org manager / products.manage employee —
+ * the same write the products screen makes), so no cached-but-
+ * missing product can ever deny a cashier sale again. Verified ids
+ * are cached for the session so repeat sales cost no extra reads.
+ */
+export interface SaleProductDocIo {
+  exists: (product: Product) => Promise<boolean>;
+  save: (product: Product) => Promise<void>;
+}
+
+const verifiedSaleProductDocs = new Set<string>();
+
+export async function ensureSaleProductDocs(
+  products: Product[],
+  io?: SaleProductDocIo
+): Promise<string[]> {
+  const access: SaleProductDocIo = io ?? {
+    exists: async (product) => {
+      const db = requireDb();
+      const snap = await getDoc(
+        doc(db, 'organizations', product.orgId, 'products', product.id)
+      );
+      return snap.exists();
+    },
+    save: saveProductDoc,
+  };
+  const healed: string[] = [];
+  const seen = new Set<string>();
+  for (const product of products) {
+    const key = `${product.orgId}/${product.id}`;
+    if (seen.has(key) || verifiedSaleProductDocs.has(key)) continue;
+    seen.add(key);
+    let present = false;
+    try {
+      present = await access.exists(product);
+    } catch {
+      // A denied read (legacy product id outside isValidId, say)
+      // does not prove absence; fall through to the re-save, whose
+      // own result decides.
+      present = false;
+    }
+    if (!present) {
+      try {
+        await access.save(product);
+        healed.push(product.id);
+      } catch (error) {
+        const staged = tagErrorStage(
+          new Error(
+            `منتج «${product.name}» ظاهر في الكاشير لكن مستنده غير محفوظ في قاعدة البيانات، وتعذر إعادة حفظه بحسابك الحالي. افتح قسم المنتجات واحفظه من هناك ثم حاول البيع مجدداً. سلة البيع محفوظة كما هي.`
+          ),
+          'التحقق من منتجات الكاشير'
+        );
+        const code = firebaseErrorCode(error);
+        if (code) staged.code = code;
+        throw staged;
+      }
+    }
+    verifiedSaleProductDocs.add(key);
+  }
+  return healed;
+}
+
+/**
  * Automatic-photo save: update ONLY the image field with a lightweight
  * source URL. Rewriting the whole product document (and an audit log)
  * for each of ~188 products, with an embedded data URL inside, burned

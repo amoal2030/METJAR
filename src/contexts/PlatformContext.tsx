@@ -107,6 +107,7 @@ import {
   type OrganizationDeleteResult,
   orderDocumentId,
   orderNumberForDocumentId,
+  ensureSaleProductDocs,
   saveCustomerOrder,
   saveAuditLogDoc,
   saveDomainDoc,
@@ -2492,6 +2493,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       ],
     };
 
+    // POS preflight: a cart product cached locally but missing its
+    // Firestore doc shows sellable yet isValidOrderCreate denies
+    // the sale on exists(products/{id}) alone (محمد 2026-12-29
+    // 18:23, 11+28 cart). Re-save any missing product doc first.
+    if (input.posSale) {
+      await ensureSaleProductDocs(
+        input.cartItems
+          .map((item) => db.products.find((p) => p.id === item.productId && p.orgId === input.orgId))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      );
+    }
+
     // Real write first: no local success before Firestore accepts the
     // order, so the org dashboard subscription sees it live and it
     // survives refresh. A failure throws and the cart stays intact.
@@ -2519,9 +2532,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode; storefrontS
       // lengths and the sign-in provider are the remaining inputs).
       const shape = input.posSale && first
         ? ` [البند الأول: منتج ${first.productId}، أساس ${first.unitBasePrice} + خيارات ${first.optionsTotal} + إضافات ${first.addonsTotal} − خصم ${first.discountPerUnit} = ${first.lineTotal}، المجموع ${verified.subtotal}]` +
-          ` [بنود ${verified.items.length}، خصم كلي ${verified.discountTotal}، توصيل ${verified.deliveryFee}، إجمالي ${verified.grandTotal}، فرع ${branch.id}، ملاحظات ${order.notes.trim().length} حرفاً، اسم ${order.customerName.length}، جوال ${order.customerPhone.length}، دخول ${session.signInProvider ?? 'غير معروف'}، بريد موثق ${session.rawEmailVerified ? 'نعم' : 'لا'}]`
+          ` [بنود ${verified.items.length}: ${verified.items.map((i) => `${i.productId}=${i.lineTotal}`).join('، ')}، خصم كلي ${verified.discountTotal}، توصيل ${verified.deliveryFee}، إجمالي ${verified.grandTotal}، فرع ${branch.id}، ملاحظات ${order.notes.trim().length} حرفاً، اسم ${order.customerName.length}، جوال ${order.customerPhone.length}، دخول ${session.signInProvider ?? 'غير معروف'}، بريد موثق ${session.rawEmailVerified ? 'نعم' : 'لا'}]`
         : '';
-      const message = input.posSale ? `${base}${diagnosticSuffixAr(error, 'إنشاء الطلب')}${shape}` : base;
+      // Diagnostic FIRST: a long toast can be cropped in a
+      // screenshot, and the stage/code are the part that must
+      // survive (محمد 2026-12-29 18:23: denial message arrived
+      // with no visible stage despite the published diagnostic).
+      const message = input.posSale
+        ? `${diagnosticSuffixAr(error, 'إنشاء الطلب').trim()} ${base}${shape}`
+        : base;
       const staged = tagErrorStage(new Error(message), errorStageAr(error) ?? 'إنشاء الطلب');
       const code = firebaseErrorCode(error);
       if (code) staged.code = code;

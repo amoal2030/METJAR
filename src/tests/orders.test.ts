@@ -197,3 +197,68 @@ test('POS sale path: denied pre-read of a new order falls through to create; lif
   assert.match(pos, /current = await updateOrderStatus\(org\.id, order\.id, 'confirming', 'بيع كاشير', current\)/);
   assert.match(pos, /current = await updateOrderStatus\(org\.id, order\.id, 'completed', 'بيع كاشير — استلم العميل', current\)/);
 });
+
+test('POS cart 11+28=39: missing product doc is re-saved before the sale, diagnostic first', async () => {
+  // محمد 2026-12-29 18:23: «شاورما تست مع الجبن 11 + أصابع دجاج
+  // عادي (7 قطع) 28 = 39» denied after the 18:22 rules publish,
+  // while 11 alone and 11+20+10 sold from the same account/branch,
+  // and the denial message showed no stage. The published bundle
+  // DOES carry the diagnostic (verified in the live asset); it sat
+  // after the long Arabic base, so a cropped toast hid it — the
+  // stage now leads the message. The per-product create input is
+  // the product document itself (exists(products/{id})): a product
+  // cached locally with a missing Firestore doc shows sellable yet
+  // denies creation, so the sale preflight re-saves it first.
+  const { ensureSaleProductDocs } = await import('../services/firestoreDataService');
+  const { verifyAndBuildOrderPricing } = await import('../services/pricingEngine');
+  const base = {
+    orgId: 'org_39', description: '', imageDataUrl: null, categoryId: 'cat_1',
+    isAvailable: true, isVisibleInStore: true, optionGroupIds: [], addonGroupIds: [],
+    createdAt: '2026-12-29T00:00:00.000Z',
+  };
+  const cheese = { ...base, id: 'prd_cheese39', name: 'شاورما تست مع الجبن', basePrice: 11 };
+  const fingers = { ...base, id: 'prd_fingers39', name: 'أصابع دجاج عادي (7 قطع)', basePrice: 28 };
+  const branch39 = {
+    id: 'br_39', orgId: 'org_39', name: 'مجد', address: '', phone: '0500000000',
+    workingHours: '', status: 'open' as const, supportsPickup: true,
+    supportsDelivery: false, deliveryFee: 0, createdAt: base.createdAt,
+  };
+  const priced = verifyAndBuildOrderPricing({
+    orgId: 'org_39', branch: branch39, fulfillmentType: 'pickup',
+    cartItems: [
+      { productId: cheese.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+      { productId: fingers.id, quantity: 1, selectedOptionChoices: {}, selectedAddonIds: {} },
+    ],
+    products: [cheese, fingers], optionGroups: [], addonGroups: [],
+    overrides: [], offers: [], branches: [branch39],
+  });
+  assert.deepEqual(priced.items.map((i) => i.lineTotal), [11, 28]);
+  assert.equal(priced.subtotal, 39);
+  assert.equal(priced.grandTotal, 39);
+  // Cheese doc present, fingers doc missing: only fingers is healed.
+  const saved: string[] = [];
+  const healed = await ensureSaleProductDocs([cheese, fingers], {
+    exists: async (p) => p.id === cheese.id,
+    save: async (p) => { saved.push(p.id); },
+  });
+  assert.deepEqual(healed, [fingers.id]);
+  assert.deepEqual(saved, [fingers.id]);
+  // Second sale in the session: verified docs cost no reads/writes.
+  let reads = 0;
+  const healedAgain = await ensureSaleProductDocs([cheese, fingers], {
+    exists: async () => { reads += 1; return true; },
+    save: async () => { throw new Error('must not save'); },
+  });
+  assert.deepEqual(healedAgain, []);
+  assert.equal(reads, 0);
+  // Wiring + diagnostic-first + legacy product-id rules.
+  const context = fs.readFileSync(path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'), 'utf8');
+  assert.match(context, /if \(input\.posSale\) \{\s*await ensureSaleProductDocs\(/);
+  assert.match(context, /diagnosticSuffixAr\(error, 'إنشاء الطلب'\)\.trim\(\)\} \$\{base\}/);
+  const pos = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/org/sections/PosSection.tsx'), 'utf8');
+  assert.match(pos, /showToast\(suffix \? `\$\{suffix\} \$\{base\}` : base, 'error'\)/);
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  assert.match(rules, /function isValidLegacyDocId\(id\)/);
+  assert.match(rules, /allow get: if isValidLegacyDocId\(productId\)/);
+  assert.match(rules, /allow create: if isValidLegacyDocId\(productId\)/);
+});

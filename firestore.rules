@@ -39,6 +39,20 @@ service cloud.firestore {
         id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    // Legacy product doc ids may predate the isValidId charset
+    // (dots/Arabic from early imports). Order creation already
+    // accepts them (isValidOrderCreate), so product read/write and
+    // branch-override productId must too — otherwise the POS
+    // preflight re-save and stock sync for such a product are
+    // denied while it shows sellable (محمد 2026-12-29 18:23).
+    // A slash can never be a doc-id segment.
+    function isValidLegacyDocId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[^/]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -388,7 +402,7 @@ service cloud.firestore {
         data.id == overrideId &&
         data.orgId == orgId &&
         isValidId(data.branchId) &&
-        isValidId(data.productId) &&
+        isValidLegacyDocId(data.productId) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/branches/$(data.branchId)) &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/products/$(data.productId)) &&
         data.isAvailable is bool &&
@@ -1214,13 +1228,13 @@ service cloud.firestore {
       }
 
       match /products/{productId} {
-        allow get: if isValidId(productId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
+        allow get: if isValidLegacyDocId(productId) && (isOrgActive(orgId) || isOrgStaffOrAdmin(orgId));
         allow list: if isOrgActive(orgId) || isOrgStaffOrAdmin(orgId);
-        allow create: if isValidId(productId) &&
+        allow create: if isValidLegacyDocId(productId) &&
           isOrgActive(orgId) &&
           (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage')) &&
           isValidProduct(incoming(), orgId, productId);
-        allow update: if isValidId(productId) &&
+        allow update: if isValidLegacyDocId(productId) &&
           isOrgActive(orgId) &&
           (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage') ||
             // Stock sync (محمد 2026-12-27): an employee who confirms
@@ -1233,7 +1247,7 @@ service cloud.firestore {
           incoming().id == existing().id &&
           incoming().orgId == existing().orgId &&
           incoming().createdAt == existing().createdAt;
-        allow delete: if isValidId(productId) &&
+        allow delete: if isValidLegacyDocId(productId) &&
           (isPlatformAdmin() || (isOrgActive(orgId) &&
             (isOrgManager(orgId) || employeeHasPermission(orgId, 'products.manage'))));
       }

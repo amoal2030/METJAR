@@ -425,8 +425,9 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     } catch (err) {
       const base = stagedMessageAr(err)
         ?? mapFirebaseErrorToArabic(err, 'تعذر إتمام البيع؛ راجع السلة وخيارات المنتجات ثم حاول مجدداً.');
-      const suffix = base.includes('مرحلة:') ? '' : diagnosticSuffixAr(err, stageAr);
-      showToast(`${base}${suffix}`, 'error');
+      // Stage first so it survives a cropped toast screenshot.
+      const suffix = base.includes('مرحلة:') ? '' : diagnosticSuffixAr(err, stageAr).trim();
+      showToast(suffix ? `${suffix} ${base}` : base, 'error');
     } finally {
       setSelling(false);
     }
