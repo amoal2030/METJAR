@@ -1859,3 +1859,80 @@ test('12. POS phase 2: mixed/credit/return markers, suppliers & purchases (prepa
     ...productData, name: 'Renamed by inventory',
   }));
 });
+
+test('13. POS phase 3: cashier-only customers, manager PIN private doc, shift Z records (prepared rules)', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users', 'emp_cashier_uid'), {
+      uid: 'emp_cashier_uid', email: 'cashier@metjar.test', name: 'Cashier Only',
+      role: 'employee', organizationId: 'org_a', branchIds: ['br_1'],
+      permissions: ['pos.cashier', 'orders.view', 'orders.update_status'],
+      isActive: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const cashierDb = testEnv.authenticatedContext('emp_cashier_uid', {
+    email: 'cashier@metjar.test', email_verified: false,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const mgrDb = testEnv.authenticatedContext('mgr_a_uid', {
+    email: 'mgr-a@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const custDb = testEnv.authenticatedContext('cust_google_uid', {
+    email: 'cust-google@metjar.test', email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+
+  // Manual customer by the cashier employee; a customer cannot.
+  const customer = {
+    id: 'cust_manual_1', orgId: 'org_a', uid: 'cust_manual_1',
+    name: 'عميل يدوي', phone: '0555123456', lastAddress: '',
+    ordersCount: 0, totalSpent: 0, lastOrderAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  };
+  await assertSucceeds(setDoc(
+    doc(cashierDb, 'organizations', 'org_a', 'customers', 'cust_manual_1'), customer
+  ));
+  await assertSucceeds(getDocs(collection(cashierDb, 'organizations', 'org_a', 'customers')));
+  await assertFails(setDoc(
+    doc(custDb, 'organizations', 'org_a', 'customers', 'cust_manual_2'),
+    { ...customer, id: 'cust_manual_2', uid: 'cust_manual_2' }
+  ));
+
+  // Manager PIN hash: manager writes, cashier reads to verify,
+  // cashier/customer can never write it.
+  const pinDoc = {
+    id: 'settings', orgId: 'org_a',
+    managerPinHash: 'pbkdf2$120000$aa$bb', updatedAt: new Date().toISOString(),
+  };
+  await assertSucceeds(setDoc(doc(mgrDb, 'organizations', 'org_a', 'posPrivate', 'settings'), pinDoc));
+  await assertSucceeds(getDoc(doc(cashierDb, 'organizations', 'org_a', 'posPrivate', 'settings')));
+  await assertFails(setDoc(doc(cashierDb, 'organizations', 'org_a', 'posPrivate', 'settings'),
+    { ...pinDoc, managerPinHash: 'pbkdf2$120000$cc$dd' }));
+  await assertFails(getDoc(doc(custDb, 'organizations', 'org_a', 'posPrivate', 'settings')));
+
+  // Shift Z record: cashier creates, nobody updates, customer denied.
+  const shift = {
+    id: 'shift_z1', orgId: 'org_a', branchId: 'br_1', cashier: 'Cashier Only',
+    openedAt: new Date().toISOString(), closedAt: new Date().toISOString(),
+    openingCash: 100, sales: 500, cashSales: 300, cardSales: 200,
+    returns: 0, expenses: 20, expectedCash: 380, expectedCard: 200,
+    countedCash: 375, countedCard: 200, cashVariance: -5, cardVariance: 0,
+    invoiceCount: 9, expensesJson: '[]',
+  };
+  await assertSucceeds(setDoc(doc(cashierDb, 'organizations', 'org_a', 'shifts', 'shift_z1'), shift));
+  await assertSucceeds(getDocs(collection(mgrDb, 'organizations', 'org_a', 'shifts')));
+  await assertFails(updateDoc(doc(mgrDb, 'organizations', 'org_a', 'shifts', 'shift_z1'), { countedCash: 380 }));
+  await assertFails(setDoc(doc(custDb, 'organizations', 'org_a', 'shifts', 'shift_fake'),
+    { ...shift, id: 'shift_fake' }));
+
+  // Invitation carrying pos.cashier validates under prepared rules.
+  await assertSucceeds(setDoc(doc(mgrDb, 'invitations', 'inv_cashier_1'), {
+    organizationId: 'org_a', organizationName: 'Org org_a',
+    invitedEmail: 'new-cashier@metjar.test', invitedName: 'New Cashier',
+    targetRole: 'employee', branchIds: ['br_1'],
+    permissions: ['pos.cashier', 'orders.view', 'orders.update_status'],
+    status: 'pending', createdByUid: 'mgr_a_uid', createdByName: 'Manager A',
+    createdAt: serverTimestamp(), expiresAt: futureTimestamp(),
+  }));
+});

@@ -60,6 +60,12 @@ export const PERMISSION_LABELS: Record<
     descAr: 'الاطلاع على إحصائيات المبيعات. يتطلب أيضاً صلاحية «استقبال وعرض الطلبات» لأن التقارير تُبنى من الطلبات.',
     descEn: 'Access sales analytics. Also requires the View Orders permission, since reports are built from orders.',
   },
+  'pos.cashier': {
+    ar: 'كاشير فقط',
+    en: 'Cashier Only',
+    descAr: 'يرى نقطة البيع والفواتير والوردية فقط، دون المنتجات والتقارير وإعدادات المتجر. تُفعَّل معها صلاحيتا عرض الطلبات وتغيير حالتها لأن البيع يحتاجهما.',
+    descEn: 'Sees the POS, invoices and shift only — no products, reports or store setup. View/update orders come with it because selling needs them.',
+  },
 };
 
 export function formatCurrency(amount: number, currency = 'SAR', lang: Language = 'ar'): string {

@@ -135,6 +135,7 @@ function asPalette(v: unknown): StoreThemePalette {
       : {}),
     ...(typeof p.designJson === 'string' ? { designJson: p.designJson } : {}),
     ...(typeof p.siteJson === 'string' ? { siteJson: p.siteJson } : {}),
+    ...(typeof p.posJson === 'string' ? { posJson: p.posJson } : {}),
   };
 }
 
@@ -2470,6 +2471,7 @@ const STAFF_PERMISSION_KEYS: StaffPermissionKey[] = [
   'products.manage',
   'inventory.manage',
   'reports.view',
+  'pos.cashier',
 ];
 
 /**
@@ -3219,7 +3221,7 @@ export async function activateTemplateRequest(
       // Activating a paid look must not wipe the owner's website
       // sections, which live in the store palette map.
       ...(palette
-        ? { palette: { ...palette, ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}) } }
+        ? { palette: { ...palette, ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}), ...(store.palette.posJson ? { posJson: store.palette.posJson } : {}) } }
         : {}),
       // Published rules do not yet allow templateConfig.layout;
       // carry the shape inside palette (owner-only templateConfig)
@@ -3469,3 +3471,129 @@ export const subscribePurchases = (
   onData: (items: Purchase[]) => void,
   onError: ErrorHandler
 ) => subscribeSubcollection(orgId, 'purchases', purchaseFromFirestore, onData, onError);
+
+/* ---------------- POS phase 3: customers, PIN, shift records ----------------
+ * Manual customer: the published rules already let the org manager
+ * create a customer record; a cashier employee needs the prepared
+ * rules widening (pos.cashier) — until محمد approves publishing,
+ * the UI reports that honestly. The record id doubles as uid
+ * (rules require a valid uid); if that person later orders from
+ * the storefront with Google they get their own uid record, and
+ * loyalty/credit follow the phone number either way.
+ * Manager PIN hash: private `posPrivate/settings` doc (prepared
+ * rules: manager writes, org staff read to verify) — never the
+ * public store palette. Closed-shift Z records: prepared `shifts`
+ * subcollection, saved best-effort so a denial never blocks
+ * closing the drawer. */
+
+export function customerToFirestore(customer: CustomerRecord): Record<string, unknown> {
+  return {
+    id: customer.id,
+    orgId: customer.orgId,
+    uid: customer.uid ?? customer.id,
+    name: customer.name.trim().slice(0, 120),
+    phone: customer.phone.trim().slice(0, 32),
+    lastAddress: customer.lastAddress.trim().slice(0, 300),
+    ordersCount: Math.max(0, Math.floor(customer.ordersCount) || 0),
+    totalSpent: Math.max(0, Math.round(customer.totalSpent * 100) / 100 || 0),
+    lastOrderAt: customer.lastOrderAt || new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function saveCustomerDoc(customer: CustomerRecord): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', customer.orgId, 'customers', customer.id),
+    customerToFirestore(customer)
+  );
+}
+
+export interface PosPrivateSettings {
+  managerPinHash: string;
+  updatedAt: string;
+}
+
+/** Null when unset OR when the prepared rules are not published yet. */
+export async function fetchPosPrivateSettings(
+  orgId: string
+): Promise<PosPrivateSettings | null> {
+  const db = requireDb();
+  const snap = await getDoc(doc(db, 'organizations', orgId, 'posPrivate', 'settings'));
+  if (!snap.exists()) return null;
+  const d = snap.data() as Raw;
+  return {
+    managerPinHash: asString(d.managerPinHash),
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
+export async function savePosPrivateSettings(
+  orgId: string,
+  managerPinHash: string
+): Promise<void> {
+  const db = requireDb();
+  await setDoc(doc(db, 'organizations', orgId, 'posPrivate', 'settings'), {
+    id: 'settings',
+    orgId,
+    managerPinHash: managerPinHash.slice(0, 512),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export interface ShiftRecord {
+  id: string;
+  orgId: string;
+  branchId: string;
+  cashier: string;
+  openedAt: string;
+  closedAt: string;
+  openingCash: number;
+  sales: number;
+  cashSales: number;
+  cardSales: number;
+  returns: number;
+  expenses: number;
+  expectedCash: number;
+  expectedCard: number;
+  countedCash: number;
+  countedCard: number;
+  cashVariance: number;
+  cardVariance: number;
+  invoiceCount: number;
+  expensesJson: string;
+}
+
+export function shiftRecordToFirestore(record: ShiftRecord): Record<string, unknown> {
+  const money = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+  return {
+    id: record.id,
+    orgId: record.orgId,
+    branchId: record.branchId.slice(0, 128),
+    cashier: record.cashier.trim().slice(0, 120),
+    openedAt: record.openedAt.slice(0, 64),
+    closedAt: record.closedAt.slice(0, 64),
+    openingCash: money(record.openingCash),
+    sales: money(record.sales),
+    cashSales: money(record.cashSales),
+    cardSales: money(record.cardSales),
+    returns: money(record.returns),
+    expenses: money(record.expenses),
+    expectedCash: money(record.expectedCash),
+    expectedCard: money(record.expectedCard),
+    countedCash: money(record.countedCash),
+    countedCard: money(record.countedCard),
+    cashVariance: money(record.cashVariance),
+    cardVariance: money(record.cardVariance),
+    invoiceCount: Math.max(0, Math.floor(record.invoiceCount) || 0),
+    expensesJson: record.expensesJson.slice(0, 8000),
+  };
+}
+
+export async function saveShiftRecordDoc(record: ShiftRecord): Promise<void> {
+  const db = requireDb();
+  await setDoc(
+    doc(db, 'organizations', record.orgId, 'shifts', record.id),
+    shiftRecordToFirestore(record)
+  );
+}

@@ -51,6 +51,7 @@ import { SiteContentSection } from './sections/SiteContentSection';
 import { MobileAppSection } from './sections/MobileAppSection';
 import { AutoPrintWatcher, PosSection } from './sections/PosSection';
 import { posTerms } from '../../services/groceryPos';
+import { CASHIER_ONLY_SECTIONS, isCashierOnly } from '../../services/posPhase3';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
@@ -111,7 +112,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'banners', labelAr: 'البنرات', labelEn: 'Banners', icon: ImageIcon, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'staff', labelAr: 'الموظفون', labelEn: 'Staff', icon: Users, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'permissions', labelAr: 'الصلاحيات', labelEn: 'Permissions', icon: Shield, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
-      { id: 'pos', labelAr: posTerms(profile.id).titleAr, labelEn: 'POS Cashier', icon: ScanBarcode, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin || (hasPermission('orders.view') && hasPermission('products.manage')) },
+      { id: 'pos', labelAr: posTerms(profile.id).titleAr, labelEn: 'POS Cashier', icon: ScanBarcode, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin || hasPermission('pos.cashier') || (hasPermission('orders.view') && hasPermission('products.manage')) },
       { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', badgeCount: newOrdersCount, allowed: isOrgAdmin || hasPermission('orders.view') },
       { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Layers, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
       { id: 'payment', labelAr: 'الدفع', labelEn: 'Payments', icon: CreditCard, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
@@ -124,11 +125,19 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'org_settings', labelAr: 'إعدادات المؤسسة', labelEn: 'Organization Settings', icon: Settings, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
       { id: 'help_center', labelAr: 'مركز المساعدة', labelEn: 'Help Center', icon: LifeBuoy, groupAr: 'المساعدة', groupEn: 'Help', allowed: true },
     ];
+    // Cashier-only employee (POS phase 3): POS (with its shift) +
+    // invoices + help only — no home, products, reports or setup,
+    // whatever else was ticked; the preset is the whole role.
+    if (isCashierOnly(session?.role, session?.permissions ?? [])) {
+      return items.filter((i) => CASHIER_ONLY_SECTIONS.includes(i.id));
+    }
     return items.filter((i) => i.allowed);
-  }, [isOrgAdmin, hasPermission, newOrdersCount, org?.businessType]);
+  }, [isOrgAdmin, hasPermission, newOrdersCount, org?.businessType, session?.role, session?.permissions]);
 
   const [activeSection, setActiveSection] = useState<string>('home');
-  const currentSection = navItems.some((n) => n.id === activeSection) ? activeSection : 'home';
+  const currentSection = navItems.some((n) => n.id === activeSection)
+    ? activeSection
+    : (navItems[0]?.id ?? 'home');
 
   if (!org || !store) {
     // Recoverable state, not a dead end: the account is signed in but its

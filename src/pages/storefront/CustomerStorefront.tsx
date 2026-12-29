@@ -42,6 +42,10 @@ import {
   optionGroupBounds,
 } from '../../services/pricingEngine';
 import { primaryBranchId } from '../../services/branchAvailability';
+import {
+  couponUses, decodePosSettings, evaluateCoupon, findCouponByHash,
+  hashCouponCode, loyaltyNoteSuffix, pointsForAmount, type PosCoupon,
+} from '../../services/posPhase3';
 import { subscriptionState } from '../../services/subscription';
 import { electronicCheckoutAvailable, paymentServerEnabled, serverCheckoutAvailable, type TestPaymentOutcome } from '../../services/paymentGateway';
 import { createServerPayment, initMoyasarIntentForm, verifyServerPayment, type ServerPaymentIntent } from '../../services/paymentServerClient';
@@ -238,6 +242,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
+  // Coupon (POS phase 3): code checked against its stored hash;
+  // the discount rides extraDiscount into the verified order.
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ coupon: PosCoupon; discount: number } | null>(null);
   const [deliveryAreaName, setDeliveryAreaName] = useState('');
   const [payChoice, setPayChoice] = useState<'cod' | 'electronic'>('cod');
   const [testOutcome, setTestOutcome] = useState<TestPaymentOutcome>('paid_test');
@@ -918,6 +926,30 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     (sum, item) => sum + item.unitEstimatedPrice * item.quantity,
     0
   );
+  const posSettings = decodePosSettings(store.palette.posJson);
+  const couponDiscount = appliedCoupon
+    ? Math.min(appliedCoupon.discount, cartSubtotalEstimate)
+    : 0;
+  const applyStoreCoupon = async () => {
+    if (!couponCode.trim()) {
+      showToast(t(language, 'اكتب كود الكوبون أولاً.', 'Enter the coupon code first.'), 'error');
+      return;
+    }
+    const coupon = findCouponByHash(posSettings.coupons, await hashCouponCode(couponCode));
+    if (!coupon) {
+      showToast(t(language, 'كود الكوبون غير صحيح أو غير موجود.', 'Coupon code not found.'), 'error');
+      return;
+    }
+    const uses = couponUses(db.orders.filter((o) => o.orgId === org.id), coupon.id);
+    const result = evaluateCoupon(
+      coupon, cartSubtotalEstimate, uses, new Date().toISOString().slice(0, 10)
+    );
+    if (!result.ok) { showToast(result.errorAr, 'error'); return; }
+    setAppliedCoupon({ coupon, discount: result.discount });
+    showToast(t(language,
+      `طُبّق كوبون «${coupon.label}» بخصم ${formatCurrency(result.discount, org.currency, language)}.`,
+      'Coupon applied.'), 'success');
+  };
   const deliveryAreas = activeBranch
     ? areasForBranch(decodeSiteContent(store.palette.siteJson).deliveryAreas, activeBranch.id)
     : [];
@@ -942,6 +974,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     if (areaError) {
       setCheckoutError(areaError);
       showToast(areaError, 'error');
+      return;
+    }
+    if (appliedCoupon && payChoice === 'electronic' && serverCheckoutAvailable(store.paymentGateway)) {
+      // The payment server prices the order itself and does not
+      // know coupons yet; never charge the customer full price
+      // after showing them a coupon discount.
+      const message = t(language,
+        'الكوبون يعمل مع الدفع عند الاستلام حالياً؛ غيّر طريقة الدفع أو أزل الكوبون حتى لا تُحسب عليك القيمة كاملة.',
+        'Coupons currently work with cash on delivery; change payment method or remove the coupon.');
+      setCheckoutError(message);
+      showToast(message, 'error');
       return;
     }
     setPlacingOrder(true);
@@ -987,7 +1030,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         customerPhone,
         customerAddress: selectedArea && fulfillmentType === 'delivery'
           ? `حي ${selectedArea.name} — ${customerAddress}` : customerAddress,
-        notes: orderNotes,
+        notes: (orderNotes + loyaltyNoteSuffix({
+          pointsEarned: pointsForAmount(
+            Math.max(0, cartSubtotalEstimate - couponDiscount), posSettings
+          ),
+          couponId: appliedCoupon?.coupon.id,
+          couponDiscount: couponDiscount || undefined,
+        })).slice(0, 500),
+        extraDiscount: couponDiscount || undefined,
         deliveryFeeOverride: selectedArea && fulfillmentType === 'delivery' ? selectedArea.fee : undefined,
         paymentMethod: payChoice === 'electronic' ? 'moyasar_test' : 'cash_on_delivery',
         testPaymentOutcome: payChoice === 'electronic' ? testOutcome : undefined,
@@ -1001,6 +1051,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       });
       setLastPlacedOrder(order);
       setCart([]);
+      setCouponCode('');
+      setAppliedCoupon(null);
       setCartOpen(false);
       setTrackingQuery(order.orderNumber);
       setTrackingOpen(true);
@@ -3126,6 +3178,34 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             </div>
                           </div>
                         )}
+                        {posSettings.coupons.some((c) => c.isActive) && (
+                          appliedCoupon ? (
+                            <div className="flex items-center gap-2 text-sm">
+                              <span className="rounded-full bg-emerald-100 px-3 py-1.5 font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                                {appliedCoupon.coupon.label}: -{formatCurrency(couponDiscount, org.currency, language)}
+                              </span>
+                              <button type="button"
+                                onClick={() => { setAppliedCoupon(null); setCouponCode(''); }}
+                                className="rounded-lg border border-rose-300 px-3 py-1.5 font-black text-rose-700">
+                                {t(language, 'إزالة الكوبون', 'Remove coupon')}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                placeholder={t(language, 'كود الكوبون (إن وجد)', 'Coupon code (if any)')}
+                                value={couponCode}
+                                onChange={(e) => setCouponCode(e.target.value)}
+                                className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                              />
+                              <button type="button" onClick={() => void applyStoreCoupon()}
+                                className="shrink-0 rounded-lg bg-store-primary px-4 py-2 text-sm font-black text-store-on-primary">
+                                {t(language, 'تطبيق', 'Apply')}
+                              </button>
+                            </div>
+                          )
+                        )}
                         <input
                           type="text"
                           placeholder={t(language, 'ملاحظات على الطلب (اختياري)', 'Order Notes (optional)')}
@@ -3144,13 +3224,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                             <span>{t(language, 'المجموع الفرعي', 'Subtotal')}</span>
                             <span className="font-mono-num">{formatCurrency(cartSubtotalEstimate, org.currency, language)}</span>
                           </div>
+                          {couponDiscount > 0 && (
+                            <div className="flex justify-between font-bold text-emerald-700">
+                              <span>{t(language, 'خصم الكوبون', 'Coupon discount')}</span>
+                              <span className="font-mono-num">-{formatCurrency(couponDiscount, org.currency, language)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between">
                             <span>{t(language, 'رسوم التوصيل', 'Delivery Fee')}</span>
                             <span className="font-mono-num">{formatCurrency(deliveryEstimate, org.currency, language)}</span>
                           </div>
                           <div className="flex justify-between font-bold text-sm pt-1 border-t border-stone-200 dark:border-stone-800">
                             <span>{t(language, 'الإجمالي المتوقع', 'Estimated Total')}</span>
-                            <span className="font-mono-num">{formatCurrency(cartSubtotalEstimate + deliveryEstimate, org.currency, language)}</span>
+                            <span className="font-mono-num">{formatCurrency(Math.max(0, cartSubtotalEstimate - couponDiscount) + deliveryEstimate, org.currency, language)}</span>
                           </div>
                         </div>
                       </form>

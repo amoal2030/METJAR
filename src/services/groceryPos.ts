@@ -558,6 +558,13 @@ export interface PosMarker {
   itemDiscountTotal?: number;
   /** Credit (آجل) due date YYYY-MM-DD; absent = no agreed date. */
   dueDate?: string;
+  /** Phase-3 extras; absent on legacy markers. */
+  pointsEarned?: number;
+  pointsRedeemed?: number;
+  couponId?: string;
+  couponDiscount?: number;
+  /** A line price was manually edited at the cashier (PIN-gated). */
+  priceEdited?: boolean;
 }
 
 /** Rules cap order notes at 500 chars (isValidOrderCreate). */
@@ -593,6 +600,11 @@ export function posNotes(marker: PosMarker, extra = ''): string {
     markerNum(marker.cardAmount) ? `pk=${markerNum(marker.cardAmount)}` : '',
     markerNum(marker.itemDiscountTotal) ? `id=${markerNum(marker.itemDiscountTotal)}` : '',
     marker.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(marker.dueDate) ? `due=${marker.dueDate}` : '',
+    marker.pointsEarned ? `lp=${Math.floor(marker.pointsEarned)}` : '',
+    marker.pointsRedeemed ? `lr=${Math.floor(marker.pointsRedeemed)}` : '',
+    marker.couponId ? `cp=${marker.couponId.replace(/[|;\]]/g, '').slice(0, 64)}` : '',
+    markerNum(marker.couponDiscount) ? `cd=${markerNum(marker.couponDiscount)}` : '',
+    marker.priceEdited ? 'pe=1' : '',
   ].filter(Boolean).join(';');
   const tailSegments = [
     marker.ofOrder ? segment(marker.ofOrder, 64) : '',
@@ -635,6 +647,11 @@ export function parsePosMarker(notes: string | null | undefined): PosMarker | nu
     else if (key === 'pk' && Number.isFinite(num) && num > 0) marker.cardAmount = num;
     else if (key === 'id' && Number.isFinite(num) && num > 0) marker.itemDiscountTotal = num;
     else if (key === 'due' && /^\d{4}-\d{2}-\d{2}$/.test(value)) marker.dueDate = value;
+    else if (key === 'lp' && Number.isFinite(num) && num > 0) marker.pointsEarned = Math.floor(num);
+    else if (key === 'lr' && Number.isFinite(num) && num > 0) marker.pointsRedeemed = Math.floor(num);
+    else if (key === 'cp' && value) marker.couponId = value.slice(0, 64);
+    else if (key === 'cd' && Number.isFinite(num) && num > 0) marker.couponDiscount = num;
+    else if (key === 'pe' && value === '1') marker.priceEdited = true;
   }
   return marker;
 }

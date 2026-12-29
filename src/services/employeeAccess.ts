@@ -33,6 +33,15 @@ export function employeeHomeVisibility(
     };
   }
   const has = (perm: StaffPermissionKey) => role === 'employee' && permissions.includes(perm);
+  // Cashier-only (POS phase 3): no home cards at all — the POS and
+  // invoices are the whole job; sales totals/products/reports hide.
+  if (has('pos.cashier')) {
+    return {
+      setupSteps: false, salesTotal: false, branchesCard: false,
+      customersCard: false, productsCard: false, recentOrders: true,
+      reportsCard: false, inventoryCard: false,
+    };
+  }
   const canReport = has('reports.view') && has('orders.view');
   return {
     setupSteps: false,

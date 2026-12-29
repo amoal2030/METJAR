@@ -11,7 +11,9 @@ export type StaffPermissionKey =
   | 'products.view'
   | 'products.manage'
   | 'inventory.manage'
-  | 'reports.view';
+  | 'reports.view'
+  /** Cashier-only employee (POS phase 3): POS + invoices + shift only. */
+  | 'pos.cashier';
 
 export type OrderStatus =
   | 'new'
@@ -65,6 +67,11 @@ export interface StoreThemePalette {
    * team/doctors, facilities, gallery, FAQ, contact — for every
    * business type, saved by the org manager in the palette map. */
   siteJson?: string;
+  /** POS phase-3 settings (encodePosSettings): invoice editor,
+   * VAT/CR numbers, loyalty rates, coupon terms (hashes only),
+   * discount limit, UI scale. Public-safe by design; the manager
+   * PIN hash never rides here. */
+  posJson?: string;
 }
 
 export interface Organization {

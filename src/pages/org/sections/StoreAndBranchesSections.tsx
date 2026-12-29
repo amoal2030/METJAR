@@ -751,10 +751,12 @@ export const StoreProfileSection: React.FC<{
               ...paletteToSave,
               designJson: encodeDesign(design, 'classic'),
               ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}),
+              ...(store.palette.posJson ? { posJson: store.palette.posJson } : {}),
             }
           : {
               ...paletteToSave,
               ...(store.palette.siteJson ? { siteJson: store.palette.siteJson } : {}),
+              ...(store.palette.posJson ? { posJson: store.palette.posJson } : {}),
             },
         suggestedPalettes: suggestions,
         activeSuggestionIndex: suggestionIdx,

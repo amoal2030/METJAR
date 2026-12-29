@@ -217,6 +217,10 @@ export interface CartSelectionInput {
    * for the whole line quantity. Folded into the line's
    * discountPerUnit so the rules line equation stays exact. */
   itemDiscount?: number;
+  /** POS only (phase 3, PIN-gated in the UI): manual unit price for
+   * this line, replacing the catalog/offer unit price. Folded into
+   * base/discountPerUnit so the rules line equation stays exact. */
+  unitPriceOverride?: number;
 }
 
 function assertSelectionCount(params: {
@@ -467,7 +471,20 @@ export function verifyAndBuildOrderPricing(params: {
       if (unitBasePrice < 0) unitBasePrice = 0;
     }
 
-    const unitFinal = priced.discountedPrice;
+    let unitFinal = priced.discountedPrice;
+    // Manual price edit (POS phase 3): the cashier's unit price wins
+    // over catalog + offer. Above the priced unit, the difference
+    // folds into the base price; below it, into discountPerUnit —
+    // either way qty*(base+options+addons-discountPerUnit) stays
+    // exactly the edited line total the rules check.
+    if (typeof input.unitPriceOverride === 'number' &&
+        Number.isFinite(input.unitPriceOverride) && input.unitPriceOverride >= 0) {
+      const override = round2(input.unitPriceOverride);
+      if (override > unitFinal) {
+        unitBasePrice = round2(unitBasePrice + (override - unitFinal));
+      }
+      unitFinal = override;
+    }
 
     // Rules cap items[0].quantity at 999 (isValidOrderCreate); a
     // larger cashier quantity is split into <=999 lines so the
@@ -487,7 +504,9 @@ export function verifyAndBuildOrderPricing(params: {
         unitBasePrice,
         optionsTotal,
         addonsTotal,
-        discountPerUnit: priced.discountPerUnit,
+        discountPerUnit: Math.max(0, round2(
+          unitBasePrice + optionsTotal + addonsTotal - unitFinal
+        )),
         lineTotal: round2(unitFinal * chunkQty),
         selectedOptions,
         selectedAddons,

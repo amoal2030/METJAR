@@ -41,6 +41,7 @@ import {
   subscribeOrgAppointments,
 } from '../../../services/firestoreDataService';
 import { allBranchesOptionLabel, employeeCanSeeBranch, visibleBranchesForSession } from '../../../services/employeeAccess';
+import { computePosPhase3Report } from '../../../services/posPhase3';
 
 const ORDER_FLOW: OrderStatus[] = [
   'new', 'confirming', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'completed', 'cancelled',
@@ -146,6 +147,12 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
     () => computeAppointmentsReport(appointments, { branchId, range }),
     [appointments, branchId, range]
   );
+  // Phase 3: net profit from recorded costs, total tax, least
+  // selling, per-cashier sales — same filtered period as above.
+  const phase3 = useMemo(
+    () => computePosPhase3Report(filteredOrders, catalog.products, org.id),
+    [filteredOrders, catalog.products, org.id]
+  );
 
   const money = (value: number) => formatCurrency(value, org.currency, language);
   const periodLabel = t(
@@ -185,6 +192,10 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
       [t(language, 'كاشير نقدي مدفوع (مبلغ)', 'POS cash paid amount'), report.posCash.revenue],
       [t(language, 'كاشير بطاقة مدفوعة (طلبات)', 'POS card paid orders'), report.posCard.orders],
       [t(language, 'كاشير بطاقة مدفوعة (مبلغ)', 'POS card paid amount'), report.posCard.revenue],
+      [t(language, 'صافي الربح (بعد التكلفة والضريبة)', 'Net profit (after cost & tax)'), phase3.netProfit],
+      [t(language, 'إجمالي تكلفة البضاعة المباعة', 'Cost of goods sold'), phase3.costTotal],
+      [t(language, 'إجمالي الضريبة في الفواتير', 'Total invoice tax'), phase3.taxTotal],
+      [t(language, 'نسبة تغطية التكلفة ٪', 'Cost coverage %'), phase3.costCoveragePercent],
       [t(language, 'مبيعات الفترة السابقة', 'Previous period sales'), prevReport.stats.totalRevenue],
       [t(language, 'طلبات الفترة السابقة', 'Previous period orders'), prevReport.stats.countedCount],
     ];
@@ -277,6 +288,31 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
         widths: [18, 14, 16],
       },
     ];
+    sheets.push(
+      {
+        name: t(language, 'أقل مبيعاً', 'Least selling'),
+        headers: [
+          t(language, terms.itemsAr, terms.itemsEn), t(language, 'كمية', 'Qty'),
+          t(language, 'مبيعات', 'Sales'),
+        ],
+        rows: phase3.leastSelling.map((row) => [row.name, row.qty, row.revenue]),
+        widths: [34, 14, 16],
+      },
+      {
+        name: t(language, 'مبيعات الكاشير', 'Per-cashier sales'),
+        headers: [
+          t(language, 'الكاشير', 'Cashier'), t(language, 'فواتير', 'Invoices'),
+          t(language, 'مبيعات', 'Sales'), t(language, 'نقدي', 'Cash'),
+          t(language, 'شبكة', 'Card'), t(language, 'آجل غير مسدد', 'Unpaid credit'),
+          t(language, 'مرتجعات', 'Returns'), t(language, 'خصومات', 'Discounts'),
+        ],
+        rows: phase3.perCashier.map((row) => [
+          row.cashier, row.invoices, row.sales, row.cash, row.card,
+          row.creditPending, row.returns, row.discounts,
+        ]),
+        widths: [24, 12, 16, 16, 16, 16, 16, 16],
+      }
+    );
     if (isHospital) {
       sheets.push({
         name: t(language, 'مواعيد', 'Appointments'),
@@ -343,6 +379,8 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           label: t(language, 'إلغاءات', 'Cancellations'),
           value: `${report.cancelledCount} (${report.cancellationRate.toFixed(1)}٪)`,
         },
+        { label: t(language, 'صافي الربح', 'Net profit'), value: money(phase3.netProfit) },
+        { label: t(language, 'إجمالي الضريبة', 'Total tax'), value: money(phase3.taxTotal) },
       ],
       series: report.series,
       seriesTitle: report.seriesGranularity === 'month'
@@ -368,6 +406,16 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           title: t(language, 'الفروع', 'Branches'),
           headers: [t(language, 'الفرع', 'Branch'), t(language, 'طلبات', 'Orders'), t(language, 'مبيعات', 'Sales')],
           rows: report.topBranches.map((row) => [row.name, row.orders, money(row.revenue)]),
+        },
+        {
+          title: t(language, 'الأقل مبيعاً', 'Least selling'),
+          headers: [t(language, terms.itemsAr, terms.itemsEn), t(language, 'كمية', 'Qty'), t(language, 'مبيعات', 'Sales')],
+          rows: phase3.leastSelling.map((row) => [row.name, row.qty, money(row.revenue)]),
+        },
+        {
+          title: t(language, 'مبيعات كل كاشير', 'Per-cashier sales'),
+          headers: [t(language, 'الكاشير', 'Cashier'), t(language, 'فواتير', 'Invoices'), t(language, 'مبيعات', 'Sales'), t(language, 'نقدي', 'Cash'), t(language, 'شبكة', 'Card')],
+          rows: phase3.perCashier.map((row) => [row.cashier, row.invoices, money(row.sales), money(row.cash), money(row.card)]),
         },
         ...(isHospital
           ? [{
@@ -660,6 +708,92 @@ export const ReportsSection: React.FC<{ org: Organization }> = ({ org }) => {
           )}
         </div>
       )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label={t(language, `صافي الربح بعد التكلفة والضريبة (تغطية التكلفة ${phase3.costCoveragePercent}٪)`, `Net profit after cost & tax (cost coverage ${phase3.costCoveragePercent}%)`)}
+          value={money(phase3.netProfit)}
+          icon={TrendingUp}
+          tone="gold"
+        />
+        <StatCard
+          label={t(language, 'تكلفة البضاعة المباعة', 'Cost of goods sold')}
+          value={money(phase3.costTotal)}
+          icon={ShoppingBag}
+          tone="ink"
+        />
+        <StatCard
+          label={t(language, 'إجمالي الضريبة في فواتير الكاشير', 'Total tax on cashier invoices')}
+          value={money(phase3.taxTotal)}
+          icon={BarChart3}
+          tone="charcoal"
+        />
+        <StatCard
+          label={t(language, 'مبيعات بلا تكلفة مسجلة (ربحها غير محسوب)', 'Sales without recorded cost (profit excluded)')}
+          value={money(phase3.costMissingRevenue)}
+          icon={TrendingDown}
+          tone="ink"
+        />
+      </div>
+      {phase3.costMissingRevenue > 0 && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {t(language,
+            'صافي الربح محسوب فقط من الأصناف التي لها سعر تكلفة مسجل في نموذج المنتج؛ أكمل أسعار التكلفة لتصبح النسبة 100٪ والربح كاملاً.',
+            'Net profit covers only items with a recorded cost price; complete cost prices for full coverage.')}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
+          <h3 className="text-base font-bold mb-3">{t(language, 'الأقل مبيعاً', 'Least selling')}</h3>
+          {phase3.leastSelling.length === 0 ? (
+            <p className="text-xs text-stone-500">{t(language, 'لا منتجات بعد.', 'No products yet.')}</p>
+          ) : (
+            <div className="space-y-2">
+              {phase3.leastSelling.map((row) => (
+                <div key={row.productId} className="flex items-center justify-between gap-3 text-sm py-2 border-b border-stone-100 dark:border-stone-800 last:border-0">
+                  <span className="font-medium truncate">
+                    {row.name}
+                    {row.qty === 0 && (
+                      <span className="ms-2 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                        {t(language, 'لم يُبع', 'never sold')}
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono-num text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                    {row.qty} {t(language, 'قطعة', 'items')} · {money(row.revenue)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
+          <h3 className="text-base font-bold mb-3">{t(language, 'مبيعات كل كاشير', 'Per-cashier sales')}</h3>
+          {phase3.perCashier.length === 0 ? (
+            <p className="text-xs text-stone-500">{t(language, 'ستظهر بعد أول بيع من الكاشير في هذه الفترة.', 'Will appear after the first cashier sale in this period.')}</p>
+          ) : (
+            <div className="space-y-2">
+              {phase3.perCashier.map((row) => (
+                <div key={row.cashier} className="py-2 border-b border-stone-100 dark:border-stone-800 last:border-0 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold truncate">{row.cashier}</span>
+                    <span className="font-mono-num text-xs whitespace-nowrap">
+                      {row.invoices} {t(language, 'فاتورة', 'invoices')} · {money(row.sales)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-stone-500">
+                    {t(language, 'نقدي', 'Cash')} {money(row.cash)} · {t(language, 'شبكة', 'Card')} {money(row.card)}
+                    {row.creditPending > 0 ? ` · ${t(language, 'آجل غير مسدد', 'unpaid credit')} ${money(row.creditPending)}` : ''}
+                    {row.returns > 0 ? ` · ${t(language, 'مرتجعات', 'returns')} ${money(row.returns)}` : ''}
+                    {row.discounts > 0 ? ` · ${t(language, 'خصومات', 'discounts')} ${money(row.discounts)}` : ''}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {rankedList(

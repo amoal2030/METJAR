@@ -7,12 +7,14 @@
  * change: tax/discounts fold into order lines (pricingEngine) and
  * type/table/payment-split ride in the POS marker (groceryPos).
  */
+import QRCode from 'qrcode';
 import type { BusinessTypeId } from './businessTypes';
 import {
   parsePosMarker, posOrderTypeLabel, posPaymentLabel,
   type PosOrderType,
 } from './groceryPos';
 import type { Order } from '../types/metjar';
+import type { InvoicePaperSize, PosSettings } from './posPhase3';
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -263,13 +265,24 @@ export function ordersToAutoPrint(
  * order + its POS marker: type/table, items, discounts, tax inside
  * the total, delivery fee, grand total, payment split.
  */
+export interface ReceiptOptions {
+  /** Invoice-editor settings (phase 3); absent = legacy receipt. */
+  settings?: PosSettings;
+  storeName?: string;
+}
+
 export function orderReceiptLines(
   order: Order,
-  money: (n: number) => string
+  money: (n: number) => string,
+  options: ReceiptOptions = {}
 ): string[] {
   const marker = parsePosMarker(order.notes);
   const typeLabel = posOrderTypeLabel(order.notes);
+  const settings = options.settings;
   const lines: string[] = [];
+  if (settings?.vatNumber) lines.push(`الرقم الضريبي: ${settings.vatNumber}`);
+  if (settings?.crNumber) lines.push(`السجل التجاري: ${settings.crNumber}`);
+  lines.push(`رقم الفاتورة: ${order.orderNumber}`);
   if (typeLabel) lines.push(`نوع الطلب: ${typeLabel.ar}`);
   else if (order.fulfillmentType === 'delivery') {
     lines.push(`توصيل: ${order.customerAddress}`);
@@ -288,7 +301,7 @@ export function orderReceiptLines(
     );
   }
   lines.push('—');
-  const taxAmount = marker?.taxAmount ?? 0;
+  const taxAmount = settings && !settings.showTax ? 0 : (marker?.taxAmount ?? 0);
   if (taxAmount > 0) {
     // Stored subtotal is tax-inclusive gross (tax folded in lines).
     lines.push(`المجموع قبل الضريبة: ${money(round2(order.subtotal - taxAmount))}`);
@@ -309,10 +322,21 @@ export function orderReceiptLines(
   if (order.deliveryFee > 0) {
     lines.push(`رسوم التوصيل: ${money(order.deliveryFee)}`);
   }
+  if ((marker?.couponDiscount ?? 0) > 0) {
+    lines.push(`منه خصم كوبون: -${money(marker!.couponDiscount!)}`);
+  }
   lines.push(`الإجمالي: ${money(order.grandTotal)}`);
+  if ((marker?.pointsRedeemed ?? 0) > 0) {
+    lines.push(`نقاط مستبدلة: ${marker!.pointsRedeemed}`);
+  }
+  if ((marker?.pointsEarned ?? 0) > 0) {
+    lines.push(`نقاط مكتسبة من هذه الفاتورة: ${marker!.pointsEarned}`);
+  }
   const payment = posPaymentLabel(order.notes);
   lines.push(`الدفع: ${payment?.ar ?? (order.fulfillmentType === 'delivery' ? 'الدفع عند الاستلام' : 'الدفع عند الاستلام من الفرع')}`);
   lines.push(new Date(order.createdAt).toLocaleString('ar-SA'));
+  if (settings?.returnPolicy) lines.push(`سياسة الاسترجاع: ${settings.returnPolicy}`);
+  if (settings?.welcomeMessage) lines.push(settings.welcomeMessage);
   return lines;
 }
 
@@ -326,19 +350,42 @@ const escHtml = (s: string): string =>
  * browser still shows its print dialog unless the device uses
  * kiosk/silent printing). Returns false when printing is impossible.
  */
-export function printReceipt(title: string, lines: string[], footer: string): boolean {
+export interface PrintReceiptOptions {
+  /** Thermal 58/80mm or A4 (invoice editor, phase 3). */
+  size?: InvoicePaperSize;
+  /** QR data URL printed under the lines (invoice verification). */
+  qrDataUrl?: string;
+  fontScale?: number;
+}
+
+export function printReceipt(
+  title: string,
+  lines: string[],
+  footer: string,
+  options: PrintReceiptOptions = {}
+): boolean {
   if (typeof document === 'undefined') return false;
+  const size = options.size ?? '80';
+  const widthCss = size === 'a4' ? '190mm' : size === '58' ? '52mm' : '72mm';
+  const baseFont = size === 'a4' ? 15 : size === '58' ? 12 : 13;
+  const fontPx = Math.round(baseFont * (options.fontScale ?? 1));
+  const pageCss = size === 'a4'
+    ? '@page{size:A4;margin:12mm}'
+    : `@page{size:${size}mm auto;margin:2mm}`;
+  const qr = options.qrDataUrl && options.qrDataUrl.startsWith('data:image/')
+    ? `<div style="text-align:center;margin-top:10px"><img src="${options.qrDataUrl}" alt="QR" style="width:${size === '58' ? 96 : 128}px;height:${size === '58' ? 96 : 128}px"></div>`
+    : '';
   const html =
     `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">` +
-    `<title>${escHtml(title)}</title><style>` +
-    `body{font-family:system-ui,sans-serif;padding:16px;color:#171512}` +
-    `h1{font-size:18px;text-align:center}table{width:100%;border-collapse:collapse;font-size:14px}` +
+    `<title>${escHtml(title)}</title><style>${pageCss}` +
+    `body{font-family:system-ui,sans-serif;padding:8px;color:#171512;width:${widthCss};margin:0 auto}` +
+    `h1{font-size:${fontPx + 4}px;text-align:center}table{width:100%;border-collapse:collapse;font-size:${fontPx}px}` +
     `td{padding:4px 0;border-bottom:1px dashed #ccc}` +
-    `footer{text-align:center;color:#666;font-size:12px;margin-top:12px}` +
+    `footer{text-align:center;color:#666;font-size:${Math.max(10, fontPx - 2)}px;margin-top:12px}` +
     `@media print{body{padding:0}}</style></head><body>` +
     `<h1>${escHtml(title)}</h1><table>` +
     lines.map((l) => `<tr><td>${escHtml(l)}</td></tr>`).join('') +
-    `</table><footer>${escHtml(footer)}</footer></body></html>`;
+    `</table>${qr}<footer>${escHtml(footer)}</footer></body></html>`;
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.position = 'fixed';
@@ -357,4 +404,46 @@ export function printReceipt(title: string, lines: string[], footer: string): bo
   };
   document.body.appendChild(frame);
   return true;
+}
+
+
+/**
+ * Print one order's invoice with the invoice-editor settings:
+ * paper size, VAT/CR lines, tax toggle, welcome/return policy and
+ * an optional QR carrying the invoice facts (store, number, total,
+ * tax, VAT number, date) for verification. QR failure never blocks
+ * printing the invoice itself.
+ */
+export async function printOrderReceipt(params: {
+  order: Order;
+  storeName: string;
+  money: (n: number) => string;
+  settings?: PosSettings;
+  titlePrefix?: string;
+}): Promise<boolean> {
+  const { order, storeName, money, settings } = params;
+  const lines = orderReceiptLines(order, money, { settings, storeName });
+  let qrDataUrl: string | undefined;
+  if (settings?.showQr) {
+    try {
+      const marker = parsePosMarker(order.notes);
+      qrDataUrl = await QRCode.toDataURL(
+        [
+          storeName,
+          settings.vatNumber ? `VAT:${settings.vatNumber}` : '',
+          `Invoice:${order.orderNumber}`,
+          `Total:${order.grandTotal.toFixed(2)}`,
+          marker?.taxAmount ? `Tax:${marker.taxAmount.toFixed(2)}` : '',
+          order.createdAt,
+        ].filter(Boolean).join('\n'),
+        { width: 256, margin: 1 }
+      );
+    } catch { qrDataUrl = undefined; }
+  }
+  return printReceipt(
+    `${storeName} — ${params.titlePrefix ?? 'فاتورة'} ${order.orderNumber}`,
+    lines,
+    settings?.welcomeMessage ?? 'شكراً لزيارتكم — موقعي الإلكتروني',
+    { size: settings?.invoiceSize ?? '80', qrDataUrl }
+  );
 }

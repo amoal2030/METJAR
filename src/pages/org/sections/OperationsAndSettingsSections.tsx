@@ -40,7 +40,12 @@ import { allowedOrderTransitions } from '../../../services/orderStatus';
 import { parsePosMarker, posOrderTypeLabel, posPaymentLabel } from '../../../services/groceryPos';
 import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
 import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
-import { computeCustomerStats } from '../../../services/firestoreDataService';
+import { computeCustomerStats, saveCustomerDoc } from '../../../services/firestoreDataService';
+import {
+  CASHIER_ONLY_PERMISSIONS, creditAccounts, decodePosSettings,
+  loyaltyBalance, phoneKey,
+} from '../../../services/posPhase3';
+import { generateId } from '../../../services/storageService';
 import {
   ConfirmDeleteModal,
   PendingDelete,
@@ -59,6 +64,7 @@ const ALL_PERMISSIONS: StaffPermissionKey[] = [
   'products.manage',
   'inventory.manage',
   'reports.view',
+  'pos.cashier',
 ];
 
 const ORDER_FLOW: OrderStatus[] = [
@@ -333,7 +339,11 @@ export const StaffSection: React.FC<{ org: Organization }> = ({ org }) => {
                     checked={permissions.includes(perm)}
                     onChange={(e) =>
                       setPermissions(
-                        e.target.checked ? [...permissions, perm] : permissions.filter((p) => p !== perm)
+                        e.target.checked
+                          ? perm === 'pos.cashier'
+                            ? [...new Set([...permissions, ...CASHIER_ONLY_PERMISSIONS])]
+                            : [...permissions, perm]
+                          : permissions.filter((p) => p !== perm)
                       )
                     }
                     className="mt-0.5"
@@ -488,6 +498,26 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void updateStaffAccount(org.id, st.id, { permissions: [...CASHIER_ONLY_PERMISSIONS] })
+                    .then(() => showToast(t(language,
+                      `أصبح «${st.name}» كاشيراً فقط: يرى نقطة البيع والفواتير والوردية فقط، دون منتجات أو تقارير.`,
+                      'Employee is now cashier-only.'), 'success'))
+                    .catch((err) => showToast(err instanceof Error ? err.message : 'Error', 'error'));
+                }}
+                className="rounded-xl bg-[#C9A227] px-4 py-2.5 text-sm font-black text-[#171512]"
+              >
+                {t(language, 'اجعله كاشيراً فقط', 'Make cashier-only')}
+              </button>
+              {st.permissions.includes('pos.cashier') && (
+                <span className="rounded-full bg-[#FAF3DC] px-3 py-1.5 text-xs font-black text-[#8A6508] dark:bg-stone-800">
+                  {t(language, 'كاشير فقط الآن: نقطة البيع والفواتير والوردية', 'Cashier-only now: POS, invoices & shift')}
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {ALL_PERMISSIONS.map((perm) => {
                 const enabled = st.permissions.includes(perm);
@@ -504,9 +534,14 @@ export const PermissionsSection: React.FC<{ org: Organization }> = ({ org }) => 
                       type="checkbox"
                       checked={enabled}
                       onChange={() => {
+                        // Cashier-only needs orders.view +
+                        // orders.update_status to ring a sale under
+                        // the published rules; ticking it pulls both in.
                         const nextPerms = enabled
                           ? st.permissions.filter((p) => p !== perm)
-                          : [...st.permissions, perm];
+                          : perm === 'pos.cashier'
+                            ? [...new Set([...st.permissions, ...CASHIER_ONLY_PERMISSIONS])]
+                            : [...st.permissions, perm];
                         void updateStaffAccount(org.id, st.id, { permissions: nextPerms })
                           .then(() =>
                             showToast(t(language, 'تم تحديث الصلاحية.', 'Permission updated.'), 'success')
@@ -838,6 +873,11 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
 export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
   const { language } = useTheme();
   const { db } = usePlatform();
+  const { showToast } = useToast();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [saving, setSaving] = useState(false);
   // Stored ordersCount/totalSpent stay zero by design (a customer may
   // never write their own stats), so derive both from the org's live
   // orders instead of displaying the stored zeros.
@@ -849,58 +889,156 @@ export const CustomersSection: React.FC<{ org: Organization }> = ({ org }) => {
       ),
     [db.customers, db.orders, org.id]
   );
-
-  const heading = (
-    <div>
-      <h2 className="text-lg font-bold">{t(language, 'العملاء', 'Customers')}</h2>
-      <p className="text-xs text-stone-500">
-        {t(language, 'من اشترى منك من قبل: أسماؤهم وأرقامهم وكم طلبوا وأنفقوا.', 'People who have bought from you: their names, phone numbers, orders, and spending.')}
-      </p>
-    </div>
+  const orgOrders = useMemo(
+    () => db.orders.filter((o) => o.orgId === org.id),
+    [db.orders, org.id]
   );
+  const accounts = useMemo(
+    () => creditAccounts(db.orders, org.id, new Date().toISOString().slice(0, 10)),
+    [db.orders, org.id]
+  );
+  const store = db.stores.find((st) => st.orgId === org.id);
+  const posSettings = decodePosSettings(store?.palette.posJson);
 
-  if (customers.length === 0) {
-    return (
-      <div className="space-y-4">
-        {heading}
-        <EmptyState
-          icon={Users}
-          title={t(language, 'لا يوجد عملاء بعد', 'No customers yet')}
-          description={t(language, 'سيظهر عملاؤك هنا تلقائياً بعد أول طلب حقيقي من متجرك، دون أن تحتاج لإضافتهم بنفسك.', 'Your customers will appear here automatically after their first real order from your store; you do not need to add them yourself.')}
-        />
-      </div>
-    );
-  }
+  const addCustomer = async () => {
+    if (name.trim().length < 2) {
+      showToast(t(language, 'اكتب اسم العميل.', 'Enter the customer name.'), 'error');
+      return;
+    }
+    if (phone.replace(/[^0-9]/g, '').length < 9) {
+      showToast(t(language, 'اكتب رقم جوال صحيحاً للعميل.', 'Enter a valid mobile.'), 'error');
+      return;
+    }
+    const existing = customers.find((c) => phoneKey(c.phone) === phoneKey(phone));
+    if (existing) {
+      showToast(t(language,
+        `هذا الجوال محفوظ أصلاً باسم «${existing.name}» حتى لا يتكرر العميل.`,
+        'This mobile is already saved.'), 'info');
+      return;
+    }
+    setSaving(true);
+    try {
+      const id = generateId('cust');
+      await saveCustomerDoc({
+        id, orgId: org.id, uid: id,
+        name: name.trim(), phone: phone.trim(), lastAddress: address.trim(),
+        ordersCount: 0, totalSpent: 0, lastOrderAt: new Date().toISOString(),
+      });
+      showToast(t(language, `أُضيف العميل «${name.trim()}» وحُفظ.`, 'Customer added.'), 'success');
+      setName(''); setPhone(''); setAddress('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر حفظ العميل؛ حاول مجدداً.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2.5 text-sm outline-none focus:border-[#C9A227]';
 
   return (
     <div className="space-y-4">
-      {heading}
-      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
-            <th className="py-3 px-4 text-start">{t(language, 'العميل', 'Customer')}</th>
-            <th className="py-3 px-4 text-start">{t(language, 'رقم الجوال', 'Phone')}</th>
-            <th className="py-3 px-4 text-start">{t(language, 'آخر عنوان', 'Last Address')}</th>
-            <th className="py-3 px-4 text-start">{t(language, 'عدد الطلبات', 'Orders')}</th>
-            <th className="py-3 px-4 text-end">{t(language, 'إجمالي الإنفاق', 'Total Spent')}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-          {customers.map((c) => (
-            <tr key={c.id}>
-              <td className="py-3 px-4 font-semibold">{c.name}</td>
-              <td className="py-3 px-4 font-mono-num">{c.phone}</td>
-              <td className="py-3 px-4 text-xs text-stone-500">{c.lastAddress || '-'}</td>
-              <td className="py-3 px-4 tabular-nums">{c.ordersCount}</td>
-              <td className="py-3 px-4 text-end font-mono-num font-semibold">
-                {formatCurrency(c.totalSpent, org.currency, language)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div>
+        <h2 className="text-lg font-bold">{t(language, 'العملاء', 'Customers')}</h2>
+        <p className="text-xs text-stone-500">
+          {t(language, 'أضف عميلاً يدوياً، وتابع طلباته وإنفاقه وحسابه الآجل ونقاط ولائه. عملاء المتجر يظهرون تلقائياً بعد أول طلب.', 'Add a customer manually and follow their orders, spending, credit account and loyalty points.')}
+        </p>
       </div>
+
+      <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5">
+        <h3 className="mb-3 flex items-center gap-2 font-bold">
+          <UserPlus className="h-5 w-5 text-[#C9A227]" />
+          {t(language, 'إضافة عميل يدوياً', 'Add a customer manually')}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-bold">{t(language, 'اسم العميل *', 'Customer name *')}</label>
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold">{t(language, 'الجوال *', 'Mobile *')}</label>
+            <input className={inputClass} value={phone} inputMode="tel"
+              onChange={(e) => setPhone(e.target.value)} placeholder="05xxxxxxxx" />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold">{t(language, 'العنوان (اختياري)', 'Address (optional)')}</label>
+            <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+        </div>
+        <button type="button" disabled={saving} onClick={() => void addCustomer()}
+          className="mt-3 flex items-center gap-2 rounded-xl bg-[#C9A227] px-5 py-3 font-black text-[#171512] disabled:opacity-40">
+          <UserPlus className="h-4 w-4" /> {saving ? '…' : t(language, 'إضافة العميل', 'Add customer')}
+        </button>
+      </div>
+
+      {accounts.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
+          <h3 className="font-black text-amber-900 dark:text-amber-100">
+            {t(language,
+              `حسابات آجلة مفتوحة: ${accounts.length} عميل بإجمالي ${formatCurrency(accounts.reduce((sum, a) => sum + a.pendingTotal, 0), org.currency, language)} — السداد والمتابعة من بطاقة العملاء في الكاشير.`,
+              `Open credit accounts: ${accounts.length}`)}
+          </h3>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {accounts.map((account) => (
+              <span key={account.phoneKey} className="rounded-full bg-white px-3 py-1.5 text-xs font-black dark:bg-stone-900">
+                {account.customerName}: {formatCurrency(account.pendingTotal, org.currency, language)}
+                {account.overdueCount > 0 ? ` · ${t(language, 'متأخر', 'overdue')}` : ''}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {customers.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title={t(language, 'لا يوجد عملاء بعد', 'No customers yet')}
+          description={t(language, 'أضف أول عميل يدوياً من الأعلى، أو سيظهر عملاؤك هنا تلقائياً بعد أول طلب حقيقي من متجرك.', 'Add your first customer manually above, or customers appear automatically after their first store order.')}
+        />
+      ) : (
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-stone-800 text-xs text-stone-500">
+                <th className="py-3 px-4 text-start">{t(language, 'العميل', 'Customer')}</th>
+                <th className="py-3 px-4 text-start">{t(language, 'رقم الجوال', 'Phone')}</th>
+                <th className="py-3 px-4 text-start">{t(language, 'آخر عنوان', 'Last Address')}</th>
+                <th className="py-3 px-4 text-start">{t(language, 'عدد الطلبات', 'Orders')}</th>
+                <th className="py-3 px-4 text-start">{t(language, 'حساب آجل مفتوح', 'Open credit')}</th>
+                {posSettings.loyaltyEnabled && (
+                  <th className="py-3 px-4 text-start">{t(language, 'نقاط الولاء', 'Loyalty points')}</th>
+                )}
+                <th className="py-3 px-4 text-end">{t(language, 'إجمالي الإنفاق', 'Total Spent')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+              {customers.map((c) => {
+                const account = accounts.find((a) => a.phoneKey === phoneKey(c.phone));
+                const balance = loyaltyBalance(orgOrders, c.phone);
+                return (
+                  <tr key={c.id}>
+                    <td className="py-3 px-4 font-semibold">{c.name}</td>
+                    <td className="py-3 px-4 font-mono-num">{c.phone}</td>
+                    <td className="py-3 px-4 text-xs text-stone-500">{c.lastAddress || '-'}</td>
+                    <td className="py-3 px-4 tabular-nums">{c.ordersCount}</td>
+                    <td className="py-3 px-4 font-bold text-amber-700">
+                      {account
+                        ? `${formatCurrency(account.pendingTotal, org.currency, language)} (${account.pending.length})`
+                        : '-'}
+                    </td>
+                    {posSettings.loyaltyEnabled && (
+                      <td className="py-3 px-4 font-bold">{balance.balance}</td>
+                    )}
+                    <td className="py-3 px-4 text-end font-mono-num font-semibold">
+                      {formatCurrency(c.totalSpent, org.currency, language)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowLeftRight, Banknote, Building2, Camera, Check, Clock,
-  CreditCard, FileText, HandCoins, Image as ImageIcon, MessageCircle,
-  Minus, PackagePlus, PauseCircle, Plus, Printer, X,
+  CreditCard, FileText, Gift, HandCoins, Image as ImageIcon, KeyRound,
+  MessageCircle, Minus, PackagePlus, PauseCircle, Plus, Printer, Settings2,
+  TicketPercent, UserPlus, Users, X,
   RotateCcw, ScanBarcode, Search, ShoppingCart, Trash2, Wallet,
 } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -30,13 +31,25 @@ import {
 import {
   autoPrintKey, autoPrintedKey, heldInvoicesKey, mixedPaymentError,
   orderReceiptLines, ordersToAutoPrint, parseHeldInvoices, parsePrintedIds,
-  posCartTotals, posOrderTypeOptions, printReceipt, type HeldInvoice,
+  posCartTotals, posOrderTypeOptions, printOrderReceipt, printReceipt,
+  type HeldInvoice,
 } from '../../../services/posCashier';
+import {
+  couponFormError, couponUses, creditAccounts, decodePosSettings,
+  discountNeedsPin, encodePosSettings, evaluateCoupon, evaluateRedeem,
+  expensesTotal, findCouponByHash, generateCouponCode, hashCouponCode,
+  hashManagerPin, isCashierOnly, loyaltyBalance, parseShiftExpenses, phoneKey,
+  pinFormatError, pointsForAmount, varianceLabelAr, verifyManagerPin,
+  zClosing, type InvoicePaperSize, type PosCoupon, type PosSettings,
+  type ShiftExpense,
+} from '../../../services/posPhase3';
 import { computeProductBranchPricing } from '../../../services/pricingEngine';
 import { primaryBranchId } from '../../../services/branchAvailability';
 import {
-  createAppointmentRequest, createServiceRequest, saveProductDoc, savePurchaseDoc,
-  saveSupplierDoc, subscribeOrgServiceRequests, subscribePurchases, subscribeSuppliers,
+  createAppointmentRequest, createServiceRequest, fetchPosPrivateSettings,
+  saveCustomerDoc, savePosPrivateSettings, saveProductDoc, savePurchaseDoc,
+  saveShiftRecordDoc, saveSupplierDoc, subscribeOrgServiceRequests,
+  subscribePurchases, subscribeSuppliers,
   type ServiceRequest,
 } from '../../../services/firestoreDataService';
 import {
@@ -62,7 +75,11 @@ const labelClass = 'mb-1 block text-xs font-black text-stone-600 dark:text-stone
 const cardClass =
   'rounded-2xl border border-[#E8E0CF] bg-white p-4 shadow-sm dark:border-stone-700 dark:bg-stone-900';
 
-interface Shift { id: string; openedAt: string; openingCash: number; cashier: string }
+interface Shift {
+  id: string; openedAt: string; openingCash: number; cashier: string;
+  /** Drawer expenses during the shift (phase 3, this device). */
+  expenses?: ShiftExpense[];
+}
 interface CartLine {
   /** product + exact selections: same pizza, different size = own line. */
   key: string;
@@ -75,11 +92,18 @@ interface CartLine {
   selectionLabels: string[];
   /** Cashier discount on this line alone (input value, SAR). */
   itemDiscount: string;
+  /** Manual unit price (phase 3, PIN-gated for employees); '' = catalog. */
+  priceOverride?: string;
 }
 
 const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({ org, store }) => {
   const { language } = useTheme();
-  const { db, session, placeCustomerOrder, createPosReturnOrder, updateOrderStatus } = usePlatform();
+  const { db, session, placeCustomerOrder, createPosReturnOrder, updateOrderStatus, updateStoreProfile } = usePlatform();
+  const isManager = session?.role === 'organization_manager' || session?.role === 'platform_admin';
+  const posSettings = useMemo(
+    () => decodePosSettings(store.palette.posJson),
+    [store.palette.posJson]
+  );
   const { showToast } = useToast();
   const profile = resolveBusinessType(org.businessType);
   const terms = posTerms(profile.id);
@@ -128,6 +152,69 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     returnOrderId: string; returnOrderNumber: string; amount: number; originalNumber: string;
   } | null>(null);
   const [held, setHeld] = useState<Array<HeldInvoice<CartLine>>>([]);
+  // Phase 3: manager PIN (private doc, device fallback until the
+  // prepared rules are approved), coupon + loyalty in the cart.
+  const pinDeviceKey = `metjar-pos-pin-${org.id}`;
+  const [pinHash, setPinHash] = useState('');
+  const [pinSource, setPinSource] = useState<'cloud' | 'device' | 'none'>('none');
+  const [pinPrompt, setPinPrompt] = useState<{ label: string; onOk: () => void } | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const cloud = await fetchPosPrivateSettings(org.id);
+        if (cancelled) return;
+        if (cloud?.managerPinHash) {
+          setPinHash(cloud.managerPinHash);
+          setPinSource('cloud');
+          return;
+        }
+      } catch { /* prepared rules not published yet: device fallback */ }
+      try {
+        const local = localStorage.getItem(pinDeviceKey) ?? '';
+        if (!cancelled && local) { setPinHash(local); setPinSource('device'); }
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org.id]);
+  /** Gate an action behind the manager PIN (manager passes directly). */
+  const requirePin = (label: string, onOk: () => void) => {
+    if (isManager) { onOk(); return; }
+    if (!pinHash) {
+      showToast(t(language,
+        'رمز المدير غير مضبوط بعد؛ اطلب من مدير المؤسسة ضبطه من «إعدادات الكاشير والفاتورة» أسفل هذه الصفحة، أو نفّذ هذا الإجراء بحساب المدير.',
+        'Manager PIN is not set yet; ask the organization manager to set it in cashier settings.'), 'error');
+      return;
+    }
+    setPinInput('');
+    setPinPrompt({ label, onOk });
+  };
+  const confirmPin = async () => {
+    if (!pinPrompt || pinBusy) return;
+    setPinBusy(true);
+    try {
+      const ok = await verifyManagerPin(pinInput.trim(), pinHash);
+      if (!ok) {
+        showToast(t(language, 'رمز المدير غير صحيح؛ حاول مجدداً.', 'Wrong manager PIN.'), 'error');
+        return;
+      }
+      const { onOk } = pinPrompt;
+      setPinPrompt(null);
+      setPinInput('');
+      onOk();
+    } finally {
+      setPinBusy(false);
+    }
+  };
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ coupon: PosCoupon; discount: number } | null>(null);
+  const [redeemPointsInput, setRedeemPointsInput] = useState('');
+  const [appliedRedeem, setAppliedRedeem] = useState<{ points: number; discount: number } | null>(null);
+  const [priceEditKey, setPriceEditKey] = useState('');
+  const [priceEditValue, setPriceEditValue] = useState('');
   useEffect(() => {
     try {
       setAutoPrint(localStorage.getItem(autoPrintKey(org.id)) === '1');
@@ -160,6 +247,10 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   const shiftKey = `metjar-pos-shift-${org.id}-${branch?.id ?? ''}`;
   const [shift, setShift] = useState<Shift | null>(null);
   const [openingCash, setOpeningCash] = useState('');
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseReason, setExpenseReason] = useState('');
+  const [countedCash, setCountedCash] = useState('');
+  const [countedCard, setCountedCard] = useState('');
   useEffect(() => {
     try {
       const raw = localStorage.getItem(shiftKey);
@@ -385,28 +476,124 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   // what the cashier collects is what the order carries.
   const branchIsPrimary = !branch ||
     primaryBranchId(db.branches.filter((b) => b.orgId === org.id)) === branch.id;
-  const totalsCalc = posCartTotals({
-    lines: cartDetailed.map(({ line, product }) => ({
-      unitPrice: line.unitPrice,
-      discountedUnitPrice: computeProductBranchPricing({
-        product,
-        branchId: branch?.id ?? '',
-        overrides: db.branchOverrides,
-        offers: db.offers,
-        extrasTotal: Math.round((line.unitPrice - priceOf(product)) * 100) / 100,
-        branchIsPrimary,
-      }).discountedPrice,
+  const cartLinesForTotals = cartDetailed.map(({ line, product }) => {
+    const override = line.priceOverride !== undefined && line.priceOverride !== ''
+      ? Number(line.priceOverride)
+      : NaN;
+    const hasOverride = Number.isFinite(override) && override >= 0;
+    return {
+      unitPrice: hasOverride ? Math.max(line.unitPrice, override) : line.unitPrice,
+      discountedUnitPrice: hasOverride
+        ? override
+        : computeProductBranchPricing({
+            product,
+            branchId: branch?.id ?? '',
+            overrides: db.branchOverrides,
+            offers: db.offers,
+            extrasTotal: Math.round((line.unitPrice - priceOf(product)) * 100) / 100,
+            branchIsPrimary,
+          }).discountedPrice,
       qty: line.qty,
       itemDiscount: Number(line.itemDiscount) || 0,
       taxPercent: productTaxPercent(product.description) ?? undefined,
-    })),
-    orderDiscount: Number(discount) || 0,
+    };
+  });
+  // Coupon/loyalty discounts stack on the manual invoice discount;
+  // the engine receives their sum as extraDiscount, so the amount
+  // collected is still exactly the order total.
+  const manualDiscount = Number(discount) || 0;
+  const couponDiscount = appliedCoupon?.discount ?? 0;
+  const loyaltyDiscount = appliedRedeem?.discount ?? 0;
+  const totalsCalc = posCartTotals({
+    lines: cartLinesForTotals,
+    orderDiscount: manualDiscount + couponDiscount + loyaltyDiscount,
     taxPercent: org.taxPercent,
   });
   const subtotal = totalsCalc.subtotal;
   const discountValue = totalsCalc.orderDiscount;
+  const priceEdited = cartDetailed.some(
+    ({ line }) => line.priceOverride !== undefined && line.priceOverride !== ''
+  );
+  const customerLoyalty = useMemo(
+    () => loyaltyBalance(db.orders.filter((o) => o.orgId === org.id), customerPhone),
+    [db.orders, org.id, customerPhone]
+  );
+  const earnPreview = pointsForAmount(totalsCalc.grandTotal, posSettings);
   const grandTotal = totalsCalc.grandTotal;
   const change = payment === 'cash' && tendered !== '' ? changeDue(grandTotal, Number(tendered) || 0) : null;
+
+  // Coupon + loyalty (phase 3): applied against the net after
+  // offers/item/manual discounts; revalidated whenever the cart
+  // changes so a stale discount never reaches the order.
+  const netBeforeCoupon = Math.max(0, Math.round((
+    totalsCalc.subtotal - totalsCalc.offerDiscount -
+    totalsCalc.itemDiscountTotal - manualDiscount
+  ) * 100) / 100);
+  const applyCoupon = async () => {
+    if (!couponCode.trim()) {
+      showToast(t(language, 'اكتب كود الكوبون أولاً.', 'Enter the coupon code first.'), 'error');
+      return;
+    }
+    const hash = await hashCouponCode(couponCode);
+    const coupon = findCouponByHash(posSettings.coupons, hash);
+    if (!coupon) {
+      showToast(t(language, 'كود الكوبون غير صحيح أو غير موجود.', 'Coupon code not found.'), 'error');
+      return;
+    }
+    const uses = couponUses(db.orders.filter((o) => o.orgId === org.id), coupon.id);
+    const result = evaluateCoupon(coupon, netBeforeCoupon, uses, new Date().toISOString().slice(0, 10));
+    if (!result.ok) { showToast(result.errorAr, 'error'); return; }
+    setAppliedCoupon({ coupon, discount: result.discount });
+    showToast(t(language,
+      `طُبّق كوبون «${coupon.label}» بخصم ${formatCurrency(result.discount, org.currency, language)}.`,
+      `Coupon applied: -${result.discount}`), 'success');
+  };
+  const applyRedeem = () => {
+    if (phoneKey(customerPhone).length < 9) {
+      showToast(t(language, 'اكتب رقم جوال العميل أولاً حتى نعرف نقاطه.', 'Enter the customer mobile first.'), 'error');
+      return;
+    }
+    const result = evaluateRedeem({
+      balance: customerLoyalty.balance,
+      requestedPoints: Number(redeemPointsInput) || 0,
+      netSubtotal: Math.max(0, netBeforeCoupon - couponDiscount),
+      settings: posSettings,
+    });
+    if (!result.ok) { showToast(result.errorAr, 'error'); return; }
+    setAppliedRedeem({ points: result.points, discount: result.discount });
+    showToast(t(language,
+      `استُبدلت ${result.points} نقطة بخصم ${formatCurrency(result.discount, org.currency, language)}.`,
+      `Redeemed ${result.points} points.`), 'success');
+  };
+  useEffect(() => {
+    if (appliedCoupon) {
+      const uses = couponUses(db.orders.filter((o) => o.orgId === org.id), appliedCoupon.coupon.id);
+      const result = evaluateCoupon(
+        appliedCoupon.coupon, netBeforeCoupon, uses, new Date().toISOString().slice(0, 10)
+      );
+      if (!result.ok) {
+        setAppliedCoupon(null);
+        showToast(result.errorAr, 'error');
+      } else if (result.discount !== appliedCoupon.discount) {
+        setAppliedCoupon({ coupon: appliedCoupon.coupon, discount: result.discount });
+      }
+    }
+    if (appliedRedeem) {
+      const result = evaluateRedeem({
+        balance: customerLoyalty.balance,
+        requestedPoints: appliedRedeem.points,
+        netSubtotal: Math.max(0, netBeforeCoupon - (appliedCoupon?.discount ?? 0)),
+        settings: posSettings,
+      });
+      if (!result.ok) {
+        setAppliedRedeem(null);
+        showToast(result.errorAr, 'error');
+      } else if (result.discount !== appliedRedeem.discount || result.points !== appliedRedeem.points) {
+        setAppliedRedeem({ points: result.points, discount: result.discount });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, discount, customerPhone]);
 
   const openShift = () => {
     const next: Shift = {
@@ -419,28 +606,159 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
     setShift(next);
     showToast(t(language, 'فُتحت الوردية؛ بالتوفيق.', 'Shift opened.'), 'success');
   };
-  const closeShift = () => {
+  const saveShiftLocal = (next: Shift | null) => {
+    setShift(next);
+    try {
+      if (next) localStorage.setItem(shiftKey, JSON.stringify(next));
+      else localStorage.removeItem(shiftKey);
+    } catch { /* ignore */ }
+  };
+  const addExpense = () => {
+    if (!shift) return;
+    const amount = Number(expenseAmount) || 0;
+    if (amount <= 0) {
+      showToast(t(language, 'اكتب مبلغ المصروف أكبر من صفر.', 'Enter the expense amount.'), 'error');
+      return;
+    }
+    if (expenseReason.trim().length < 2) {
+      showToast(t(language, 'اكتب سبب المصروف (مثال: نثريات، توصيل، صيانة).', 'Enter the expense reason.'), 'error');
+      return;
+    }
+    const expense: ShiftExpense = {
+      id: generateId('exp'),
+      at: new Date().toISOString(),
+      amount: Math.round(amount * 100) / 100,
+      reason: expenseReason.trim().slice(0, 200),
+      byName: session?.name ?? '',
+    };
+    saveShiftLocal({ ...shift, expenses: [...parseShiftExpenses(shift.expenses), expense] });
+    setExpenseAmount(''); setExpenseReason('');
+    showToast(t(language,
+      `سُجل مصروف درج ${formatCurrency(expense.amount, org.currency, language)} — ${expense.reason}. سيظهر في تقفيل Z.`,
+      'Drawer expense recorded.'), 'success');
+  };
+  const removeExpense = (id: string) => {
+    if (!shift) return;
+    requirePin('حذف مصروف درج', () => {
+      saveShiftLocal({
+        ...shift,
+        expenses: parseShiftExpenses(shift.expenses).filter((e) => e.id !== id),
+      });
+    });
+  };
+  const shiftExpenses = parseShiftExpenses(shift?.expenses);
+  const shiftExpensesTotal = expensesTotal(shiftExpenses);
+  const expectedDrawer = shift
+    ? Math.round((shift.openingCash + (totals?.cash ?? 0) - (totals?.cashReturns ?? 0) - shiftExpensesTotal) * 100) / 100
+    : 0;
+  const expectedCardTotal = Math.round(((totals?.card ?? 0) - (totals?.cardReturns ?? 0)) * 100) / 100;
+  const closeShift = async () => {
     if (!shift || !totals) return;
+    if (countedCash.trim() === '' || countedCard.trim() === '') {
+      showToast(t(language,
+        'تقفيل Z يحتاج إدخال النقدي الفعلي في الدرج والشبكة الفعلية أولاً حتى يظهر العجز أو الزيادة.',
+        'Z closing needs the counted cash and card amounts first.'), 'error');
+      return;
+    }
+    const money = (n: number) => formatCurrency(n, org.currency, language);
+    const z = zClosing({
+      openingCash: shift.openingCash,
+      cashSales: totals.cash,
+      cardSales: totals.card,
+      cashReturns: totals.cashReturns,
+      cardReturns: totals.cardReturns,
+      expenses: shiftExpensesTotal,
+      countedCash: Number(countedCash) || 0,
+      countedCard: Number(countedCard) || 0,
+    });
     printReceipt(
-      `${store.name} — إغلاق وردية`,
+      `${store.name} — تقفيل وردية Z`,
       [
         `الكاشير: ${shift.cashier}`,
         `فُتحت: ${new Date(shift.openedAt).toLocaleString('ar-SA')}`,
+        `أُغلقت: ${new Date().toLocaleString('ar-SA')}`,
         `عدد الفواتير: ${totals.count}`,
-        `إجمالي المبيعات: ${formatCurrency(totals.sales, org.currency, language)}`,
-        `نقدي: ${formatCurrency(totals.cash, org.currency, language)} · بطاقة: ${formatCurrency(totals.card, org.currency, language)}`,
-        ...(totals.returns > 0 ? [`مرتجعات: ${formatCurrency(totals.returns, org.currency, language)} (نقدي ${formatCurrency(totals.cashReturns, org.currency, language)})`] : []),
-        ...(totals.creditPending > 0 ? [`آجل غير مسدد في هذه الوردية: ${formatCurrency(totals.creditPending, org.currency, language)}`] : []),
-        `عهدة بداية الوردية: ${formatCurrency(shift.openingCash, org.currency, language)}`,
-        `المتوقع في الدرج: ${formatCurrency(shift.openingCash + totals.cash - totals.cashReturns, org.currency, language)}`,
+        `إجمالي المبيعات: ${money(totals.sales)}`,
+        `نقدي: ${money(totals.cash)} · شبكة: ${money(totals.card)}`,
+        ...(totals.returns > 0 ? [`مرتجعات: ${money(totals.returns)} (نقدي ${money(totals.cashReturns)} · شبكة ${money(totals.cardReturns)})`] : []),
+        ...(totals.creditPending > 0 ? [`آجل غير مسدد في هذه الوردية: ${money(totals.creditPending)}`] : []),
+        ...(shiftExpenses.length > 0
+          ? [`مصروفات الدرج: ${money(shiftExpensesTotal)}`,
+             ...shiftExpenses.map((e) => `  - ${e.reason}: ${money(e.amount)} (${e.byName})`)]
+          : []),
+        `عهدة بداية الوردية: ${money(z.openingCash)}`,
+        `المتوقع في الدرج نقداً: ${money(z.expectedCash)}`,
+        `النقدي الفعلي المعدود: ${money(z.countedCash)}`,
+        `فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}`,
+        `المتوقع شبكة: ${money(z.expectedCard)}`,
+        `الشبكة الفعلية: ${money(z.countedCard)}`,
+        `فرق الشبكة: ${varianceLabelAr(z.cardVariance, money)}`,
       ],
-      'موقعي الإلكتروني — كاشير مدمج'
+      'موقعي الإلكتروني — تقفيل Z',
+      { size: posSettings.invoiceSize }
     );
-    localStorage.removeItem(shiftKey);
-    setShift(null);
+    // Save the Z record for cross-device history (prepared rules);
+    // a denial never blocks closing — the printed Z is the truth
+    // and the toast says plainly where the record lives.
+    let savedCloud = true;
+    try {
+      await saveShiftRecordDoc({
+        id: shift.id,
+        orgId: org.id,
+        branchId: branch?.id ?? '',
+        cashier: shift.cashier,
+        openedAt: shift.openedAt,
+        closedAt: new Date().toISOString(),
+        openingCash: z.openingCash,
+        sales: totals.sales,
+        cashSales: totals.cash,
+        cardSales: totals.card,
+        returns: totals.returns,
+        expenses: shiftExpensesTotal,
+        expectedCash: z.expectedCash,
+        expectedCard: z.expectedCard,
+        countedCash: z.countedCash,
+        countedCard: z.countedCard,
+        cashVariance: z.cashVariance,
+        cardVariance: z.cardVariance,
+        invoiceCount: totals.count,
+        expensesJson: JSON.stringify(shiftExpenses),
+      });
+    } catch {
+      savedCloud = false;
+    }
+    saveShiftLocal(null);
+    setCountedCash(''); setCountedCard('');
+    showToast(t(language,
+      savedCloud
+        ? `أُغلقت الوردية بتقفيل Z وحُفظ سجلها. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}، فرق الشبكة: ${varianceLabelAr(z.cardVariance, money)}.`
+        : `أُغلقت الوردية وطُبع تقفيل Z. سجل الوردية في السحابة يبدأ بعد اعتماد قواعد Firestore المجهّزة؛ احتفظ بالمطبوع. فرق النقدي: ${varianceLabelAr(z.cashVariance, money)}.`,
+      'Shift closed with Z report.'), savedCloud ? 'success' : 'info');
   };
 
-  const sell = async () => {
+  const sell = () => {
+    if (!branch || cartDetailed.length === 0 || selling) return;
+    // Discount limit (phase 3): an employee manual discount above
+    // the manager-set percent needs the manager PIN first.
+    const manualTotal = Math.round(
+      (totalsCalc.itemDiscountTotal + manualDiscount) * 100
+    ) / 100;
+    if (discountNeedsPin({
+      role: session?.role,
+      manualDiscount: manualTotal,
+      netBeforeDiscount: totalsCalc.subtotal - totalsCalc.offerDiscount,
+      limitPercent: posSettings.discountLimitPercent,
+    })) {
+      requirePin(
+        `خصم يدوي ${formatCurrency(manualTotal, org.currency, language)} فوق حد الكاشير (${posSettings.discountLimitPercent}٪)`,
+        () => { void doSell(); }
+      );
+      return;
+    }
+    void doSell();
+  };
+
+  const doSell = async () => {
     if (!branch || cartDetailed.length === 0 || selling) return;
     if (!branch.supportsPickup) {
       showToast(t(language, 'فعّل «الاستلام» لهذا الفرع من قسم الفروع حتى يعمل الكاشير.', 'Enable pickup for this branch first.'), 'error');
@@ -504,6 +822,11 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           cardAmount: payment === 'mixed' ? Number(cardAmount) || 0 : undefined,
           itemDiscountTotal: totalsCalc.itemDiscountTotal,
           dueDate: payment === 'credit' ? dueDate : undefined,
+          pointsEarned: phoneKey(customerPhone).length >= 9 ? earnPreview : undefined,
+          pointsRedeemed: appliedRedeem?.points,
+          couponId: appliedCoupon?.coupon.id,
+          couponDiscount: couponDiscount || undefined,
+          priceEdited: priceEdited || undefined,
         }, (payment === 'cash'
           ? 'دفع نقدي عند الكاشير'
           : payment === 'card'
@@ -519,6 +842,9 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
           selectedOptionChoices: x.line.selectedOptionChoices,
           selectedAddonIds: x.line.selectedAddonIds,
           itemDiscount: Number(x.line.itemDiscount) || 0,
+          unitPriceOverride: x.line.priceOverride !== undefined && x.line.priceOverride !== ''
+            ? Number(x.line.priceOverride)
+            : undefined,
         })),
         extraDiscount: discountValue,
         posSale: true,
@@ -542,6 +868,7 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
       setLastSale(order);
       setCart([]); setDiscount(''); setTendered(''); setCustomerName(''); setCustomerPhone('');
       setTableNo(''); setDeliveryAddress(''); setCashAmount(''); setCardAmount(''); setDueDate('');
+      setCouponCode(''); setAppliedCoupon(null); setRedeemPointsInput(''); setAppliedRedeem(null);
       if (autoPrint) printSale(order);
       showToast(t(language,
         payment === 'credit'
@@ -562,11 +889,12 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   };
 
   const printSale = (order: Order) => {
-    printReceipt(
-      `${store.name} — فاتورة ${order.orderNumber}`,
-      orderReceiptLines(order, (n) => formatCurrency(n, org.currency, language)),
-      'شكراً لزيارتكم — موقعي الإلكتروني'
-    );
+    void printOrderReceipt({
+      order,
+      storeName: store.name,
+      money: (n) => formatCurrency(n, org.currency, language),
+      settings: posSettings,
+    });
   };
 
   // Held invoices (this device): park the cart, serve the next
@@ -608,6 +936,38 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   };
   const clearCart = () => {
     setCart([]); setDiscount(''); setTendered(''); setCashAmount(''); setCardAmount('');
+    setCouponCode(''); setAppliedCoupon(null); setRedeemPointsInput(''); setAppliedRedeem(null);
+  };
+
+  // Delete/cancel an invoice (phase 3, PIN-gated for employees):
+  // an open invoice is cancelled (stock returns); a completed one
+  // is deleted from sales by a full return invoice — the financial
+  // record itself is never hard-deleted, so reports stay truthful.
+  const deleteInvoice = (order: Order) => {
+    requirePin(`حذف/إلغاء فاتورة ${order.orderNumber}`, () => {
+      void (async () => {
+        try {
+          if (order.status === 'completed') {
+            const orgOrders = db.orders.filter((o) => o.orgId === org.id);
+            const lines = order.items
+              .map((item) => ({ item, qty: returnableQty(order, orgOrders, item) }))
+              .filter((line) => line.qty > 0);
+            if (lines.length === 0) {
+              showToast(t(language, 'هذه الفاتورة مُرجعة بالكامل أصلاً.', 'Already fully returned.'), 'info');
+              return;
+            }
+            await doReturnLines(order, lines, 'cash', false);
+          } else if (order.status !== 'cancelled') {
+            await updateOrderStatus(org.id, order.id, 'cancelled', 'حذف/إلغاء فاتورة من الكاشير برمز المدير — أُعيد للمخزون', order);
+            showToast(t(language,
+              `أُلغيت الفاتورة ${order.orderNumber} وأُعيدت أصنافها للمخزون.`,
+              'Invoice cancelled and restocked.'), 'success');
+          }
+        } catch (err) {
+          showToast(posSaleErrorToastAr(err, 'حذف/إلغاء الفاتورة'), 'error');
+        }
+      })();
+    });
   };
 
   // Phase 2 returns/exchange: a real return invoice priced from
@@ -714,7 +1074,19 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
   }
 
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      style={{
+        // Invoice-editor UI scale (phase 3): Tailwind v4 sizes text
+        // and spacing from these variables, so the manager's font /
+        // button scale applies to the whole cashier screen.
+        ['--text-xs' as string]: `${0.75 * posSettings.uiFontScale}rem`,
+        ['--text-sm' as string]: `${0.875 * posSettings.uiFontScale}rem`,
+        ['--text-base' as string]: `${1 * posSettings.uiFontScale}rem`,
+        ['--text-lg' as string]: `${1.125 * posSettings.uiFontScale}rem`,
+        ['--spacing' as string]: `${0.25 * posSettings.uiButtonScale}rem`,
+      } as React.CSSProperties}
+    >
       <div>
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <ScanBarcode className="h-5 w-5 text-[#C9A227]" /> {terms.titleAr}
@@ -907,6 +1279,57 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
                   </span>
                 )}
               </div>
+              <div className="flex w-full flex-wrap items-center gap-2">
+                {line.priceOverride !== undefined && line.priceOverride !== '' ? (
+                  <>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-black text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                      {t(language, `سعر معدّل يدوياً: ${formatCurrency(Number(line.priceOverride) || 0, org.currency, language)} للحبة`, 'Manual unit price')}
+                    </span>
+                    <button type="button"
+                      onClick={() => setCart((prev) => prev.map((l) => l.key === line.key ? { ...l, priceOverride: '' } : l))}
+                      className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-black dark:border-stone-700">
+                      {t(language, 'رجوع لسعر الكتالوج', 'Back to catalog price')}
+                    </button>
+                  </>
+                ) : priceEditKey === line.key ? (
+                  <>
+                    <label className="text-xs font-black">{t(language, 'السعر الجديد للحبة (ر.س)', 'New unit price')}</label>
+                    <input className="w-24 rounded-lg border border-stone-300 px-2 py-1.5 text-sm outline-none focus:border-[#C9A227] dark:border-stone-700 dark:bg-stone-950"
+                      value={priceEditValue} inputMode="decimal" placeholder={String(line.unitPrice)}
+                      aria-label={`السعر الجديد لصنف ${product.name}`}
+                      onChange={(e) => setPriceEditValue(e.target.value)} />
+                    <button type="button"
+                      onClick={() => {
+                        const value = Number(priceEditValue);
+                        if (!Number.isFinite(value) || value < 0) {
+                          showToast(t(language, 'اكتب سعراً صحيحاً أكبر من أو يساوي صفر.', 'Enter a valid price.'), 'error');
+                          return;
+                        }
+                        requirePin(`تعديل سعر «${product.name}» إلى ${value} ر.س`, () => {
+                          setCart((prev) => prev.map((l) => l.key === line.key
+                            ? { ...l, priceOverride: String(Math.round(value * 100) / 100) }
+                            : l));
+                          setPriceEditKey('');
+                          setPriceEditValue('');
+                        });
+                      }}
+                      className="rounded-lg bg-[#C9A227] px-4 py-2 text-sm font-black text-[#171512]">
+                      {t(language, 'اعتماد السعر', 'Apply price')}
+                    </button>
+                    <button type="button" onClick={() => setPriceEditKey('')}
+                      className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-black dark:border-stone-700">
+                      {t(language, 'إلغاء', 'Cancel')}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button"
+                    onClick={() => { setPriceEditKey(line.key); setPriceEditValue(String(line.unitPrice)); }}
+                    className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-black dark:border-stone-700">
+                    {t(language, 'تعديل سعر الحبة', 'Edit unit price')}
+                    {!isManager && <span className="text-stone-500"> ({t(language, 'برمز المدير', 'manager PIN')})</span>}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
           <div>
@@ -943,6 +1366,31 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
             <div>
               <label className={labelClass}>{t(language, 'الجوال (اختياري)', 'Phone (optional)')}</label>
               <input className={inputClass} value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} inputMode="tel" />
+            </div>
+            <div className="col-span-2">
+              <label className={labelClass}>{t(language, 'اختر عميلاً محفوظاً (اختياري)', 'Pick a saved customer (optional)')}</label>
+              <select
+                className={inputClass} value=""
+                aria-label="اختر عميلاً محفوظاً"
+                onChange={(e) => {
+                  const found = db.customers.find((c) => c.id === e.target.value);
+                  if (found) { setCustomerName(found.name); setCustomerPhone(found.phone); }
+                }}
+              >
+                <option value="">{t(language, '— عميل جديد / زبون عابر —', '— New / walk-in customer —')}</option>
+                {db.customers.filter((c) => c.orgId === org.id)
+                  .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>{c.name} — {c.phone}</option>
+                  ))}
+              </select>
+              {phoneKey(customerPhone).length >= 9 && posSettings.loyaltyEnabled && (
+                <p className="mt-1 text-xs font-black text-[#8A6508]">
+                  {t(language,
+                    `نقاط هذا العميل: ${customerLoyalty.balance} نقطة${customerLoyalty.pendingEarn > 0 ? ` (+${customerLoyalty.pendingEarn} بانتظار اكتمال فواتيرها)` : ''}${earnPreview > 0 ? ` · سيكسب ${earnPreview} نقطة من هذه الفاتورة` : ''}`,
+                    `Customer points: ${customerLoyalty.balance}`)}
+                </p>
+              )}
             </div>
             <div>
               <label className={labelClass}>{t(language, 'خصم على الفاتورة كلها (ر.س)', 'Whole-invoice discount')}</label>
@@ -1005,11 +1453,68 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
               </p>
             </div>
           )}
+          <div className="space-y-2 rounded-xl border border-dashed border-[#C9A227] p-3">
+            <p className="flex items-center gap-2 text-sm font-black">
+              <TicketPercent className="h-4 w-4 text-[#C9A227]" />
+              {t(language, 'كوبون ونقاط ولاء', 'Coupon & loyalty points')}
+            </p>
+            {appliedCoupon ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="rounded-full bg-emerald-100 px-3 py-1.5 font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                  {appliedCoupon.coupon.label}: -{formatCurrency(appliedCoupon.discount, org.currency, language)}
+                </span>
+                <button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode(''); }}
+                  className="rounded-lg border border-rose-300 px-3 py-1.5 font-black text-rose-700">
+                  {t(language, 'إزالة الكوبون', 'Remove coupon')}
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input className={inputClass} value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder={t(language, 'كود الكوبون', 'Coupon code')}
+                  aria-label="كود الكوبون" />
+                <button type="button" onClick={() => void applyCoupon()}
+                  className="shrink-0 rounded-xl bg-[#171512] px-5 py-2.5 font-black text-white dark:bg-[#C9A227] dark:text-[#171512]">
+                  {t(language, 'تطبيق', 'Apply')}
+                </button>
+              </div>
+            )}
+            {posSettings.loyaltyEnabled && (
+              appliedRedeem ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                    <Gift className="h-4 w-4" />
+                    {t(language,
+                      `استُبدلت ${appliedRedeem.points} نقطة: -${formatCurrency(appliedRedeem.discount, org.currency, language)}`,
+                      `Redeemed ${appliedRedeem.points} points`)}
+                  </span>
+                  <button type="button" onClick={() => { setAppliedRedeem(null); setRedeemPointsInput(''); }}
+                    className="rounded-lg border border-rose-300 px-3 py-1.5 font-black text-rose-700">
+                    {t(language, 'إلغاء الاستبدال', 'Cancel redeem')}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input className={inputClass} value={redeemPointsInput} inputMode="numeric"
+                    onChange={(e) => setRedeemPointsInput(e.target.value)}
+                    placeholder={t(language, 'نقاط للاستبدال (فارغ = الكل)', 'Points to redeem (empty = all)')}
+                    aria-label="نقاط للاستبدال" />
+                  <button type="button" onClick={applyRedeem}
+                    className="flex shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#C9A227] px-4 py-2.5 font-black">
+                    <Gift className="h-4 w-4" /> {t(language, 'استبدال النقاط', 'Redeem')}
+                  </button>
+                </div>
+              )
+            )}
+          </div>
           <div className="space-y-1 text-sm">
             <p className="flex justify-between"><span>{t(language, 'المجموع', 'Subtotal')}</span><b>{formatCurrency(subtotal, org.currency, language)}</b></p>
             {totalsCalc.offerDiscount > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم العروض', 'Offer discount')}</span><b>-{formatCurrency(totalsCalc.offerDiscount, org.currency, language)}</b></p>}
             {totalsCalc.itemDiscountTotal > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الأصناف', 'Item discounts')}</span><b>-{formatCurrency(totalsCalc.itemDiscountTotal, org.currency, language)}</b></p>}
-            {discountValue > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الفاتورة', 'Invoice discount')}</span><b>-{formatCurrency(discountValue, org.currency, language)}</b></p>}
+            {manualDiscount > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الفاتورة', 'Invoice discount')}</span><b>-{formatCurrency(Math.min(manualDiscount, discountValue), org.currency, language)}</b></p>}
+            {couponDiscount > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم الكوبون', 'Coupon discount')}</span><b>-{formatCurrency(couponDiscount, org.currency, language)}</b></p>}
+            {loyaltyDiscount > 0 && <p className="flex justify-between text-emerald-700"><span>{t(language, 'خصم النقاط', 'Points discount')}</span><b>-{formatCurrency(loyaltyDiscount, org.currency, language)}</b></p>}
             {totalsCalc.taxAmount > 0 && (
               <>
                 <p className="flex justify-between"><span>{t(language, 'المجموع قبل الضريبة', 'Before tax')}</span><b>{formatCurrency(totalsCalc.netBeforeTax, org.currency, language)}</b></p>
@@ -1107,10 +1612,74 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
                 {' '}({t(language, 'نقدي', 'cash')} {formatCurrency(totals?.cash ?? 0, org.currency, language)} · {t(language, 'بطاقة', 'card')} {formatCurrency(totals?.card ?? 0, org.currency, language)})</p>
               {(totals?.returns ?? 0) > 0 && <p>{t(language, 'مرتجعات الوردية', 'Shift returns')}: <b>{formatCurrency(totals?.returns ?? 0, org.currency, language)}</b></p>}
               {(totals?.creditPending ?? 0) > 0 && <p className="font-bold text-amber-700">{t(language, 'آجل غير مسدد في هذه الوردية', 'Unpaid credit this shift')}: <b>{formatCurrency(totals?.creditPending ?? 0, org.currency, language)}</b></p>}
-              <p>{t(language, 'المتوقع في الدرج', 'Expected in drawer')}: <b>{formatCurrency(shift.openingCash + (totals?.cash ?? 0) - (totals?.cashReturns ?? 0), org.currency, language)}</b></p>
-              <button type="button" onClick={closeShift} className="mt-2 flex items-center gap-2 rounded-xl border border-stone-300 px-4 py-2 font-bold dark:border-stone-700">
-                <Printer className="h-4 w-4" /> {t(language, 'إغلاق الوردية وطباعة الملخص', 'Close shift & print')}
-              </button>
+              <p>{t(language, 'المتوقع في الدرج نقداً', 'Expected cash in drawer')}: <b>{formatCurrency(expectedDrawer, org.currency, language)}</b>
+                {' '}· {t(language, 'المتوقع شبكة', 'Expected card')}: <b>{formatCurrency(expectedCardTotal, org.currency, language)}</b></p>
+              <div className="mt-3 rounded-xl border border-dashed border-stone-300 p-3 dark:border-stone-700">
+                <p className="mb-2 font-black">{t(language, 'مصروفات الدرج أثناء الوردية (نثريات)', 'Drawer expenses during the shift')}</p>
+                {shiftExpenses.length > 0 && (
+                  <ul className="mb-2 space-y-1.5">
+                    {shiftExpenses.map((expense) => (
+                      <li key={expense.id} className="flex flex-wrap items-center gap-2">
+                        <b>{expense.reason}</b>
+                        <span className="text-stone-500">{new Date(expense.at).toLocaleTimeString('ar-SA')} · {expense.byName}</span>
+                        <b className="ms-auto">{formatCurrency(expense.amount, org.currency, language)}</b>
+                        <button type="button" onClick={() => removeExpense(expense.id)}
+                          className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-black text-rose-700">
+                          {t(language, 'حذف', 'Delete')}
+                        </button>
+                      </li>
+                    ))}
+                    <li className="flex justify-between border-t border-dashed border-stone-200 pt-1.5 font-black dark:border-stone-700">
+                      <span>{t(language, 'إجمالي المصروفات', 'Total expenses')}</span>
+                      <span>{formatCurrency(shiftExpensesTotal, org.currency, language)}</span>
+                    </li>
+                  </ul>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <input className={`${inputClass} max-w-32`} value={expenseAmount} inputMode="decimal"
+                    onChange={(e) => setExpenseAmount(e.target.value)}
+                    placeholder={t(language, 'المبلغ', 'Amount')} aria-label="مبلغ المصروف" />
+                  <input className={`${inputClass} min-w-40 flex-1`} value={expenseReason}
+                    onChange={(e) => setExpenseReason(e.target.value)}
+                    placeholder={t(language, 'السبب: نثريات / توصيل / صيانة…', 'Reason')}
+                    aria-label="سبب المصروف" />
+                  <button type="button" onClick={addExpense}
+                    className="flex items-center gap-1.5 rounded-xl bg-[#171512] px-4 py-2.5 font-black text-white dark:bg-[#C9A227] dark:text-[#171512]">
+                    <Plus className="h-4 w-4" /> {t(language, 'تسجيل مصروف', 'Add expense')}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 rounded-xl border border-[#C9A227] bg-[#FAF7F0] p-3 dark:bg-stone-950">
+                <p className="mb-2 font-black">{t(language, 'تقفيل Z — عدّ الدرج والشبكة ثم أغلق', 'Z closing — count cash & card, then close')}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelClass}>{t(language, 'النقدي الفعلي في الدرج (ر.س)', 'Counted cash')}</label>
+                    <input className={inputClass} value={countedCash} inputMode="decimal"
+                      onChange={(e) => setCountedCash(e.target.value)} placeholder="0" />
+                    {countedCash.trim() !== '' && (
+                      <p className={`mt-1 text-xs font-black ${Math.abs((Number(countedCash) || 0) - expectedDrawer) < 0.005 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {varianceLabelAr(Math.round(((Number(countedCash) || 0) - expectedDrawer) * 100) / 100,
+                          (n) => formatCurrency(n, org.currency, language))}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className={labelClass}>{t(language, 'الشبكة الفعلية (ر.س)', 'Counted card')}</label>
+                    <input className={inputClass} value={countedCard} inputMode="decimal"
+                      onChange={(e) => setCountedCard(e.target.value)} placeholder="0" />
+                    {countedCard.trim() !== '' && (
+                      <p className={`mt-1 text-xs font-black ${Math.abs((Number(countedCard) || 0) - expectedCardTotal) < 0.005 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {varianceLabelAr(Math.round(((Number(countedCard) || 0) - expectedCardTotal) * 100) / 100,
+                          (n) => formatCurrency(n, org.currency, language))}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button type="button" onClick={() => void closeShift()}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512]">
+                  <Printer className="h-4 w-4" /> {t(language, 'تقفيل Z وطباعة التقرير وإغلاق الوردية', 'Z close, print & end shift')}
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1124,14 +1693,69 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         />
       </div>
 
+      <PosCustomersCard
+        org={org} store={store} settings={posSettings}
+        onPrint={printSale}
+        onSettle={settleCredit}
+        busyId={settling}
+        onPick={(name, phone) => { setCustomerName(name); setCustomerPhone(phone); searchRef.current?.focus(); }}
+      />
+
       <InvoiceSearchCard
         org={org} store={store}
         onPrint={printSale}
         onReturn={doReturnLines}
+        onDeleteInvoice={deleteInvoice}
         busyId={returning}
       />
 
-      <SuppliersPurchasesCard org={org} branchId={branch?.id ?? ''} branchName={branch?.name ?? ''} />
+      {isManager && (
+        <PosSettingsCard
+          org={org} store={store} settings={posSettings}
+          pinSource={pinSource}
+          onPinSaved={(hash, source) => { setPinHash(hash); setPinSource(source); }}
+          pinDeviceKey={pinDeviceKey}
+          saveSettings={async (next) => {
+            await updateStoreProfile(org.id, {
+              palette: { ...store.palette, posJson: encodePosSettings(next) },
+            });
+          }}
+        />
+      )}
+
+      {pinPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="رمز المدير">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl dark:bg-stone-900">
+            <h3 className="flex items-center gap-2 text-lg font-black">
+              <KeyRound className="h-5 w-5 text-[#C9A227]" />
+              {t(language, 'رمز المدير مطلوب', 'Manager PIN required')}
+            </h3>
+            <p className="mt-1 text-sm font-bold text-stone-600 dark:text-stone-300">{pinPrompt.label}</p>
+            <label className={`${labelClass} mt-4`}>{t(language, 'أدخل رمز المدير', 'Enter manager PIN')}</label>
+            <input
+              className={`${inputClass} text-center text-2xl tracking-[0.4em]`}
+              value={pinInput} inputMode="numeric" type="password" autoFocus
+              onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 12))}
+              onKeyDown={(e) => { if (e.key === 'Enter') void confirmPin(); }}
+              aria-label="رمز المدير"
+            />
+            <div className="mt-4 flex gap-2">
+              <button type="button" disabled={pinBusy || pinInput.length < 6} onClick={() => void confirmPin()}
+                className="flex-1 rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
+                {pinBusy ? '…' : t(language, 'اعتماد', 'Approve')}
+              </button>
+              <button type="button" onClick={() => { setPinPrompt(null); setPinInput(''); }}
+                className="rounded-xl border border-stone-300 px-4 py-3 font-black dark:border-stone-700">
+                {t(language, 'إلغاء', 'Cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isCashierOnly(session?.role, session?.permissions ?? []) && (
+        <SuppliersPurchasesCard org={org} branchId={branch?.id ?? ''} branchName={branch?.name ?? ''} />
+      )}
 
 
       {pendingProduct && (
@@ -1245,7 +1869,9 @@ const PosCashierInner: React.FC<{ org: Organization; store: StoreProfile }> = ({
         </div>
       )}
 
-      <GroceryTools org={org} store={store} />
+      {!isCashierOnly(session?.role, session?.permissions ?? []) && (
+        <GroceryTools org={org} store={store} />
+      )}
     </div>
   );
 };
@@ -1341,8 +1967,9 @@ const InvoiceSearchCard: React.FC<{
   store: StoreProfile;
   onPrint: (order: Order) => void;
   onReturn: (order: Order, lines: ReturnLineRequest[], payment: 'cash' | 'card', exchange: boolean) => void;
+  onDeleteInvoice?: (order: Order) => void;
   busyId: string;
-}> = ({ org, store, onPrint, onReturn, busyId }) => {
+}> = ({ org, store, onPrint, onReturn, onDeleteInvoice, busyId }) => {
   const { language } = useTheme();
   const { db } = usePlatform();
   const [filters, setFilters] = useState(EMPTY_INVOICE_FILTERS);
@@ -1446,6 +2073,15 @@ const InvoiceSearchCard: React.FC<{
                   className="flex items-center gap-1.5 rounded-xl border border-emerald-600 px-4 py-2.5 font-black text-emerald-700 dark:text-emerald-300">
                   <MessageCircle className="h-4 w-4" /> {t(language, 'واتساب', 'WhatsApp')}
                 </a>
+                {onDeleteInvoice && order.status !== 'cancelled' && parsePosMarker(order.notes)?.kind !== 'return' && (
+                  <button type="button" onClick={() => onDeleteInvoice(order)}
+                    className="flex items-center gap-1.5 rounded-xl border border-rose-300 px-4 py-2.5 font-black text-rose-700">
+                    <Trash2 className="h-4 w-4" />
+                    {order.status === 'completed'
+                      ? t(language, 'حذف من المبيعات (مرتجع كامل)', 'Delete from sales (full return)')
+                      : t(language, 'حذف/إلغاء الفاتورة', 'Delete/cancel invoice')}
+                  </button>
+                )}
                 <button type="button" onClick={() => setExpandedId(expanded ? '' : order.id)}
                   aria-expanded={expanded}
                   className="flex items-center gap-1.5 rounded-xl bg-[#171512] px-4 py-2.5 font-black text-white dark:bg-[#C9A227] dark:text-[#171512]">
@@ -1851,6 +2487,687 @@ const SuppliersPurchasesCard: React.FC<{
   );
 };
 
+/**
+ * Phase 3 customers card: add a customer manually, see each
+ * customer's credit account (unpaid invoices grouped, settle from
+ * here) and loyalty balance. Manual save rides the published
+ * manager rule; a cashier employee needs the prepared rules
+ * widening and is told so plainly on denial.
+ */
+const PosCustomersCard: React.FC<{
+  org: Organization;
+  store: StoreProfile;
+  settings: PosSettings;
+  onPrint: (order: Order) => void;
+  onSettle: (order: Order, method: 'cash' | 'card') => void;
+  busyId: string;
+  onPick: (name: string, phone: string) => void;
+}> = ({ org, store, settings, onPrint, onSettle, busyId, onPick }) => {
+  const { language } = useTheme();
+  const { db, session } = usePlatform();
+  const { showToast } = useToast();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [query, setQuery] = useState('');
+  const money = (n: number) => formatCurrency(n, org.currency, language);
+  const orgOrders = useMemo(
+    () => db.orders.filter((o) => o.orgId === org.id),
+    [db.orders, org.id]
+  );
+  const accounts = useMemo(
+    () => creditAccounts(db.orders, org.id, new Date().toISOString().slice(0, 10)),
+    [db.orders, org.id]
+  );
+  const customers = useMemo(
+    () => db.customers.filter((c) => c.orgId === org.id)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar')),
+    [db.customers, org.id]
+  );
+  const visibleCustomers = customers.filter((c) =>
+    !query.trim() || smartSearchMatch(query, `${c.name} ${c.phone}`)
+  ).slice(0, 20);
+
+  const addCustomer = async () => {
+    if (name.trim().length < 2) {
+      showToast(t(language, 'اكتب اسم العميل.', 'Enter the customer name.'), 'error');
+      return;
+    }
+    if (phone.replace(/[^0-9]/g, '').length < 9) {
+      showToast(t(language, 'اكتب رقم جوال صحيحاً للعميل (9 أرقام على الأقل).', 'Enter a valid mobile.'), 'error');
+      return;
+    }
+    const existing = customers.find((c) => phoneKey(c.phone) === phoneKey(phone));
+    if (existing) {
+      showToast(t(language,
+        `هذا الجوال محفوظ أصلاً باسم «${existing.name}»؛ اختره من القائمة حتى لا يتكرر العميل.`,
+        'This mobile is already saved.'), 'info');
+      onPick(existing.name, existing.phone);
+      return;
+    }
+    setSaving(true);
+    try {
+      const id = generateId('cust');
+      await saveCustomerDoc({
+        id, orgId: org.id, uid: id,
+        name: name.trim(), phone: phone.trim(), lastAddress: address.trim(),
+        ordersCount: 0, totalSpent: 0, lastOrderAt: new Date().toISOString(),
+      });
+      showToast(t(language, `أُضيف العميل «${name.trim()}» وحُفظ.`, 'Customer added.'), 'success');
+      onPick(name.trim(), phone.trim());
+      setName(''); setPhone(''); setAddress('');
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      showToast(code.includes('permission-denied')
+        ? t(language,
+            'لم يُحفظ العميل: إضافة عميل يدوياً بحساب موظف تحتاج اعتماد قواعد Firestore المجهّزة من صاحب المنصة. بحساب مدير المؤسسة تعمل الآن. يمكنك البيع بكتابة الاسم والجوال في السلة.',
+            'Not saved: employee manual-customer needs the prepared rules; the manager account works now.')
+        : mapFirebaseErrorToArabic(err, 'تعذر حفظ العميل؛ حاول مجدداً.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={cardClass}>
+      <h3 className="mb-1 flex items-center gap-2 font-black">
+        <Users className="h-5 w-5 text-[#C9A227]" />
+        {t(language, 'العملاء والحسابات الآجلة والنقاط', 'Customers, credit accounts & points')}
+      </h3>
+      <p className="mb-3 text-xs text-stone-500">
+        {t(language,
+          'أضف عميلاً يدوياً، وتابع حساب كل عميل الآجل وسداده، ونقاط ولائه. النقاط والآجل يتبعان رقم الجوال في الفواتير الحقيقية.',
+          'Add a customer manually; follow each credit account, settlement and loyalty points by mobile number.')}
+      </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          <h4 className="mb-2 flex items-center gap-2 font-black">
+            <UserPlus className="h-4 w-4 text-[#C9A227]" />
+            {t(language, 'عميل جديد يدوياً', 'New customer manually')}
+          </h4>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label className={labelClass}>{t(language, 'اسم العميل *', 'Customer name *')}</label>
+              <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div>
+              <label className={labelClass}>{t(language, 'الجوال *', 'Mobile *')}</label>
+              <input className={inputClass} value={phone} inputMode="tel"
+                onChange={(e) => setPhone(e.target.value)} placeholder="05xxxxxxxx" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className={labelClass}>{t(language, 'العنوان (اختياري)', 'Address (optional)')}</label>
+              <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
+            </div>
+          </div>
+          <button type="button" disabled={saving} onClick={() => void addCustomer()}
+            className="mt-2 flex items-center gap-2 rounded-xl bg-[#171512] px-5 py-3 font-black text-white disabled:opacity-40 dark:bg-[#C9A227] dark:text-[#171512]">
+            <UserPlus className="h-4 w-4" /> {saving ? '…' : t(language, 'إضافة العميل', 'Add customer')}
+          </button>
+          <div className="mt-4">
+            <label className={labelClass}>{t(language, 'بحث في العملاء المحفوظين', 'Search saved customers')}</label>
+            <input className={inputClass} value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder={t(language, 'الاسم أو الجوال', 'Name or mobile')} />
+          </div>
+          <div className="mt-2 space-y-2">
+            {visibleCustomers.length === 0 && (
+              <p className="text-sm text-stone-500">
+                {customers.length === 0
+                  ? t(language, 'لا عملاء محفوظين بعد؛ أضف أول عميل من الأعلى. عملاء المتجر يظهرون هنا تلقائياً بعد طلباتهم.', 'No saved customers yet.')
+                  : t(language, 'لا نتائج مطابقة.', 'No matches.')}
+              </p>
+            )}
+            {visibleCustomers.map((customer) => {
+              const balance = loyaltyBalance(orgOrders, customer.phone);
+              const account = accounts.find((a) => a.phoneKey === phoneKey(customer.phone));
+              return (
+                <div key={customer.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 p-3 text-sm dark:border-stone-700">
+                  <div className="min-w-36 flex-1">
+                    <b>{customer.name}</b>
+                    <span className="block text-xs text-stone-500" dir="ltr">{customer.phone}</span>
+                    <span className="block text-xs font-bold text-stone-500">
+                      {settings.loyaltyEnabled
+                        ? t(language, `النقاط: ${balance.balance}`, `Points: ${balance.balance}`)
+                        : ''}
+                      {account
+                        ? ` · ${t(language, 'آجل غير مسدد', 'Unpaid credit')}: ${money(account.pendingTotal)} (${account.pending.length})`
+                        : ''}
+                    </span>
+                  </div>
+                  <button type="button" onClick={() => onPick(customer.name, customer.phone)}
+                    className="rounded-xl bg-[#C9A227] px-4 py-2.5 font-black text-[#171512]">
+                    {t(language, 'بيع لهذا العميل', 'Sell to this customer')}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <h4 className="mb-2 flex items-center gap-2 font-black">
+            <HandCoins className="h-4 w-4 text-amber-600" />
+            {t(language, 'حسابات آجلة مفتوحة', 'Open credit accounts')}
+            {accounts.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                {accounts.length} {t(language, 'عميل', 'customers')} · {money(accounts.reduce((sum, a) => sum + a.pendingTotal, 0))}
+              </span>
+            )}
+          </h4>
+          {accounts.length === 0 && (
+            <p className="text-sm text-stone-500">
+              {t(language, 'لا حسابات آجلة مفتوحة. البيع الآجل من زر «آجل» في سلة البيع، ويظهر حساب العميل هنا حتى يُسدد.', 'No open credit accounts.')}
+            </p>
+          )}
+          <div className="space-y-3">
+            {accounts.map((account) => (
+              <div key={account.phoneKey} className="rounded-xl border border-amber-200 p-3 dark:border-amber-900">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <b>{account.customerName}</b>
+                  <span className="text-stone-500" dir="ltr">{account.customerPhone}</span>
+                  {account.overdueCount > 0 && (
+                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-black text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                      {t(language, `${account.overdueCount} متأخرة`, `${account.overdueCount} overdue`)}
+                    </span>
+                  )}
+                  <b className="ms-auto text-base">{money(account.pendingTotal)}</b>
+                </div>
+                <div className="mt-2 space-y-2">
+                  {account.pending.map((order) => (
+                    <div key={order.id} className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-bold">{order.orderNumber}</span>
+                      <span className="text-xs text-stone-500">
+                        {new Date(order.createdAt).toLocaleDateString('ar-SA')}
+                        {parsePosMarker(order.notes)?.dueDate
+                          ? ` · ${t(language, 'تستحق', 'due')} ${parsePosMarker(order.notes)!.dueDate}`
+                          : ''}
+                      </span>
+                      <b className="ms-auto">{money(order.grandTotal)}</b>
+                      <button type="button" disabled={busyId === order.id}
+                        onClick={() => onSettle(order, 'cash')}
+                        className="rounded-lg bg-emerald-600 px-3 py-2 font-black text-white disabled:opacity-40">
+                        {t(language, 'سداد نقدي', 'Settle cash')}
+                      </button>
+                      <button type="button" disabled={busyId === order.id}
+                        onClick={() => onSettle(order, 'card')}
+                        className="rounded-lg bg-[#171512] px-3 py-2 font-black text-white disabled:opacity-40 dark:bg-[#C9A227] dark:text-[#171512]">
+                        {t(language, 'سداد شبكة', 'Settle card')}
+                      </button>
+                      <a href={creditReminderWhatsAppUrl(order, store.name, money)} target="_blank" rel="noreferrer"
+                        className="rounded-lg border border-emerald-600 px-3 py-2 font-black text-emerald-700 dark:text-emerald-300">
+                        {t(language, 'تذكير', 'Remind')}
+                      </a>
+                      <button type="button" onClick={() => onPrint(order)}
+                        className="rounded-lg border border-stone-300 px-3 py-2 font-black dark:border-stone-700">
+                        {t(language, 'طباعة', 'Print')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-stone-400">
+                  {t(language, `باسم ${session?.name ?? ''} يُسجل السداد في ورديتك الحالية.`, 'Settlement records into your current shift.')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Phase 3 manager settings: invoice editor (VAT/CR, paper size,
+ * QR/tax toggles, welcome + return policy, live preview), loyalty
+ * rates, coupons, discount limit, manager PIN, UI scale. Public-
+ * safe settings save into the store palette (published rules);
+ * the PIN hash saves to the private doc with a device fallback.
+ */
+const PosSettingsCard: React.FC<{
+  org: Organization;
+  store: StoreProfile;
+  settings: PosSettings;
+  pinSource: 'cloud' | 'device' | 'none';
+  pinDeviceKey: string;
+  onPinSaved: (hash: string, source: 'cloud' | 'device') => void;
+  saveSettings: (next: PosSettings) => Promise<void>;
+}> = ({ org, store, settings, pinSource, pinDeviceKey, onPinSaved, saveSettings }) => {
+  const { language } = useTheme();
+  const { db } = usePlatform();
+  const { showToast } = useToast();
+  const [draft, setDraft] = useState<PosSettings>(settings);
+  const [saving, setSaving] = useState(false);
+  const [newPin, setNewPin] = useState('');
+  const [newPin2, setNewPin2] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+  const [couponLabel, setCouponLabel] = useState('');
+  const [couponCodeInput, setCouponCodeInput] = useState('');
+  const [couponType, setCouponType] = useState<'percent' | 'fixed'>('percent');
+  const [couponValue, setCouponValue] = useState('');
+  const [couponMin, setCouponMin] = useState('');
+  const [couponMaxUses, setCouponMaxUses] = useState('');
+  const [couponStart, setCouponStart] = useState('');
+  const [couponEnd, setCouponEnd] = useState('');
+  const money = (n: number) => formatCurrency(n, org.currency, language);
+  useEffect(() => { setDraft(settings); }, [settings]);
+  const set = (patch: Partial<PosSettings>) => setDraft((prev) => ({ ...prev, ...patch }));
+
+  const save = async (next: PosSettings, messageAr: string) => {
+    setSaving(true);
+    try {
+      await saveSettings(next);
+      setDraft(next);
+      showToast(messageAr, 'success');
+    } catch (err) {
+      showToast(mapFirebaseErrorToArabic(err, 'تعذر حفظ إعدادات الكاشير؛ حاول مجدداً.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savePin = async () => {
+    const error = pinFormatError(newPin);
+    if (error) { showToast(error, 'error'); return; }
+    if (newPin !== newPin2) {
+      showToast(t(language, 'الرمزان غير متطابقين؛ أعد كتابتهما.', 'PINs do not match.'), 'error');
+      return;
+    }
+    setSavingPin(true);
+    try {
+      const hash = await hashManagerPin(newPin);
+      try {
+        await savePosPrivateSettings(org.id, hash);
+        onPinSaved(hash, 'cloud');
+        showToast(t(language,
+          'ضُبط رمز المدير وحُفظ في مكان خاص بمؤسستك (لا يظهر في المتجر). يُطلب من الموظفين لحذف فاتورة وتعديل سعر وخصم فوق الحد.',
+          'Manager PIN set and stored privately.'), 'success');
+      } catch {
+        try { localStorage.setItem(pinDeviceKey, hash); } catch { /* ignore */ }
+        onPinSaved(hash, 'device');
+        showToast(t(language,
+          'ضُبط رمز المدير على هذا الجهاز فقط: حفظه في السحابة يبدأ بعد اعتماد قواعد Firestore المجهّزة من صاحب المنصة. على أجهزة كاشير أخرى اضبطه من هناك أيضاً حتى ذلك الحين.',
+          'Manager PIN set on this device only until the prepared rules are approved.'), 'info');
+      }
+      setNewPin(''); setNewPin2('');
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const addCoupon = async () => {
+    const value = Number(couponValue) || 0;
+    const error = couponFormError({
+      code: couponCodeInput, type: couponType, value,
+      startDate: couponStart, endDate: couponEnd,
+    });
+    if (error) { showToast(error, 'error'); return; }
+    if (couponLabel.trim().length < 2) {
+      showToast(t(language, 'اكتب اسماً للكوبون يظهر في القائمة (مثال: خصم الافتتاح).', 'Name the coupon.'), 'error');
+      return;
+    }
+    const codeHash = await hashCouponCode(couponCodeInput);
+    if (draft.coupons.some((c) => c.codeHash === codeHash)) {
+      showToast(t(language, 'هذا الكود موجود أصلاً؛ اختر كوداً آخر.', 'This code already exists.'), 'error');
+      return;
+    }
+    const coupon: PosCoupon = {
+      id: generateId('cpn'),
+      label: couponLabel.trim().slice(0, 80),
+      codeHash,
+      type: couponType,
+      value,
+      minSubtotal: Math.max(0, Number(couponMin) || 0),
+      maxUses: Math.max(0, Math.floor(Number(couponMaxUses) || 0)),
+      startDate: couponStart,
+      endDate: couponEnd,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    await save(
+      { ...draft, coupons: [coupon, ...draft.coupons] },
+      t(language,
+        `أُنشئ كوبون «${coupon.label}» بالكود ${couponCodeInput.trim().toUpperCase()} — احفظ الكود الآن، فهو لا يُحفظ عندنا بنصه ولا يمكن عرضه لاحقاً. يعمل في الكاشير والمتجر.`,
+        'Coupon created; save the code now, it is not stored in plain text.')
+    );
+    setCouponLabel(''); setCouponCodeInput(''); setCouponValue('');
+    setCouponMin(''); setCouponMaxUses(''); setCouponStart(''); setCouponEnd('');
+  };
+
+  const sampleOrder: Order = {
+    id: 'sample', orderNumber: 'MJ-SAMPLE', idempotencyKey: 'sample',
+    orgId: org.id, storeSlug: store.slug, branchId: '', branchName: '',
+    customerId: '', customerUid: '', customerName: 'عميل تجريبي',
+    customerPhone: '05xxxxxxxx', customerAddress: '', fulfillmentType: 'pickup',
+    items: [{
+      productId: 'sample', productName: 'منتج تجريبي', quantity: 2,
+      unitBasePrice: 25, optionsTotal: 0, addonsTotal: 0,
+      discountPerUnit: 0, lineTotal: 57.5, selectedOptions: [], selectedAddons: [],
+    }],
+    subtotal: 57.5, discountTotal: 0, deliveryFee: 0, grandTotal: 57.5,
+    status: 'completed', paymentStatus: 'unpaid_cod',
+    paymentMethod: 'cash_on_delivery',
+    notes: posNotes({
+      payment: 'cash', shiftId: 'sample', kind: 'sale', ofOrder: '',
+      cashier: 'الكاشير', taxPercent: 15, taxAmount: 7.5,
+    }),
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    timeline: [],
+  };
+  const previewLines = orderReceiptLines(sampleOrder, money, { settings: draft, storeName: store.name });
+  const previewWidth = draft.invoiceSize === 'a4' ? '100%' : draft.invoiceSize === '58' ? 220 : 300;
+
+  return (
+    <div className={cardClass}>
+      <h3 className="mb-1 flex items-center gap-2 font-black">
+        <Settings2 className="h-5 w-5 text-[#C9A227]" />
+        {t(language, 'إعدادات الكاشير والفاتورة (للمدير)', 'Cashier & invoice settings (manager)')}
+      </h3>
+      <p className="mb-4 text-xs text-stone-500">
+        {t(language,
+          'الرقم الضريبي والسجل التجاري وشكل الفاتورة ونقاط الولاء والكوبونات وحد الخصم ورمز المدير وحجم الخط والأزرار. تُحفظ وتظهر على كل أجهزة مؤسستك.',
+          'VAT/CR numbers, invoice shape, loyalty, coupons, discount limit, manager PIN and UI scale.')}
+      </p>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-4">
+          <div>
+            <h4 className="mb-2 font-black">{t(language, 'بيانات المؤسسة في الفاتورة', 'Organization data on the invoice')}</h4>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>{t(language, 'الرقم الضريبي', 'VAT number')}</label>
+                <input className={inputClass} value={draft.vatNumber}
+                  onChange={(e) => set({ vatNumber: e.target.value })} placeholder="3xxxxxxxxxxxxxx" />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'السجل التجاري', 'Commercial registration')}</label>
+                <input className={inputClass} value={draft.crNumber}
+                  onChange={(e) => set({ crNumber: e.target.value })} placeholder="10xxxxxxxx" />
+              </div>
+            </div>
+          </div>
+          <div>
+            <h4 className="mb-2 font-black">{t(language, 'محرر الفاتورة', 'Invoice editor')}</h4>
+            <p className={labelClass}>{t(language, 'مقاس الطباعة', 'Paper size')}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                ['58', 'حراري 58مم'], ['80', 'حراري 80مم'], ['a4', 'A4'],
+              ] as Array<[InvoicePaperSize, string]>).map(([size, label]) => (
+                <button key={size} type="button" onClick={() => set({ invoiceSize: size })}
+                  aria-pressed={draft.invoiceSize === size}
+                  className={`rounded-xl border-2 px-3 py-3 font-black ${draft.invoiceSize === size ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 dark:border-stone-700'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" role="switch" aria-checked={draft.showQr}
+                onClick={() => set({ showQr: !draft.showQr })}
+                className={`rounded-xl border-2 px-3 py-3 font-black ${draft.showQr ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 text-stone-500 dark:border-stone-700'}`}>
+                {t(language, 'رمز QR', 'QR code')}: {draft.showQr ? t(language, 'يظهر', 'shown') : t(language, 'مخفي', 'hidden')}
+              </button>
+              <button type="button" role="switch" aria-checked={draft.showTax}
+                onClick={() => set({ showTax: !draft.showTax })}
+                className={`rounded-xl border-2 px-3 py-3 font-black ${draft.showTax ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 text-stone-500 dark:border-stone-700'}`}>
+                {t(language, 'سطر الضريبة', 'Tax line')}: {draft.showTax ? t(language, 'يظهر', 'shown') : t(language, 'مخفي', 'hidden')}
+              </button>
+            </div>
+            <div className="mt-2 space-y-2">
+              <div>
+                <label className={labelClass}>{t(language, 'رسالة الترحيب أسفل الفاتورة', 'Welcome message')}</label>
+                <input className={inputClass} value={draft.welcomeMessage}
+                  onChange={(e) => set({ welcomeMessage: e.target.value })}
+                  placeholder="شكراً لزيارتكم" />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'سياسة الاسترجاع', 'Return policy')}</label>
+                <textarea className={inputClass} rows={2} value={draft.returnPolicy}
+                  onChange={(e) => set({ returnPolicy: e.target.value })}
+                  placeholder={t(language, 'مثال: الاسترجاع خلال 7 أيام مع الفاتورة الأصلية', 'e.g. Returns within 7 days with the original invoice')} />
+              </div>
+            </div>
+          </div>
+          <div>
+            <h4 className="mb-2 font-black">{t(language, 'حجم خط وأزرار الكاشير', 'Cashier font & button size')}</h4>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>
+                  {t(language, `حجم الخط: ${Math.round(draft.uiFontScale * 100)}٪`, `Font size: ${Math.round(draft.uiFontScale * 100)}%`)}
+                </label>
+                <input type="range" min={0.85} max={1.4} step={0.05} value={draft.uiFontScale}
+                  onChange={(e) => set({ uiFontScale: Number(e.target.value) })}
+                  className="w-full accent-[#C9A227]" aria-label="حجم الخط" />
+              </div>
+              <div>
+                <label className={labelClass}>
+                  {t(language, `حجم الأزرار: ${Math.round(draft.uiButtonScale * 100)}٪`, `Button size: ${Math.round(draft.uiButtonScale * 100)}%`)}
+                </label>
+                <input type="range" min={0.85} max={1.4} step={0.05} value={draft.uiButtonScale}
+                  onChange={(e) => set({ uiButtonScale: Number(e.target.value) })}
+                  className="w-full accent-[#C9A227]" aria-label="حجم الأزرار" />
+              </div>
+            </div>
+          </div>
+          <button type="button" disabled={saving}
+            onClick={() => void save(draft, t(language, 'حُفظت إعدادات الكاشير والفاتورة.', 'Cashier settings saved.'))}
+            className="w-full rounded-xl bg-[#C9A227] px-4 py-3 font-black text-[#171512] disabled:opacity-40">
+            {saving ? '…' : t(language, 'حفظ الإعدادات', 'Save settings')}
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <h4 className="mb-2 font-black">{t(language, 'معاينة الفاتورة مباشرة', 'Live invoice preview')}</h4>
+            <div className="rounded-xl border border-stone-200 bg-[#FAF7F0] p-3 dark:border-stone-700 dark:bg-stone-950">
+              <div className="mx-auto rounded-lg bg-white p-3 shadow-sm dark:bg-stone-900"
+                style={{ width: previewWidth, maxWidth: '100%' }}>
+                <p className="text-center font-black">{store.name} — فاتورة {sampleOrder.orderNumber}</p>
+                <table className="mt-2 w-full text-sm">
+                  <tbody>
+                    {previewLines.map((line, index) => (
+                      <tr key={index} className="border-b border-dashed border-stone-200 dark:border-stone-700">
+                        <td className="py-1">{line}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {draft.showQr && (
+                  <p className="mt-2 text-center text-xs font-black text-stone-500">
+                    [ QR {t(language, 'يُطبع هنا ببيانات الفاتورة', 'prints here with invoice data')} ]
+                  </p>
+                )}
+              </div>
+            </div>
+            <button type="button"
+              onClick={() => void printOrderReceipt({
+                order: sampleOrder, storeName: store.name, money, settings: draft,
+              })}
+              className="mt-2 flex items-center gap-2 rounded-xl border border-stone-300 px-4 py-2.5 font-black dark:border-stone-700">
+              <Printer className="h-4 w-4" /> {t(language, 'طباعة تجريبية بالمقاس المختار', 'Test print at chosen size')}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+            <h4 className="mb-1 flex items-center gap-2 font-black">
+              <KeyRound className="h-4 w-4 text-[#C9A227]" />
+              {t(language, 'رمز المدير وحد خصم الكاشير', 'Manager PIN & cashier discount limit')}
+            </h4>
+            <p className="mb-2 text-xs text-stone-500">
+              {pinSource === 'cloud'
+                ? t(language, 'رمز المدير مضبوط ومحفوظ في مكان خاص بمؤسستك. يُطلب من الموظف لحذف فاتورة وتعديل سعر وخصم فوق الحد.', 'Manager PIN is set and stored privately.')
+                : pinSource === 'device'
+                  ? t(language, 'رمز المدير مضبوط على هذا الجهاز فقط حتى اعتماد قواعد Firestore المجهّزة؛ اضبطه على كل جهاز كاشير.', 'Manager PIN is set on this device only until the prepared rules are approved.')
+                  : t(language, 'لا رمز مدير بعد؛ بدونه لا يستطيع الموظف حذف فاتورة أو تعديل سعر أو تجاوز حد الخصم.', 'No manager PIN yet.')}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>{t(language, 'رمز مدير جديد (6 أرقام فأكثر)', 'New manager PIN (6+ digits)')}</label>
+                <input className={inputClass} type="password" inputMode="numeric" value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 12))} />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'أعد كتابة الرمز', 'Repeat the PIN')}</label>
+                <input className={inputClass} type="password" inputMode="numeric" value={newPin2}
+                  onChange={(e) => setNewPin2(e.target.value.replace(/[^0-9]/g, '').slice(0, 12))} />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'حد خصم الكاشير اليدوي (٪ من الصافي)', 'Cashier manual-discount limit (% of net)')}</label>
+                <input className={inputClass} inputMode="decimal" value={draft.discountLimitPercent}
+                  onChange={(e) => set({ discountLimitPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} />
+                <p className="mt-1 text-[11px] text-stone-500">
+                  {t(language, 'فوق هذا الحد يُطلب رمز المدير. خصم الكوبون والنقاط لا يدخل في الحد. يُحفظ الحد مع زر «حفظ الإعدادات».', 'Above this, the manager PIN is required. Coupon/points discounts are excluded. Saved with the Save settings button.')}
+                </p>
+              </div>
+            </div>
+            <button type="button" disabled={savingPin} onClick={() => void savePin()}
+              className="mt-2 rounded-xl bg-[#171512] px-5 py-3 font-black text-white disabled:opacity-40 dark:bg-[#C9A227] dark:text-[#171512]">
+              {savingPin ? '…' : t(language, 'ضبط رمز المدير', 'Set manager PIN')}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+            <h4 className="mb-2 flex items-center gap-2 font-black">
+              <Gift className="h-4 w-4 text-[#C9A227]" />
+              {t(language, 'نقاط الولاء', 'Loyalty points')}
+            </h4>
+            <button type="button" role="switch" aria-checked={draft.loyaltyEnabled}
+              onClick={() => set({ loyaltyEnabled: !draft.loyaltyEnabled })}
+              className={`mb-2 rounded-xl border-2 px-4 py-2.5 font-black ${draft.loyaltyEnabled ? 'border-[#C9A227] bg-[#FAF3DC] dark:bg-stone-800' : 'border-stone-300 text-stone-500 dark:border-stone-700'}`}>
+              {draft.loyaltyEnabled ? t(language, 'مفعّلة', 'On') : t(language, 'مطفأة', 'Off')}
+            </button>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <label className={labelClass}>{t(language, 'نقاط لكل 1 ر.س مدفوع', 'Points per 1 SAR paid')}</label>
+                <input className={inputClass} inputMode="decimal" value={draft.loyaltyEarnPerSar}
+                  onChange={(e) => set({ loyaltyEarnPerSar: Math.max(0, Number(e.target.value) || 0) })} />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'قيمة النقطة عند الاستبدال (ر.س)', 'Point value when redeemed (SAR)')}</label>
+                <input className={inputClass} inputMode="decimal" value={draft.loyaltyRedeemSarPerPoint}
+                  onChange={(e) => set({ loyaltyRedeemSarPerPoint: Math.max(0, Number(e.target.value) || 0) })} />
+              </div>
+              <div>
+                <label className={labelClass}>{t(language, 'أقل نقاط للاستبدال', 'Minimum points to redeem')}</label>
+                <input className={inputClass} inputMode="numeric" value={draft.loyaltyMinRedeemPoints}
+                  onChange={(e) => set({ loyaltyMinRedeemPoints: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+              </div>
+            </div>
+            <p className="mt-1 text-[11px] text-stone-500">
+              {t(language, 'يكسب العميل عند اكتمال فاتورته (الآجل عند سداده)، ويستبدل خصماً في الكاشير برقم جواله. احفظ الإعدادات بعد التعديل.', 'Points earn when the invoice completes (credit when settled) and redeem as a cashier discount by mobile. Save settings after editing.')}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+        <h4 className="mb-1 flex items-center gap-2 font-black">
+          <TicketPercent className="h-4 w-4 text-[#C9A227]" />
+          {t(language, 'الكوبونات — تعمل في الكاشير والمتجر', 'Coupons — work at the cashier and the store')}
+        </h4>
+        <p className="mb-3 text-xs text-stone-500">
+          {t(language, 'الكود نفسه لا يُحفظ عندنا بنصه (يُحفظ بصمته فقط) حتى لا يقرأه زوار المتجر؛ احفظه عند إنشائه. مرات الاستخدام تُعد من الفواتير الحقيقية.', 'The code itself is never stored in plain text (only its hash); save it when creating. Uses count from real invoices.')}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className={labelClass}>{t(language, 'اسم الكوبون *', 'Coupon name *')}</label>
+            <input className={inputClass} value={couponLabel} onChange={(e) => setCouponLabel(e.target.value)}
+              placeholder="خصم الافتتاح" />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'الكود *', 'Code *')}</label>
+            <div className="flex gap-1.5">
+              <input className={inputClass} value={couponCodeInput}
+                onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                placeholder="WELCOME10" dir="ltr" />
+              <button type="button" onClick={() => setCouponCodeInput(generateCouponCode())}
+                className="shrink-0 rounded-xl border border-stone-300 px-3 font-black dark:border-stone-700">
+                {t(language, 'ولّد', 'Generate')}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'نوع الخصم', 'Discount type')}</label>
+            <select className={inputClass} value={couponType}
+              onChange={(e) => setCouponType(e.target.value as 'percent' | 'fixed')}>
+              <option value="percent">{t(language, 'نسبة ٪', 'Percent %')}</option>
+              <option value="fixed">{t(language, 'مبلغ ثابت ر.س', 'Fixed SAR')}</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>{couponType === 'percent' ? t(language, 'النسبة ٪ *', 'Percent *') : t(language, 'المبلغ ر.س *', 'Amount *')}</label>
+            <input className={inputClass} inputMode="decimal" value={couponValue}
+              onChange={(e) => setCouponValue(e.target.value)} placeholder="10" />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'أقل مشتريات (ر.س)', 'Minimum purchase (SAR)')}</label>
+            <input className={inputClass} inputMode="decimal" value={couponMin}
+              onChange={(e) => setCouponMin(e.target.value)} placeholder="0" />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'أقصى مرات استخدام (0 = بلا حد)', 'Max uses (0 = unlimited)')}</label>
+            <input className={inputClass} inputMode="numeric" value={couponMaxUses}
+              onChange={(e) => setCouponMaxUses(e.target.value)} placeholder="0" />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'يبدأ من', 'Starts')}</label>
+            <input className={inputClass} type="date" value={couponStart}
+              onChange={(e) => setCouponStart(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelClass}>{t(language, 'ينتهي في', 'Ends')}</label>
+            <input className={inputClass} type="date" value={couponEnd}
+              onChange={(e) => setCouponEnd(e.target.value)} />
+          </div>
+        </div>
+        <button type="button" disabled={saving} onClick={() => void addCoupon()}
+          className="mt-3 flex items-center gap-2 rounded-xl bg-[#C9A227] px-5 py-3 font-black text-[#171512] disabled:opacity-40">
+          <Plus className="h-4 w-4" /> {t(language, 'إنشاء الكوبون', 'Create coupon')}
+        </button>
+        {draft.coupons.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {draft.coupons.map((coupon) => {
+              const uses = couponUses(db.orders.filter((o) => o.orgId === org.id), coupon.id);
+              return (
+                <div key={coupon.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 p-3 text-sm dark:border-stone-700">
+                  <b>{coupon.label}</b>
+                  <span className="rounded-full bg-[#FAF3DC] px-2.5 py-0.5 text-xs font-black dark:bg-stone-800">
+                    {coupon.type === 'percent' ? `${coupon.value}٪` : money(coupon.value)}
+                  </span>
+                  <span className="text-xs text-stone-500">
+                    {t(language, `استُخدم ${uses}${coupon.maxUses > 0 ? ` من ${coupon.maxUses}` : ''} مرة`, `Used ${uses} times`)}
+                    {coupon.minSubtotal > 0 ? ` · ${t(language, 'أقل مشتريات', 'min')} ${money(coupon.minSubtotal)}` : ''}
+                    {coupon.startDate ? ` · ${coupon.startDate}` : ''}
+                    {coupon.endDate ? ` ← ${coupon.endDate}` : ''}
+                    {!coupon.isActive ? ` · ${t(language, 'موقوف', 'paused')}` : ''}
+                  </span>
+                  <span className="ms-auto flex gap-2">
+                    <button type="button"
+                      onClick={() => void save(
+                        { ...draft, coupons: draft.coupons.map((c) => c.id === coupon.id ? { ...c, isActive: !c.isActive } : c) },
+                        coupon.isActive
+                          ? t(language, `أُوقف كوبون «${coupon.label}».`, 'Coupon paused.')
+                          : t(language, `فُعّل كوبون «${coupon.label}».`, 'Coupon activated.')
+                      )}
+                      className="rounded-lg border border-stone-300 px-3 py-2 font-black dark:border-stone-700">
+                      {coupon.isActive ? t(language, 'إيقاف', 'Pause') : t(language, 'تفعيل', 'Activate')}
+                    </button>
+                    <button type="button"
+                      onClick={() => void save(
+                        { ...draft, coupons: draft.coupons.filter((c) => c.id !== coupon.id) },
+                        t(language, `حُذف كوبون «${coupon.label}».`, 'Coupon deleted.')
+                      )}
+                      className="rounded-lg border border-rose-300 px-3 py-2 font-black text-rose-700">
+                      {t(language, 'حذف', 'Delete')}
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 /** Hospital reception billing: invoice + record, no product sale. */
 const HospitalBilling: React.FC<{
   org: Organization; store: StoreProfile;
@@ -2009,11 +3326,13 @@ export const AutoPrintWatcher: React.FC<{ org: Organization; store: StoreProfile
     for (const id of toPrint) {
       const order = visible.find((o) => o.id === id);
       if (!order) continue;
-      printReceipt(
-        `${store.name} — طلب موقع ${order.orderNumber}`,
-        orderReceiptLines(order, (n) => formatCurrency(n, org.currency, language)),
-        'طلب جديد من الموقع — موقعي الإلكتروني'
-      );
+      void printOrderReceipt({
+        order,
+        storeName: store.name,
+        money: (n) => formatCurrency(n, org.currency, language),
+        settings: decodePosSettings(store.palette.posJson),
+        titlePrefix: 'طلب موقع',
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordersKey, org.id]);

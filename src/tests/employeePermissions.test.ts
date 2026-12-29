@@ -63,10 +63,16 @@ test('UI wiring: employee home gated, orders/reports branch-scoped, appointments
   assert.match(dash, /isOrgAdmin && sub\.status === 'active'/);
 });
 
-test('rules already enforce orders permission+branch and deny customers to employees', () => {
+test('rules enforce orders permission+branch; customers only manager/cashier (phase 3 prepared)', () => {
   const rules = read('../../firestore.rules');
   assert.match(rules, /employeeHasPermission\(orgId, 'orders\.view'\) && employeeAssignedToBranch\(orgId, existing\(\)\.branchId\)/);
   assert.match(rules, /'orders\.update_status' in u\.permissions &&\s+userBranchAllowedData\(u, existingData\.branchId\)/);
   const customers = rules.slice(rules.indexOf('match /customers/'));
-  assert.doesNotMatch(customers.slice(0, 600), /isOrgEmployee|employeeHasPermission/);
+  // Phase 3 prepared widening: ONLY the pos.cashier permission may
+  // reach customers (loyalty/credit), never a generic employee.
+  assert.match(customers.slice(0, 900), /employeeHasPermission\(orgId, 'pos\.cashier'\)/);
+  assert.doesNotMatch(
+    customers.slice(0, 900),
+    /employeeHasPermission\(orgId, '(orders|products|inventory|reports)/
+  );
 });

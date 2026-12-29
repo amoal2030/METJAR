@@ -338,7 +338,7 @@ service cloud.firestore {
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
         data.createdAt == request.time &&
         data.expiresAt is timestamp && data.expiresAt > request.time && data.expiresAt <= request.time + duration.value(14, 'd') &&
-        data.permissions.hasOnly(['orders.view', 'orders.update_status', 'products.view', 'products.manage', 'inventory.manage', 'reports.view']);
+        data.permissions.hasOnly(['orders.view', 'orders.update_status', 'products.view', 'products.manage', 'inventory.manage', 'reports.view', 'pos.cashier']);
     }
 
     function isValidOrganizationShape(data, orgId) {
@@ -1513,13 +1513,18 @@ service cloud.firestore {
       }
 
       match /customers/{customerId} {
+        // POS phase 3 (PREPARED): a cashier-only employee may list /
+        // add customers for loyalty + credit follow-up. Publishing
+        // needs محمد's explicit approval, METJAR database only.
         allow get: if isValidId(customerId) && (
           isPlatformAdmin() ||
           isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'pos.cashier') ||
           (isGoogleSignIn() && existing().uid == request.auth.uid)
         );
         allow list: if isPlatformAdmin() ||
           isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'pos.cashier') ||
           (isGoogleSignIn() && existing().uid == request.auth.uid);
 
         // Customers (Google-only) can ONLY create/update their own contact profile and CANNOT tamper with ordersCount or totalSpent
@@ -1528,6 +1533,7 @@ service cloud.firestore {
           (!hasUserDoc() || isActiveUser()) &&
           isValidCustomerRecordShape(incoming(), orgId, customerId) && (
             isOrgManager(orgId) ||
+            employeeHasPermission(orgId, 'pos.cashier') ||
             (
               isGoogleSignIn() &&
               customerId == request.auth.uid &&
@@ -1545,6 +1551,7 @@ service cloud.firestore {
           incoming().orgId == existing().orgId &&
           incoming().uid == existing().uid && (
             isOrgManager(orgId) ||
+            employeeHasPermission(orgId, 'pos.cashier') ||
             (
               isGoogleSignIn() &&
               customerId == request.auth.uid &&
@@ -1656,6 +1663,60 @@ service cloud.firestore {
           isOrgActive(orgId) &&
           (isOrgManager(orgId) || employeeHasPermission(orgId, 'inventory.manage')) &&
           isValidPurchase(incoming(), orgId, purchaseId);
+        allow update: if false;
+        allow delete: if isPlatformAdmin();
+      }
+
+      // POS phase 3 (محمد 2026-12-29): manager PIN hash, private —
+      // never the public store palette. Manager writes; org staff
+      // who ring sales read it to verify the PIN at the cashier.
+      // PREPARED, NOT YET PUBLISHED: publishing needs محمد's
+      // explicit approval for METJAR's database only, never the
+      // locks database. Until then the PIN lives on the device.
+      match /posPrivate/{docId} {
+        allow get, list: if isPlatformAdmin() || isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'pos.cashier') ||
+          employeeHasPermission(orgId, 'orders.update_status');
+        allow create, update: if isValidId(docId) &&
+          isOrgActive(orgId) &&
+          isOrgManager(orgId) &&
+          incoming().keys().hasOnly(['id', 'orgId', 'managerPinHash', 'updatedAt']) &&
+          incoming().keys().hasAll(['id', 'orgId', 'managerPinHash', 'updatedAt']) &&
+          incoming().id == docId &&
+          incoming().orgId == orgId &&
+          incoming().managerPinHash is string &&
+          incoming().managerPinHash.size() <= 512 &&
+          incoming().updatedAt is string && incoming().updatedAt.size() <= 64;
+        allow delete: if isPlatformAdmin() || isOrgManager(orgId);
+      }
+
+      // POS phase 3: closed-shift Z records (expenses, counted
+      // cash/card, variance) for cross-device history. PREPARED,
+      // NOT YET PUBLISHED (same approval as above); until then the
+      // printed Z is the record and closing never blocks on this.
+      match /shifts/{shiftId} {
+        allow get, list: if isPlatformAdmin() || isOrgManager(orgId) ||
+          employeeHasPermission(orgId, 'pos.cashier') ||
+          employeeHasPermission(orgId, 'reports.view');
+        allow create: if isValidId(shiftId) &&
+          isOrgActive(orgId) &&
+          (isOrgManager(orgId) ||
+            employeeHasPermission(orgId, 'pos.cashier') ||
+            employeeHasPermission(orgId, 'orders.update_status')) &&
+          incoming().keys().hasOnly(['id', 'orgId', 'branchId', 'cashier', 'openedAt', 'closedAt', 'openingCash', 'sales', 'cashSales', 'cardSales', 'returns', 'expenses', 'expectedCash', 'expectedCard', 'countedCash', 'countedCard', 'cashVariance', 'cardVariance', 'invoiceCount', 'expensesJson']) &&
+          incoming().keys().hasAll(['id', 'orgId', 'branchId', 'cashier', 'openedAt', 'closedAt', 'openingCash', 'sales', 'cashSales', 'cardSales', 'returns', 'expenses', 'expectedCash', 'expectedCard', 'countedCash', 'countedCard', 'cashVariance', 'cardVariance', 'invoiceCount', 'expensesJson']) &&
+          incoming().id == shiftId &&
+          incoming().orgId == orgId &&
+          incoming().branchId is string && incoming().branchId.size() <= 128 &&
+          incoming().cashier is string && incoming().cashier.size() <= 120 &&
+          incoming().openedAt is string && incoming().openedAt.size() <= 64 &&
+          incoming().closedAt is string && incoming().closedAt.size() <= 64 &&
+          incoming().sales is number && incoming().expenses is number &&
+          incoming().countedCash is number && incoming().countedCash >= 0 &&
+          incoming().countedCard is number && incoming().countedCard >= 0 &&
+          incoming().cashVariance is number && incoming().cardVariance is number &&
+          incoming().invoiceCount is number && incoming().invoiceCount >= 0 &&
+          incoming().expensesJson is string && incoming().expensesJson.size() <= 8000;
         allow update: if false;
         allow delete: if isPlatformAdmin();
       }
