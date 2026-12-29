@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PRIVATE_SEO, PUBLIC_SEO, storefrontSeo } from '../services/seo';
+import {
+  applyFavicon,
+  faviconTypeFor,
+  PLATFORM_FAVICON_URL,
+  PRIVATE_SEO,
+  PUBLIC_SEO,
+  resolveFaviconHref,
+  storefrontSeo,
+} from '../services/seo';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -79,4 +87,55 @@ test('renamed to موقعي الإلكتروني with awning-in-browser-window m
     platformSettingsFromFirestore({ platformName: 'مِتجار | METJAR' }).platformName,
     'موقعي الإلكتروني'
   );
+});
+
+test('storefront tab icon is the organization logo, platform mark elsewhere', () => {
+  const logo = 'data:image/webp;base64,UklGRg==';
+  assert.equal(resolveFaviconHref(logo), logo);
+  assert.equal(resolveFaviconHref('https://example.com/logo.png'), 'https://example.com/logo.png');
+  // No logo, or an unsafe saved value, keeps the platform mark.
+  assert.equal(resolveFaviconHref(null), PLATFORM_FAVICON_URL);
+  assert.equal(resolveFaviconHref(undefined), PLATFORM_FAVICON_URL);
+  assert.equal(resolveFaviconHref('javascript:alert(1)'), PLATFORM_FAVICON_URL);
+  assert.equal(resolveFaviconHref('data:image/svg+xml;base64,PHNjcmlwdD4='), PLATFORM_FAVICON_URL);
+  assert.equal(faviconTypeFor(logo), 'image/webp');
+  assert.equal(faviconTypeFor(PLATFORM_FAVICON_URL), 'image/svg+xml');
+  assert.equal(faviconTypeFor('https://example.com/logo.jpg?v=2'), 'image/jpeg');
+
+  // applyFavicon replaces the icon link element (Chrome repaint) and
+  // restoring with null brings the platform mark back.
+  const links: Array<Record<string, unknown>> = [];
+  const head = {
+    querySelectorAll: () => links.filter((l) => l.rel === 'icon'),
+    appendChild: (el: Record<string, unknown>) => { links.push(el); },
+  };
+  const fakeDocument = {
+    head,
+    createElement: () => {
+      const el: Record<string, unknown> = {};
+      el.remove = () => { links.splice(links.indexOf(el), 1); };
+      return el;
+    },
+  };
+  const original = (globalThis as Record<string, unknown>).document;
+  (globalThis as Record<string, unknown>).document = fakeDocument;
+  try {
+    applyFavicon(logo);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].href, logo);
+    assert.equal(links[0].type, 'image/webp');
+    applyFavicon(null);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].href, PLATFORM_FAVICON_URL);
+    assert.equal(links[0].type, 'image/svg+xml');
+  } finally {
+    (globalThis as Record<string, unknown>).document = original;
+  }
+
+  // Wiring: the storefront applies its store logo and restores the
+  // platform mark on exit; App restores it on non-store surfaces.
+  const storefront = read('src/pages/storefront/CustomerStorefront.tsx');
+  assert.ok(storefront.includes('applyFavicon(storeLogoDataUrl)'));
+  assert.ok(storefront.includes('return () => applyFavicon(null)'));
+  assert.ok(read('src/App.tsx').includes('applyFavicon(null)'));
 });

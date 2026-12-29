@@ -100,6 +100,7 @@ import {
   searchSuggestions, smartSearchMatch, stripGroceryMarkers, unitLabel, unitPerLabel,
 } from '../../services/groceryPos';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
+import { applyFavicon } from '../../services/seo';
 
 interface CartLineItem {
   id: string;
@@ -179,6 +180,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   // no barcode, a grocery/pharmacy does, a bakery takes custom orders,
   // and a hospital books appointments instead of selling products.
   const profile = resolveBusinessType(org?.businessType);
+
+  // Browser-tab icon is the organization's own logo on its storefront
+  // (store, branch and store-help pages all render here), not the
+  // platform mark (محمد 2026-12-29). No saved logo keeps the platform
+  // mark, and leaving the storefront restores it so it never leaks
+  // onto the landing page or dashboards.
+  const storeLogoDataUrl = store?.logoDataUrl ?? null;
+  useEffect(() => {
+    applyFavicon(storeLogoDataUrl);
+    return () => applyFavicon(null);
+  }, [storeSlug, storeLogoDataUrl]);
 
   const branches = useMemo(() => {
     if (!org) return [];

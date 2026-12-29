@@ -7,7 +7,7 @@ import { PlatformAdminDashboard } from './pages/platform/PlatformAdminDashboard'
 import { OrgDashboard } from './pages/org/OrgDashboard';
 import { CustomerStorefront } from './pages/storefront/CustomerStorefront';
 import { BrandState } from './components/common/BrandState';
-import { applySeo, PRIVATE_SEO, PUBLIC_SEO, storefrontSeo } from './services/seo';
+import { applyFavicon, applySeo, PRIVATE_SEO, PUBLIC_SEO, storefrontSeo } from './services/seo';
 import {
   appHomePath,
   extractStoreSlugFromPath,
@@ -31,8 +31,12 @@ const AppRouter: React.FC<{
   useEffect(() => {
     if (activeStoreSlug) {
       applySeo(storefrontSeo(activeStoreSlug));
+      // The storefront owns the tab icon here: the organization's logo.
       return;
     }
+    // Outside a storefront the tab icon is the platform mark again,
+    // even if the storefront cleanup was somehow skipped.
+    applyFavicon(null);
     const privateDashboard =
       session?.role === 'platform_admin' ||
       ((session?.role === 'organization_manager' || session?.role === 'employee') && !showLanding);
