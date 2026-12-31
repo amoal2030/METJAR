@@ -98,14 +98,14 @@ test('doctor search by name, specialty and department', () => {
 test('appointment validation and WhatsApp lines carry every field', () => {
   const input = {
     name: 'محمد', email: 'a@b.com', phone: '0500000000',
-    doctor: 'د. سارة', date: '2026-12-30', time: '10:30', message: 'ألم ضرس',
+    doctor: 'د. سارة', date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), time: '10:30', message: 'ألم ضرس',
   };
   assert.equal(validateAppointment(input), null);
   assert.match(validateAppointment({ ...input, phone: '123' }) ?? '', /جوال/);
   assert.match(validateAppointment({ ...input, email: 'bad' }) ?? '', /البريد/);
   assert.match(validateAppointment({ ...input, date: '' }) ?? '', /تاريخ/);
   const lines = appointmentWhatsappLines('مستشفى النور', 'الفرع الرئيسي', input).join('\n');
-  for (const part of ['طلب حجز موعد', 'الفرع الرئيسي', 'محمد', 'a@b.com', '0500000000', 'د. سارة', '2026-12-30', '10:30', 'ألم ضرس']) {
+  for (const part of ['طلب حجز موعد', 'الفرع الرئيسي', 'محمد', 'a@b.com', '0500000000', 'د. سارة', input.date, '10:30', 'ألم ضرس']) {
     assert.ok(lines.includes(part), part);
   }
 });

@@ -62,26 +62,35 @@ function audioContext(): AudioContext | null {
   }
 }
 
-export function playNewOrderChime(): void {
+function playNotes(notes: number[], step: number): void {
   const ctx = audioContext();
   if (!ctx) return;
   try {
     const now = ctx.currentTime;
-    const notes = [587.33, 880]; // D5 -> A5 clean interval
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.14 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.28);
+      osc.frequency.setValueAtTime(freq, now + idx * step);
+      gain.gain.setValueAtTime(0.001, now + idx * step);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * step + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * step + 0.28);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.3);
+      osc.start(now + idx * step);
+      osc.stop(now + idx * step + 0.3);
     });
   } catch {
     // Ignore audio context autoplay restrictions gracefully
   }
+}
+
+/** Two-tone chime for the organization when a new order arrives. */
+export function playNewOrderChime(): void {
+  playNotes([587.33, 880], 0.14);
+}
+
+/** Brighter three-tone ring for the customer: «طلبك جاهز». */
+export function playReadyChime(): void {
+  playNotes([880, 1174.66, 1567.98], 0.18);
 }

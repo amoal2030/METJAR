@@ -104,6 +104,13 @@ import {
   searchSuggestions, smartSearchMatch, stripGroceryMarkers, unitLabel, unitPerLabel,
 } from '../../services/groceryPos';
 import { safeMailtoHref, safeTelHref } from '../../utils/safeLinks';
+import QRCode from 'qrcode';
+import {
+  detectReadyTransitions, loadReadyAlertPreference, loyaltyCardModel,
+  readyAlertTextAr, saveReadyAlertPreference,
+} from '../../services/customerReadyAlert';
+import { playReadyChime } from '../../utils/soundAlert';
+import type { OrderStatus } from '../../types/metjar';
 import { applyFavicon } from '../../services/seo';
 
 interface CartLineItem {
@@ -376,6 +383,57 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       ) ?? null
     );
   }, [myOrders, trackingQuery, lastPlacedOrder, session]);
+
+  // «طلبك جاهز» pager alert + digital loyalty card (hooks above the
+  // early returns, React #310). Rings once when a live order turns
+  // ready/out-for-delivery while this page is open; never on load.
+  const [readyAlertOn, setReadyAlertOn] = useState<boolean>(() => loadReadyAlertPreference());
+  const [readyBanner, setReadyBanner] = useState<Order | null>(null);
+  const prevOrderStatusesRef = useRef<Map<string, OrderStatus> | null>(null);
+  useEffect(() => {
+    const readyIds = detectReadyTransitions(prevOrderStatusesRef.current, myOrders);
+    prevOrderStatusesRef.current = new Map(myOrders.map((o) => [o.id, o.status]));
+    if (!readyAlertOn || readyIds.length === 0) return;
+    const order = myOrders.find((o) => o.id === readyIds[0]);
+    if (!order) return;
+    setReadyBanner(order);
+    playReadyChime();
+    try { navigator.vibrate?.([200, 100, 200]); } catch { /* unsupported */ }
+    const text = readyAlertTextAr(order);
+    showToast(text, 'success');
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(t(language, 'طلبك جاهز 🔔', 'Your order is ready 🔔'), { body: text });
+      }
+    } catch { /* notifications are best-effort */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myOrders, readyAlertOn]);
+  const toggleReadyAlert = async () => {
+    const next = !readyAlertOn;
+    setReadyAlertOn(next);
+    saveReadyAlertPreference(next);
+    if (next) {
+      playReadyChime(); // the tap unlocks audio for the real ring
+      try {
+        if ('Notification' in window && Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+      } catch { /* in-page banner + sound still work */ }
+    }
+  };
+  const loyaltyCard = useMemo(
+    () => (store ? loyaltyCardModel(myOrders, decodePosSettings(store.palette.posJson)) : null),
+    [myOrders, store]
+  );
+  const [loyaltyQr, setLoyaltyQr] = useState('');
+  useEffect(() => {
+    if (!loyaltyCard) { setLoyaltyQr(''); return; }
+    let cancelled = false;
+    QRCode.toDataURL(loyaltyCard.qrPayload, { width: 220, margin: 1 })
+      .then((url) => { if (!cancelled) setLoyaltyQr(url); })
+      .catch(() => { if (!cancelled) setLoyaltyQr(''); });
+    return () => { cancelled = true; };
+  }, [loyaltyCard?.qrPayload]);
 
   // Account switch / sign-out must not leak the previous account's
   // cart, last order, or personal checkout data into the next one.
@@ -3298,6 +3356,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </Modal>
 
+      {readyBanner && (
+        <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-md rounded-2xl bg-emerald-600 text-white shadow-2xl p-4 flex items-center gap-3">
+          <span className="text-2xl" aria-hidden>🔔</span>
+          <button type="button" className="flex-1 text-start" onClick={() => { setTrackingQuery(readyBanner.orderNumber); setTrackingOpen(true); setReadyBanner(null); }}>
+            <span className="block font-black">{t(language, 'طلبك جاهز!', 'Your order is ready!')}</span>
+            <span className="block text-xs opacity-90">{readyAlertTextAr(readyBanner)}</span>
+          </button>
+          <button type="button" aria-label={t(language, 'إغلاق التنبيه', 'Dismiss')} className="rounded-full bg-white/20 px-2 py-1 text-xs font-bold" onClick={() => setReadyBanner(null)}>✕</button>
+        </div>
+      )}
+
       {/* Order Tracking & My Orders Modal */}
       <Modal
         isOpen={!profile.appointments && trackingOpen}
@@ -3361,6 +3430,41 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 <p className="text-xs text-stone-500">
                   {t(language, 'أدخل رقم الطلب أو اختر من سجل طلباتك أدناه.', 'Enter an order number or pick from your order history below.')}
                 </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void toggleReadyAlert()}
+                className={`w-full rounded-xl px-4 py-3 text-sm font-black ${readyAlertOn ? 'bg-emerald-600 text-white' : 'border border-stone-300 dark:border-stone-700'}`}
+              >
+                {readyAlertOn
+                  ? t(language, '🔔 تنبيه «طلبك جاهز» مفعّل — يرن جوالك عند جاهزية طلبك', '🔔 Ready alert on — your phone rings when your order is ready')
+                  : t(language, 'فعّل تنبيه «طلبك جاهز» — بدون بيجر', 'Turn on the «order ready» alert — no pager needed')}
+              </button>
+              <p className="text-[11px] text-stone-500">
+                {t(language, 'اترك الصفحة مفتوحة وارجع لجلستك؛ عند جاهزية طلبك يصلك صوت واهتزاز وتنبيه هنا.', 'Keep this page open and return to your seat; you get a sound, vibration and alert here when ready.')}
+              </p>
+
+              {loyaltyCard && (
+                <div className="rounded-2xl bg-store-primary text-store-on-primary p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold opacity-80">{t(language, 'بطاقة ولائك في هذا المتجر', 'Your loyalty card here')}</div>
+                      <div className="text-2xl font-black">{loyaltyCard.balance} {t(language, 'نقطة', 'points')}</div>
+                      <div className="text-xs opacity-90">
+                        {t(language, `قيمتها ${formatCurrency(loyaltyCard.valueSar, org.currency, language)}`, `Worth ${formatCurrency(loyaltyCard.valueSar, org.currency, language)}`)}
+                        {loyaltyCard.pendingEarn > 0 && t(language, ` · +${loyaltyCard.pendingEarn} قيد الإضافة بعد اكتمال طلبك`, ` · +${loyaltyCard.pendingEarn} pending`)}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {loyaltyCard.pointsToRedeem > 0
+                          ? t(language, `باقي ${loyaltyCard.pointsToRedeem} نقطة ويفتح لك الاستبدال خصماً.`, `${loyaltyCard.pointsToRedeem} more points to unlock redemption.`)
+                          : t(language, 'تقدر تستبدل نقاطك خصماً عند الكاشير.', 'You can redeem your points at the cashier.')}
+                      </div>
+                    </div>
+                    {loyaltyQr && <img src={loyaltyQr} alt={t(language, 'رمز بطاقة الولاء', 'Loyalty card code')} className="h-24 w-24 rounded-xl bg-white p-1" />}
+                  </div>
+                  <p className="text-[11px] opacity-80">{t(language, 'أرِ الرمز للكاشير فيمسحه ويعرف نقاطك برقم جوالك.', 'Show the code to the cashier to find your points by mobile.')}</p>
+                </div>
               )}
 
               <div className="pt-3 border-t border-stone-200 dark:border-stone-800 space-y-2">
