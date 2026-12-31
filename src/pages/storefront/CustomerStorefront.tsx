@@ -47,6 +47,7 @@ import {
   hashCouponCode, loyaltyNoteSuffix, pointsForAmount, type PosCoupon,
 } from '../../services/posPhase3';
 import { subscriptionState } from '../../services/subscription';
+import { carPickupNoteSuffix } from '../../services/carPickup';
 import { electronicCheckoutAvailable, paymentServerEnabled, serverCheckoutAvailable, type TestPaymentOutcome } from '../../services/paymentGateway';
 import { createServerPayment, initMoyasarIntentForm, verifyServerPayment, type ServerPaymentIntent } from '../../services/paymentServerClient';
 import { ORDER_STATUS_LABELS, formatCurrency, formatDateTime, t } from '../../utils/i18n';
@@ -245,6 +246,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   const [cart, setCart] = useState<CartLineItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [fulfillmentType, setFulfillmentType] = useState<'pickup' | 'delivery'>('pickup');
+  // Car pickup (طلبات السيارة): pickup, but staff bring it to the car.
+  const [carPickup, setCarPickup] = useState(false);
+  const [carDetails, setCarDetails] = useState('');
+  const [carPlate, setCarPlate] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
@@ -1024,6 +1029,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       showToast(t(language, 'لا يوجد فرع مفتوح حالياً.', 'No open branch available.'), 'error');
       return;
     }
+    if (fulfillmentType === 'pickup' && carPickup && !carDetails.trim()) {
+      showToast(t(language, 'اكتب نوع سيارتك ولونها حتى نعرفها، مثل: كامري بيضاء.', 'Write your car type and color so staff can find it.'), 'error');
+      return;
+    }
     if (fulfillmentType === 'delivery' && deliveryAreas.length > 0 && !selectedArea) {
       showToast(t(language, 'اختر حي التوصيل أولاً.', 'Pick your delivery neighborhood first.'), 'error');
       return;
@@ -1057,7 +1066,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           customerName,
           customerPhone,
           customerAddress: selectedArea ? `حي ${selectedArea.name} — ${customerAddress}` : customerAddress,
-          notes: orderNotes,
+          notes: (orderNotes + (fulfillmentType === 'pickup' && carPickup ? carPickupNoteSuffix({ car: carDetails, plate: carPlate }) : '')).slice(0, 500),
           idempotencyKey,
           cartItems: cart.map((c) => ({
             productId: c.productId,
@@ -1088,7 +1097,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         customerPhone,
         customerAddress: selectedArea && fulfillmentType === 'delivery'
           ? `حي ${selectedArea.name} — ${customerAddress}` : customerAddress,
-        notes: (orderNotes + loyaltyNoteSuffix({
+        notes: (orderNotes + (fulfillmentType === 'pickup' && carPickup ? carPickupNoteSuffix({ car: carDetails, plate: carPlate }) : '') + loyaltyNoteSuffix({
           pointsEarned: pointsForAmount(
             Math.max(0, cartSubtotalEstimate - couponDiscount), posSettings
           ),
@@ -3119,9 +3128,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           {activeBranch?.supportsPickup && (
                             <button
                               type="button"
-                              onClick={() => setFulfillmentType('pickup')}
+                              onClick={() => { setFulfillmentType('pickup'); setCarPickup(false); }}
                               className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
-                                fulfillmentType === 'pickup'
+                                fulfillmentType === 'pickup' && !carPickup
                                   ? 'border-store-accent bg-store-accent/10 text-store-accent-ink dark:text-store-accent'
                                   : 'border-stone-200 dark:border-stone-700'
                               }`}
@@ -3129,10 +3138,23 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                               {t(language, 'استلام من الفرع', 'Branch Pickup')}
                             </button>
                           )}
+                          {activeBranch?.supportsPickup && (
+                            <button
+                              type="button"
+                              onClick={() => { setFulfillmentType('pickup'); setCarPickup(true); }}
+                              className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
+                                fulfillmentType === 'pickup' && carPickup
+                                  ? 'border-store-accent bg-store-accent/10 text-store-accent-ink dark:text-store-accent'
+                                  : 'border-stone-200 dark:border-stone-700'
+                              }`}
+                            >
+                              {t(language, '🚗 استلام من السيارة', '🚗 Car Pickup')}
+                            </button>
+                          )}
                           {activeBranch?.supportsDelivery && (
                             <button
                               type="button"
-                              onClick={() => setFulfillmentType('delivery')}
+                              onClick={() => { setFulfillmentType('delivery'); setCarPickup(false); }}
                               className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
                                 fulfillmentType === 'delivery'
                                   ? 'border-store-accent bg-store-accent/10 text-store-accent-ink dark:text-store-accent'
@@ -3182,6 +3204,28 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                                 {deliveryAreaError(selectedArea, cartSubtotalEstimate)}
                               </p>
                             )}
+                          </div>
+                        )}
+                        {fulfillmentType === 'pickup' && carPickup && (
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold text-stone-600 dark:text-stone-300">
+                              {t(language, 'اطلب من سيارتك وخلّك مكانك؛ عند جاهزية طلبك نوصّله لسيارتك وننبّهك هنا.', 'Order from your car and stay put; we bring it out and alert you here when ready.')}
+                            </p>
+                            <input
+                              type="text"
+                              required
+                              placeholder={t(language, 'نوع سيارتك ولونها * مثال: كامري بيضاء', 'Your car type & color * e.g. white Camry')}
+                              value={carDetails}
+                              onChange={(e) => setCarDetails(e.target.value)}
+                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                            />
+                            <input
+                              type="text"
+                              placeholder={t(language, 'رقم اللوحة (اختياري) يساعدنا نميّز سيارتك', 'Plate number (optional)')}
+                              value={carPlate}
+                              onChange={(e) => setCarPlate(e.target.value)}
+                              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm"
+                            />
                           </div>
                         )}
                         {fulfillmentType === 'delivery' && (

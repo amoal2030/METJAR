@@ -1,6 +1,7 @@
 import type { Order, OrderStatus } from '../types/metjar';
 import { safeLocalStorage } from './safeStorage';
 import { loyaltyBalance, phoneKey, type PosSettings } from './posPhase3';
+import { parseCarPickup } from './carPickup';
 
 /**
  * Customer-side "your order is ready" alert (the pager idea): while
@@ -41,9 +42,13 @@ export function detectReadyTransitions(
     .map((o) => o.id);
 }
 
-export function readyAlertTextAr(order: Pick<Order, 'orderNumber' | 'status' | 'branchName'>): string {
-  return order.status === 'out_for_delivery'
-    ? `طلبك ${order.orderNumber} خرج للتوصيل من فرع ${order.branchName}.`
+export function readyAlertTextAr(order: Pick<Order, 'orderNumber' | 'status' | 'branchName'> & { notes?: string }): string {
+  if (order.status === 'out_for_delivery') {
+    return `طلبك ${order.orderNumber} خرج للتوصيل من فرع ${order.branchName}.`;
+  }
+  const car = parseCarPickup(order.notes);
+  return car
+    ? `طلبك ${order.orderNumber} جاهز! خلّك في سيارتك (${car.car}) وبيوصلك لعندك.`
     : `طلبك ${order.orderNumber} جاهز للاستلام من فرع ${order.branchName}. تفضّل للكاشير.`;
 }
 

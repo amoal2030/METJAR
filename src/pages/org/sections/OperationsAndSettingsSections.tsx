@@ -38,6 +38,7 @@ import {
 import { playNewOrderChime } from '../../../utils/soundAlert';
 import { allowedOrderTransitions } from '../../../services/orderStatus';
 import { parsePosMarker, posOrderTypeLabel, posPaymentLabel } from '../../../services/groceryPos';
+import { carPickupLabel } from '../../../services/carPickup';
 import { defaultPaymentGateway, electronicCheckoutAvailable, paymentServerEnabled } from '../../../services/paymentGateway';
 import { getMoyasarServerStatus, refundServerPayment, saveMoyasarSecretOnServer } from '../../../services/paymentServerClient';
 import { computeCustomerStats, saveCustomerDoc } from '../../../services/firestoreDataService';
@@ -720,7 +721,7 @@ export const OrdersSection: React.FC<{ org: Organization }> = ({ org }) => {
                       ? `${posOrderTypeLabel(ord.notes)![language]}${ord.customerAddress ? ` — ${ord.customerAddress}` : ''}`
                       : ord.fulfillmentType === 'delivery'
                         ? `${t(language, 'توصيل:', 'Delivery:')} ${ord.customerAddress}`
-                        : t(language, 'استلام من الفرع', 'Branch Pickup')}
+                        : carPickupLabel(ord.notes, language) ?? t(language, 'استلام من الفرع', 'Branch Pickup')}
                   </div>
                   <div className="mt-1 text-[11px] text-stone-400 flex items-center gap-1.5">
                     <Lock className="w-3 h-3" />
