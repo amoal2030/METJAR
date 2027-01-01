@@ -53,6 +53,7 @@ import { AutoPrintWatcher, PosSection } from './sections/PosSection';
 import { posTerms } from '../../services/groceryPos';
 import { CASHIER_ONLY_SECTIONS, isCashierOnly } from '../../services/posPhase3';
 import { HelpCenterSection } from '../../components/help/HelpCenter';
+import { GrowthOrgSection } from '../../components/growth/GrowthPanels';
 import { catalogTerms, resolveBusinessType } from '../../services/businessTypes';
 import {
   CustomersSection,
@@ -115,6 +116,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       { id: 'pos', labelAr: posTerms(profile.id).titleAr, labelEn: 'POS Cashier', icon: ScanBarcode, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin || hasPermission('pos.cashier') || (hasPermission('orders.view') && hasPermission('products.manage')) },
       { id: 'orders', labelAr: 'الطلبات', labelEn: 'Orders', icon: ShoppingBag, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', badgeCount: newOrdersCount, allowed: isOrgAdmin || hasPermission('orders.view') },
       { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Layers, groupAr: 'فريقك والطلبات', groupEn: 'Team & Orders', allowed: isOrgAdmin },
+      { id: 'growth', labelAr: 'رجوع العملاء والأمان', labelEn: 'Customer Return & Security', icon: Shield, groupAr: 'التسويق', groupEn: 'Marketing', allowed: isOrgAdmin },
       { id: 'payment', labelAr: 'الدفع', labelEn: 'Payments', icon: CreditCard, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
       { id: 'domains', labelAr: 'رابط المتجر والنطاق', labelEn: 'Store Link & Domain', icon: Globe, groupAr: 'الإعدادات', groupEn: 'Settings', allowed: isOrgAdmin },
       // Reports are built from orders, and the rules only let an
@@ -322,6 +324,7 @@ export const OrgDashboard: React.FC<OrgDashboardProps> = ({
       {currentSection === 'pos' && <PosSection org={org} store={store} />}
       {currentSection === 'orders' && <OrdersSection org={org} />}
       {currentSection === 'customers' && <CustomersSection org={org} />}
+      {currentSection === 'growth' && <GrowthOrgSection org={org} store={store} />}
       {currentSection === 'payment' && <PaymentSettingsSection org={org} store={store} />}
       {currentSection === 'domains' && <DomainsSection org={org} store={store} />}
       {currentSection === 'reports' && <ReportsSection org={org} />}

@@ -19,12 +19,18 @@ export const MenuQrCard: React.FC<{
   showToast: (message: string, type: 'success' | 'error') => void;
 }> = ({ language, storeName, storeSlug, branches, showToast }) => {
   const [branchId, setBranchId] = useState('');
+  const [tableNumber, setTableNumber] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
 
   const targetUrl = useMemo(() => {
     const base = storefrontUrl(storeSlug, window.location.origin);
-    return branchId ? `${base}?branch=${encodeURIComponent(branchId)}` : base;
-  }, [storeSlug, branchId]);
+    const params = new URLSearchParams();
+    if (branchId) params.set('branch', branchId);
+    const table = tableNumber.replace(/[^0-9]/g, '').slice(0, 3);
+    if (table) params.set('table', table);
+    const query = params.toString();
+    return query ? `${base}?${query}` : base;
+  }, [storeSlug, branchId, tableNumber]);
   const branchName = branches.find((b) => b.id === branchId)?.name ?? '';
 
   useEffect(() => {
@@ -127,6 +133,12 @@ p{font-size:24px;font-weight:700}.qr{background:#fff;border-radius:32px;padding:
               </select>
             </label>
           )}
+          <label className="mt-3 block text-xs font-bold">
+            {t(language, 'رقم الطاولة (اختياري — يفتح «نادِ النادل» برقمها)', 'Table number (optional — opens waiter call)')}
+            <input value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} inputMode="numeric"
+              placeholder="7" aria-label="رقم الطاولة"
+              className="mt-1 block w-full max-w-xs rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold dark:border-stone-700 dark:bg-stone-900" />
+          </label>
           <p dir="ltr" className="mt-3 break-all text-start text-xs font-semibold text-stone-500">{targetUrl}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={() => void downloadPoster()} disabled={!qrDataUrl}

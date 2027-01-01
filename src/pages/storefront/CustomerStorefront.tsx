@@ -113,6 +113,10 @@ import {
 import { playReadyChime } from '../../utils/soundAlert';
 import type { OrderStatus } from '../../types/metjar';
 import { applyFavicon } from '../../services/seo';
+import { PrivacyTerms, ReviewPrompt, WaiterCallButton } from '../../components/growth/GrowthPanels';
+import {
+  clearAbandonedCart, heroPicks, loadAbandonedCart, saveAbandonedCart, tableFromSearch,
+} from '../../services/growthFeatures';
 
 interface CartLineItem {
   id: string;
@@ -439,6 +443,16 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       .catch(() => { if (!cancelled) setLoyaltyQr(''); });
     return () => { cancelled = true; };
   }, [loyaltyCard?.qrPayload]);
+
+  // Abandoned cart recovery: the cart survives leaving the page on
+  // this device; a banner offers to restore it (growth features).
+  const [savedCart, setSavedCart] = useState(() => loadAbandonedCart(storeSlug));
+  const [heroPickId, setHeroPickId] = useState('');
+  useEffect(() => {
+    if (cart.length > 0) {
+      saveAbandonedCart(storeSlug, cart, cart.reduce((sum, c) => sum + c.unitEstimatedPrice * c.quantity, 0));
+    }
+  }, [cart, storeSlug]);
 
   // Account switch / sign-out must not leak the previous account's
   // cart, last order, or personal checkout data into the next one.
@@ -1805,7 +1819,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               : layout === 'modern' ? 'min-h-[320px] rounded-none border border-white/15 sm:min-h-[400px]'
               : 'min-h-[320px] rounded-[1.7rem] sm:min-h-[400px]'
             }`}>
-              {siteContent.heroImageUrl ? (
+              {heroPickId && featuredProducts.find((i) => i.product.id === heroPickId)?.product.imageDataUrl ? (
+                <img
+                  src={featuredProducts.find((i) => i.product.id === heroPickId)!.product.imageDataUrl!}
+                  alt={featuredProducts.find((i) => i.product.id === heroPickId)!.product.name}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : siteContent.heroImageUrl ? (
                 <img
                   src={siteContent.heroImageUrl}
                   alt={store.name}
@@ -1840,6 +1861,59 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
       </section>
+      )}
+
+      {/* Interactive premium hero: tapping a featured dish swaps the
+          hero scene (growth features, reference cafe site). */}
+      {layout !== 'classic' && heroPicks(featuredProducts.map((i) => ({
+        id: i.product.id, name: i.product.name, imageUrl: i.product.imageDataUrl ?? '',
+        price: i.pricing.discountedPrice, isFeatured: true,
+        isAvailable: i.product.isAvailable, isVisibleInStore: i.product.isVisibleInStore,
+      }))).length > 1 && (
+        <div className="flex flex-wrap justify-center gap-2 bg-store-primary px-4 pb-6">
+          {heroPicks(featuredProducts.map((i) => ({
+            id: i.product.id, name: i.product.name, imageUrl: i.product.imageDataUrl ?? '',
+            price: i.pricing.discountedPrice, isFeatured: true,
+            isAvailable: i.product.isAvailable, isVisibleInStore: i.product.isVisibleInStore,
+          }))).map((pick) => (
+            <button key={pick.id} type="button" onClick={() => setHeroPickId(pick.id)}
+              aria-pressed={heroPickId === pick.id}
+              className={`rounded-full px-4 py-2 text-xs font-black transition ${heroPickId === pick.id ? 'bg-store-accent text-store-on-accent' : 'border border-white/25 bg-white/5 text-store-on-primary'}`}>
+              {pick.name} · {formatCurrency(pick.price, org.currency, language)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Waiter call + abandoned cart recovery */}
+      {(isFoodBusiness(profile.id) || tableFromSearch(window.location.search)) && activeBranch && (
+        <div className="flex justify-center bg-store-surface px-4 pt-6 dark:bg-stone-950">
+          <WaiterCallButton org={org} branch={activeBranch} />
+        </div>
+      )}
+      {savedCart && cart.length === 0 && (
+        <div className="mx-auto mt-4 flex max-w-[1280px] flex-wrap items-center gap-3 px-4 sm:px-6" role="status">
+          <div className="flex flex-1 flex-wrap items-center gap-3 rounded-2xl border-2 border-store-accent/60 bg-store-surface p-4 dark:bg-stone-950">
+            <p className="text-sm font-black">
+              {t(language, `سلتك السابقة محفوظة: ${savedCart.count} صنف بـ${formatCurrency(savedCart.total, org.currency, language)} — كمّل طلبك؟`,
+                `Your previous cart is saved: ${savedCart.count} items.`)}
+            </p>
+            <button type="button" className="rounded-xl bg-store-accent px-4 py-2 text-sm font-black text-store-on-accent"
+              onClick={() => {
+                try {
+                  const items = JSON.parse(savedCart.itemsJson) as CartLineItem[];
+                  setCart(items); setCartOpen(true);
+                } catch { /* corrupted save */ }
+                clearAbandonedCart(storeSlug); setSavedCart(null);
+              }}>
+              {t(language, 'استرجع سلتي', 'Restore my cart')}
+            </button>
+            <button type="button" className="rounded-xl border border-stone-300 px-4 py-2 text-sm font-bold dark:border-stone-700"
+              onClick={() => { clearAbandonedCart(storeSlug); setSavedCart(null); }}>
+              {t(language, 'تجاهل', 'Dismiss')}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Branch picker: prominent cards before the catalog, never a
@@ -2698,8 +2772,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           <div>
             <h3 className="font-black">{t(language, 'الشؤون القانونية', 'Legal')}</h3>
             <ul className="mt-4 space-y-2.5 text-sm text-[#6B6252] dark:text-stone-400">
-              <li>{t(language, 'سياسة الخصوصية', 'Privacy policy')}</li>
-              <li>{t(language, 'شروط الخدمة', 'Terms of service')}</li>
+              <li className="flex flex-col items-start gap-2.5"><PrivacyTerms /></li>
               {!profile.appointments && (
                 <li>{t(language, 'الدفع عند الاستلام', 'Cash on delivery')}</li>
               )}
@@ -3489,6 +3562,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                 {t(language, 'اترك الصفحة مفتوحة وارجع لجلستك؛ عند جاهزية طلبك يصلك صوت واهتزاز وتنبيه هنا.', 'Keep this page open and return to your seat; you get a sound, vibration and alert here when ready.')}
               </p>
 
+              <ReviewPrompt store={store} orders={myOrders} />
               {loyaltyCard && (
                 <div className="rounded-2xl bg-store-primary text-store-on-primary p-4 space-y-2">
                   <div className="flex items-center justify-between gap-3">

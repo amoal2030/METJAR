@@ -85,6 +85,8 @@ export interface PosSettings {
   /** Cashier screen scale, 0.85–1.4. */
   uiFontScale: number;
   uiButtonScale: number;
+  /** Google review link the org sets; '' = no review ask. */
+  googleReviewUrl: string;
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettings = {
@@ -103,6 +105,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   coupons: [],
   uiFontScale: 1,
   uiButtonScale: 1,
+  googleReviewUrl: '',
 };
 
 const clamp = (n: unknown, min: number, max: number, fallback: number): number => {
@@ -148,6 +151,7 @@ export function normalizePosSettings(raw: Partial<PosSettings> | null | undefine
     coupons,
     uiFontScale: clamp(raw.uiFontScale, 0.85, 1.4, 1),
     uiButtonScale: clamp(raw.uiButtonScale, 0.85, 1.4, 1),
+    googleReviewUrl: typeof raw.googleReviewUrl === 'string' && /^https:\/\//.test(raw.googleReviewUrl) ? raw.googleReviewUrl.slice(0, 500) : '',
   };
 }
 

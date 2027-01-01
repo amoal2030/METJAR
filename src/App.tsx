@@ -7,6 +7,7 @@ import { PlatformAdminDashboard } from './pages/platform/PlatformAdminDashboard'
 import { OrgDashboard } from './pages/org/OrgDashboard';
 import { CustomerStorefront } from './pages/storefront/CustomerStorefront';
 import { BrandState } from './components/common/BrandState';
+import { recordLocalError } from './services/growthFeatures';
 import { applyFavicon, applySeo, PRIVATE_SEO, PUBLIC_SEO, storefrontSeo } from './services/seo';
 import {
   appHomePath,
@@ -146,6 +147,7 @@ class AppErrorBoundary extends React.Component<
   }
   componentDidCatch(error: unknown) {
     console.error('[METJAR] Render failure:', error);
+    recordLocalError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
   }
   render() {
     if (!this.state.failed) return this.props.children;

@@ -1633,6 +1633,26 @@ service cloud.firestore {
         allow delete: if isPlatformAdmin();
       }
 
+      // Waiter calls (growth 2027-01-01): PREPARED, NOT YET
+      // PUBLISHED — publishing needs محمد's explicit approval for
+      // METJAR's database only. Until then the UI rides the
+      // published appointments shape, so calls already reach the
+      // dashboard. Kept expression-light (1000-expression limit).
+      match /waiterCalls/{callId} {
+        allow get, list: if isPlatformAdmin() || isOrgStaffOrAdmin(orgId);
+        allow create: if isValidId(callId) && isOrgActive(orgId) &&
+          incoming().keys().hasOnly(['id', 'orgId', 'branchId', 'table', 'phone', 'note', 'status', 'createdAt']) &&
+          incoming().id == callId && incoming().orgId == orgId &&
+          incoming().table is string && incoming().table.size() <= 8 &&
+          incoming().phone is string && incoming().phone.size() <= 32 &&
+          incoming().note is string && incoming().note.size() <= 300 &&
+          incoming().status == 'pending' && incoming().createdAt == request.time;
+        allow update: if isOrgStaffOrAdmin(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+          incoming().status in ['pending', 'done'];
+        allow delete: if isPlatformAdmin() || isOrgManager(orgId);
+      }
+
       match /auditLogs/{logId} {
         allow get: if isValidId(logId) && (isPlatformAdmin() || isOrgManager(orgId));
         allow list: if isPlatformAdmin() || isOrgManager(orgId);
