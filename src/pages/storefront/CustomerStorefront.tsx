@@ -78,6 +78,7 @@ import {
   addCartLine,
 } from '../../services/storefrontLogic';
 import { checkoutEligibility } from '../../services/checkoutGuard';
+import { checkSaudiPhone, readRecentlyViewed, recordRecentlyViewed } from '../../services/purchaseUx';
 import {
   bannerAppliesToBranch,
   productBarcode,
@@ -806,6 +807,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   const openProductDetail = (product: Product) => {
     setActiveProductModal(product);
+    if (store?.slug) recordRecentlyViewed(store.slug, product.id);
     setModalQty(1);
     const initialOptions: Record<string, string[]> = {};
     for (const gid of product.optionGroupIds) {
@@ -1948,6 +1950,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           </div>
         </div>
       )}
+
+      {(() => { const rv = readRecentlyViewed(store.slug).map((id) => allBranchProducts.find((i) => i.product.id === id)).filter(Boolean).slice(0, 6); return rv.length > 0 && !profile.appointments ? (
+        <div className="mx-auto mt-4 max-w-[1280px] px-4 sm:px-6">
+          <p className="text-sm font-black mb-2">{t(language, 'شاهدت مؤخراً', 'Recently viewed')}</p>
+          <div className="flex gap-2 overflow-x-auto pb-1">{rv.map((i) => i && (
+            <button key={i.product.id} type="button" onClick={() => openProductDetail(i.product)} className="shrink-0 rounded-xl border border-store-accent/40 bg-store-surface px-4 py-2 text-sm font-bold dark:bg-stone-950">{i.product.name} · {formatCurrency(i.pricing.discountedPrice, org.currency, language)}</button>
+          ))}</div>
+        </div>) : null; })()}
 
       {/* Branch picker: prominent cards before the catalog, never a
           small buried select. One branch is a fixed fact, several are
@@ -3288,6 +3298,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           className="w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 px-3 py-2 text-sm font-mono-num"
                         />
+                        {customerPhone && <p aria-live="polite" className={`text-xs font-semibold ${checkSaudiPhone(customerPhone).ok ? 'text-emerald-600' : 'text-rose-600'}`}>{language === 'ar' ? checkSaudiPhone(customerPhone).messageAr : checkSaudiPhone(customerPhone).messageEn}</p>}
                         {fulfillmentType === 'delivery' && deliveryAreas.length > 0 && (
                           <div>
                             <label className="mb-1 block text-xs font-bold">{t(language, 'حي التوصيل *', 'Delivery neighborhood *')}</label>
@@ -3506,6 +3517,14 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         </div>
       </Modal>
 
+      {!profile.appointments && cart.length > 0 && !cartOpen && (
+        <div className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md">
+          <button type="button" onClick={() => setCartOpen(true)} className="w-full rounded-2xl bg-store-primary text-store-on-primary shadow-2xl px-5 py-4 text-sm font-black flex items-center justify-between">
+            <span>{t(language, `إتمام الطلب (${cartCount})`, `Checkout (${cartCount})`)}</span>
+            <span className="font-mono-num">{formatCurrency(cartSubtotalEstimate, org.currency, language)}</span>
+          </button>
+        </div>
+      )}
       {readyBanner && (
         <div role="alert" className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-md rounded-2xl bg-emerald-600 text-white shadow-2xl p-4 flex items-center gap-3">
           <span className="text-2xl" aria-hidden>🔔</span>
