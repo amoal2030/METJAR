@@ -126,7 +126,7 @@ test('ready-made premium templates are distinct SHAPES, not only palettes', asyn
   assert.match(storefront, /data-store-search-bar/); // search sits in-flow atop the menu
   // Rules prepared for layout field, owner-only change preserved.
   const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
-  assert.match(rules, /data\.templateConfig\.layout in \['classic', 'royal', 'pearl', 'oasis', 'modern'\]/);
+  assert.match(rules, /data\.templateConfig\.layout in \['classic', 'royal', 'pearl', 'oasis', 'modern', 'glass', 'bento', 'swiss', 'clay', 'orbit'\]/);
 });
 
 test('only the actually-live template says live now (محمد video 2026-12-26)', async () => {

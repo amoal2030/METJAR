@@ -11,14 +11,19 @@ import type { StoreThemePalette } from '../types/metjar';
  * No price was set by محمد, so none is invented.
  */
 
-export type TemplateLayout = 'classic' | 'royal' | 'pearl' | 'oasis' | 'modern';
-export const TEMPLATE_LAYOUTS: TemplateLayout[] = ['classic','royal','pearl','oasis','modern'];
+export type TemplateLayout = 'classic' | 'royal' | 'pearl' | 'oasis' | 'modern' | 'glass' | 'bento' | 'swiss' | 'clay' | 'orbit';
+export const TEMPLATE_LAYOUTS: TemplateLayout[] = ['classic','royal','pearl','oasis','modern','glass','bento','swiss','clay','orbit'];
 export const TEMPLATE_LAYOUT_LABELS: Record<TemplateLayout,{ar:string;en:string;shapeAr:string}> = {
   classic:{ar:'العادي الكلاسيكي',en:'Classic standard',shapeAr:'ترويسة بيضاء وهيرو داكن وبطاقات كلاسيكية'},
   royal:{ar:'الملكي الفاخر',en:'Royal luxury',shapeAr:'ترويسة داكنة وهيرو متمركز بإطار ذهبي مزدوج وبطاقات عريضة'},
   pearl:{ar:'اللؤلؤي النظيف',en:'Pearl clean',shapeAr:'هيرو فاتح مضغوط وشبكة منتجات خفيفة كثيفة وبطاقات ناعمة'},
   oasis:{ar:'الواحة الطبيعية',en:'Oasis natural',shapeAr:'هيرو بقوس طبيعي وبطاقات ورقية الانحناء وعروض أولاً'},
   modern:{ar:'الحديث الداكن',en:'Modern dark',shapeAr:'صفحة داكنة وبطاقات بارزة وتصنيفات جانبية على الشاشات الواسعة'},
+  glass:{ar:'الزجاجي Glassmorphism',en:'Glassmorphism',shapeAr:'بطاقات زجاجية شفافة فوق صورة بطلة كبيرة'},
+  bento:{ar:'بينتو Bento Grid',en:'Bento grid',shapeAr:'شبكة صناديق بأحجام مختلفة وصورة بطلة عريضة'},
+  swiss:{ar:'السويسري Swiss',en:'Swiss',shapeAr:'شبكة صارمة وخط كبير ومساحات بيضاء واسعة'},
+  clay:{ar:'الطيني Claymorphism',en:'Claymorphism',shapeAr:'بطاقات منتفخة ناعمة بظلال داخلية وألوان دافئة'},
+  orbit:{ar:'المنيو الدوّار',en:'Orbit menu',shapeAr:'أطباق مميزة تلف مع التمرير وصورة بطلة كبيرة'},
 };
 
 export interface PaidStoreTemplate {
@@ -76,6 +81,36 @@ export const PAID_STORE_TEMPLATES: PaidStoreTemplate[] = [
     descEn: 'A ready modern shape: dark page, elevated cards, side categories on wide screens.',
     kind: 'premium_template',
     palette: { primary: '#111827', secondary: '#1F2937', accent: '#F59E0B', surface: '#0B1120', acceptedFromLogo: false },
+  },
+  {
+    id: 'premium-glass', layout: 'glass', font: 'rounded', sectionOrder: 'featured-first', cardStyle: 'rounded',
+    nameAr: 'الزجاجي', nameEn: 'Glassmorphism', descAr: 'زجاجي شفاف فوق صورة بطلة.',
+    descEn: 'Frosted glass cards over a hero image.', kind: 'premium_template',
+    palette: { primary: '#123332', secondary: '#1E4D4A', accent: '#E8B84B', surface: '#EDF4F2', acceptedFromLogo: false },
+  },
+  {
+    id: 'premium-bento', layout: 'bento', font: 'plex', sectionOrder: 'featured-first', cardStyle: 'elevated',
+    nameAr: 'بينتو', nameEn: 'Bento grid', descAr: 'صناديق بأحجام مختلفة.',
+    descEn: 'Bento boxes of varied sizes with a wide hero.', kind: 'premium_template',
+    palette: { primary: '#1F2937', secondary: '#374151', accent: '#F97316', surface: '#FFF7ED', acceptedFromLogo: false },
+  },
+  {
+    id: 'premium-swiss', layout: 'swiss', font: 'plex', sectionOrder: 'featured-first', cardStyle: 'sharp',
+    nameAr: 'السويسري', nameEn: 'Swiss', descAr: 'شبكة صارمة وخط كبير.',
+    descEn: 'Strict grid, big type, generous white space.', kind: 'premium_template',
+    palette: { primary: '#111111', secondary: '#333333', accent: '#E30613', surface: '#FFFFFF', acceptedFromLogo: false },
+  },
+  {
+    id: 'premium-clay', layout: 'clay', font: 'rounded', sectionOrder: 'offers-first', cardStyle: 'rounded',
+    nameAr: 'الطيني', nameEn: 'Claymorphism', descAr: 'بطاقات منتفخة ناعمة.',
+    descEn: 'Soft puffy clay cards with inner shadows.', kind: 'premium_template',
+    palette: { primary: '#5B3A29', secondary: '#7C4A2D', accent: '#E88CA0', surface: '#FFF3E8', acceptedFromLogo: false },
+  },
+  {
+    id: 'premium-orbit', layout: 'orbit', font: 'rounded', sectionOrder: 'featured-first', cardStyle: 'elevated',
+    nameAr: 'المنيو الدوّار', nameEn: 'Orbit menu', descAr: 'أطباق تلف مع التمرير.',
+    descEn: 'Featured dishes orbit past as you scroll.', kind: 'premium_template',
+    palette: { primary: '#171512', secondary: '#24211C', accent: '#C9A227', surface: '#FAF7F0', acceptedFromLogo: false },
   },
   {
     id: 'custom-design',

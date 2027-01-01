@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarClock,
   Eye,
@@ -93,10 +93,35 @@ export const SiteContentSection: React.FC<{
   );
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Direct studio (محمد 2027-01-01): undo history, phone/desktop
+  // preview, drag-to-reorder sections, click-text-to-edit in place.
+  const historyRef = useRef<SiteContent[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [previewPhone, setPreviewPhone] = useState(true);
+  const dragIdRef = useRef<SiteSectionId | null>(null);
 
   const edit = (patch: Partial<SiteContent>) => {
-    setContent((prev) => ({ ...prev, ...patch }));
+    setContent((prev) => {
+      historyRef.current = [...historyRef.current.slice(-29), prev];
+      return { ...prev, ...patch };
+    });
+    setCanUndo(true);
     setDirty(true);
+  };
+  const undo = () => {
+    const prev = historyRef.current.pop();
+    if (!prev) return;
+    setContent(prev);
+    setCanUndo(historyRef.current.length > 0);
+    setDirty(true);
+  };
+  const moveSection = (id: SiteSectionId, toId: SiteSectionId) => {
+    if (id === toId) return;
+    const order = [...enabled];
+    const from = order.indexOf(id); const to = order.indexOf(toId);
+    if (from < 0 || to < 0) return;
+    order.splice(from, 1); order.splice(to, 0, id);
+    edit({ enabledSections: order, hiddenSections: SITE_SECTION_IDS.filter((x) => !order.includes(x)) });
   };
   const enabled = effectiveEnabledSections(content, profile.appointments);
   const isEnabled = (id: SiteSectionId) => enabled.includes(id);
@@ -229,6 +254,11 @@ export const SiteContentSection: React.FC<{
                   : t(language, `اكتب نبذتك وخدماتك وفريقك وصورك بنفسك، وتظهر في واجهتك بأقسام واضحة بجانب ${profile.catalogAr} دون أن تكسر متجرك.`, 'Write your about, services, team and photos yourself; they appear in clear sections beside your catalog.')}
               </p>
             </div>
+            <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={undo} disabled={!canUndo}
+              className="rounded-full border border-stone-300 px-4 py-3 text-sm font-black disabled:opacity-40 dark:border-stone-700">
+              {t(language, '↩ تراجع خطوة', '↩ Undo')}
+            </button>
             <button
               type="button"
               onClick={() => void save()}
@@ -240,12 +270,18 @@ export const SiteContentSection: React.FC<{
                 ? t(language, 'جارٍ الحفظ…', 'Saving…')
                 : t(language, 'حفظ أقسام الموقع', 'Save website sections')}
             </button>
+            </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            {SITE_SECTION_IDS.map((id) => (
+            {[...enabled, ...SITE_SECTION_IDS.filter((id) => !enabled.includes(id))].map((id) => (
               <span
                 key={id}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-black ${
+                draggable={isEnabled(id)}
+                onDragStart={() => { dragIdRef.current = id; }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => { if (dragIdRef.current) moveSection(dragIdRef.current, id); dragIdRef.current = null; }}
+                title={isEnabled(id) ? t(language, 'اسحب لترتيب القسم', 'Drag to reorder') : undefined}
+                className={`rounded-full px-3 py-1.5 text-[11px] font-black ${isEnabled(id) ? 'cursor-grab active:cursor-grabbing' : ''} ${
                   !isEnabled(id)
                     ? 'bg-stone-100 text-stone-400 line-through dark:bg-stone-800'
                     : 'bg-[#FAF7F0] text-[#8A6508] dark:bg-stone-800 dark:text-[#C9A227]'
@@ -739,9 +775,15 @@ export const SiteContentSection: React.FC<{
 
       {/* Live preview */}
       <div className="xl:sticky xl:top-6 xl:self-start">
-        <div className="overflow-hidden rounded-[1.6rem] border border-stone-200 bg-white shadow-xl dark:border-stone-800 dark:bg-stone-900">
+        <div className={`mx-auto overflow-hidden rounded-[1.6rem] border border-stone-200 bg-white shadow-xl transition-all dark:border-stone-800 dark:bg-stone-900 ${previewPhone ? 'max-w-[390px]' : 'max-w-none'}`}>
           <div className="flex items-center justify-between gap-2 border-b border-stone-200 px-5 py-3 dark:border-stone-800">
-            <span className="text-sm font-black">{t(language, 'معاينة فورية', 'Live preview')}</span>
+            <span className="text-sm font-black">{t(language, 'معاينة فورية — انقر النص وعدّله في مكانه', 'Live preview — click text to edit')}</span>
+            <span className="flex gap-1" role="group" aria-label={t(language, 'حجم المعاينة', 'Preview size')}>
+              <button type="button" aria-pressed={previewPhone} onClick={() => setPreviewPhone(true)}
+                className={`rounded-full px-3 py-1 text-[11px] font-black ${previewPhone ? 'bg-[#171512] text-white' : 'border border-stone-300 dark:border-stone-700'}`}>📱 {t(language, 'جوال', 'Phone')}</button>
+              <button type="button" aria-pressed={!previewPhone} onClick={() => setPreviewPhone(false)}
+                className={`rounded-full px-3 py-1 text-[11px] font-black ${!previewPhone ? 'bg-[#171512] text-white' : 'border border-stone-300 dark:border-stone-700'}`}>🖥 {t(language, 'واسع', 'Wide')}</button>
+            </span>
             <button
               type="button"
               onClick={() => onOpenStorefront(store.slug)}
@@ -763,7 +805,7 @@ export const SiteContentSection: React.FC<{
             </div>
             <nav className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-stone-300" aria-label={t(language, 'أقسام الموقع', 'Site sections')}>
               <span>{t(language, 'الرئيسية', 'Home')}</span>
-              {SITE_SECTION_IDS.filter((id) => isEnabled(id)).map((id) => (
+              {enabled.map((id) => (
                 <span key={id}>{sectionLabel(id)}</span>
               ))}
             </nav>
@@ -773,8 +815,13 @@ export const SiteContentSection: React.FC<{
           ) : null}
           <div className="space-y-4 px-5 py-5">
             <div>
-              <h4 className="text-xl font-black">{content.heroTitle || store.name}</h4>
-              <p className="mt-1 text-sm leading-7 text-stone-500 dark:text-stone-400">
+              <h4 className="text-xl font-black outline-none focus:ring-2 focus:ring-[#C9A227] rounded" contentEditable suppressContentEditableWarning
+                aria-label={t(language, 'عنوان الواجهة — انقر وعدّل', 'Hero title — click to edit')}
+                onBlur={(e) => edit({ heroTitle: e.currentTarget.textContent?.trim() ?? '' })}>{content.heroTitle || store.name}</h4>
+              <p className="mt-1 rounded text-sm leading-7 text-stone-500 outline-none focus:ring-2 focus:ring-[#C9A227] dark:text-stone-400"
+                contentEditable suppressContentEditableWarning
+                aria-label={t(language, 'نص الواجهة — انقر وعدّل', 'Hero text — click to edit')}
+                onBlur={(e) => edit({ heroText: e.currentTarget.textContent?.trim() ?? '' })}>
                 {content.heroText || store.description || t(language, 'نص واجهتك يظهر هنا أثناء الكتابة.', 'Your hero text appears here as you type.')}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">

@@ -41,5 +41,5 @@ test('delete confirmations share the portalled Modal', () => {
   assert.match(source, /<Modal/);
   // Cancel and confirm buttons must both stay wired.
   assert.match(source, /onClick=\{onClose\}/);
-  assert.match(source, /onClick=\{\(\) => void confirm\(\)\}/);
+  assert.match(source, /onConfirm=\{\(\) => void confirm\(\)\}/);
 });

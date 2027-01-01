@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from './Modal';
+import { HoldToConfirmButton } from './Motion';
 import { useTheme } from '../../contexts/ThemeContext';
 import { t } from '../../utils/i18n';
 
@@ -65,17 +66,14 @@ export const ConfirmDeleteModal: React.FC<{
           >
             {t(language, 'إلغاء', 'Cancel')}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void confirm()}
+          <HoldToConfirmButton
+            busy={busy}
+            busyLabel={pending.busyLabel ?? t(language, 'جاري الحذف...', 'Deleting...')}
+            holdLabel={t(language, 'استمر بالضغط…', 'Keep holding…')}
+            label={pending.confirmLabel ?? t(language, 'اضغط مطولاً للحذف نهائياً', 'Hold to delete permanently')}
+            onConfirm={() => void confirm()}
             className="px-5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-semibold"
-          >
-            {busy
-              ? pending.busyLabel ?? t(language, 'جاري الحذف...', 'Deleting...')
-              : pending.confirmLabel ??
-                t(language, 'نعم، احذف نهائياً', 'Yes, delete permanently')}
-          </button>
+          />
         </div>
       </div>
     </Modal>

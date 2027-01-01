@@ -112,7 +112,7 @@ import {
 } from '../../services/customerReadyAlert';
 import { playReadyChime } from '../../utils/soundAlert';
 import type { OrderStatus } from '../../types/metjar';
-import { applyFavicon } from '../../services/seo';
+import { applyFavicon, applySeo, storefrontSeo } from '../../services/seo';
 import { PrivacyTerms, ReviewPrompt, WaiterCallButton } from '../../components/growth/GrowthPanels';
 import {
   clearAbandonedCart, heroPicks, loadAbandonedCart, saveAbandonedCart, tableFromSearch,
@@ -207,6 +207,17 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     applyFavicon(storeLogoDataUrl);
     return () => applyFavicon(null);
   }, [storeSlug, storeLogoDataUrl]);
+
+  // Per-store share preview: once the store resolves, og:/twitter:
+  // tags carry its own name, description and (https) logo.
+  const storeName = store?.name ?? null;
+  const storeDescription = store?.description ?? null;
+  useEffect(() => {
+    if (!storeName) return;
+    applySeo(storefrontSeo(storeSlug, {
+      name: storeName, description: storeDescription, logoUrl: storeLogoDataUrl,
+    }));
+  }, [storeSlug, storeName, storeDescription, storeLogoDataUrl]);
 
   const branches = useMemo(() => {
     if (!org) return [];
@@ -1512,6 +1523,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     design.productCard === 'list' ? 'grid grid-cols-1 gap-4'
     : design.productCard === 'wide' ? 'grid grid-cols-1 gap-6 lg:grid-cols-2'
     : layout === 'pearl' ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
+    : layout === 'bento' ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 [&>*:first-child]:sm:col-span-2'
+    : layout === 'swiss' ? 'grid grid-cols-1 gap-px bg-stone-200 sm:grid-cols-2 lg:grid-cols-3'
+    : layout === 'clay' ? 'grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3'
     : 'grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3';
 
   // Expired subscription (محمد correction 2026-12-26): the store is
@@ -1816,7 +1830,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
             <div className={`relative flex items-center justify-center overflow-hidden bg-store-surface shadow-2xl ${
               layout === 'oasis' ? 'min-h-[320px] rounded-t-[10rem] rounded-b-[1.7rem] sm:min-h-[400px]'
               : layout === 'pearl' ? 'min-h-[220px] rounded-[2rem] shadow-lg sm:min-h-[280px]'
-              : layout === 'modern' ? 'min-h-[320px] rounded-none border border-white/15 sm:min-h-[400px]'
+              : layout === 'modern' || layout === 'swiss' ? 'min-h-[320px] rounded-none border border-white/15 sm:min-h-[400px]'
+              : layout === 'glass' ? 'min-h-[340px] rounded-[2.2rem] border border-white/40 bg-white/20 backdrop-blur-xl sm:min-h-[440px]'
+              : layout === 'clay' ? 'min-h-[320px] rounded-[2.6rem] shadow-[inset_0_-18px_36px_rgb(0_0_0/0.14),inset_0_14px_28px_rgb(255_255_255/0.65),0_28px_50px_rgb(91_58_41/0.25)] sm:min-h-[400px]'
+              : layout === 'bento' ? 'min-h-[300px] rounded-[1.2rem] sm:min-h-[380px]'
+              : layout === 'orbit' ? 'min-h-[340px] rounded-full sm:min-h-[440px]'
               : 'min-h-[320px] rounded-[1.7rem] sm:min-h-[400px]'
             }`}>
               {heroPickId && featuredProducts.find((i) => i.product.id === heroPickId)?.product.imageDataUrl ? (
@@ -1882,6 +1900,21 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
               {pick.name} · {formatCurrency(pick.price, org.currency, language)}
             </button>
           ))}
+        </div>
+      )}
+
+      {layout === 'orbit' && featuredProducts.length > 1 && (
+        <div className="metjar-orbit overflow-hidden bg-store-primary py-5" aria-label={t(language, 'أطباق مميزة تلف', 'Orbiting featured dishes')}>
+          <div className="metjar-orbit-track px-4">
+            {[...featuredProducts, ...featuredProducts].map((item, i) => (
+              <button key={`${item.product.id}-${i}`} type="button" onClick={() => setHeroPickId(item.product.id)}
+                className="flex w-44 shrink-0 items-center gap-3 rounded-2xl border border-white/15 bg-white/5 p-2 text-start text-store-on-primary">
+                {item.product.imageDataUrl && <img src={item.product.imageDataUrl} alt="" referrerPolicy="no-referrer" className="h-12 w-12 rounded-xl object-cover" />}
+                <span className="min-w-0"><b className="block truncate text-xs">{item.product.name}</b>
+                <span className="text-[11px] text-store-accent-on-primary">{formatCurrency(item.pricing.discountedPrice, org.currency, language)}</span></span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -2351,7 +2384,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="relative w-full shrink-0 md:w-72">
+              <div className="relative w-full shrink-0 transition-all duration-300 md:w-64 md:focus-within:w-96">
                 <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
                 <input
                   id="store-search"
@@ -3431,7 +3464,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     className="w-full py-3 rounded-xl bg-store-primary text-store-on-primary text-sm font-bold disabled:opacity-60"
                   >
                     {placingOrder
-                      ? t(language, 'جاري إرسال الطلب...', 'Submitting order...')
+                      ? <span className="metjar-btn-progress" aria-live="polite">{t(language, 'جاري إرسال الطلب...', 'Submitting order...')}</span>
                       : payChoice === 'electronic'
                         ? serverCheckoutAvailable(store.paymentGateway)
                           ? t(language, 'إنشاء الطلب والانتقال للدفع عبر ميسر', 'Create order and pay via Moyasar')

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BellRing, Download, ShieldCheck, Star, X } from 'lucide-react';
+import { BellRing, Download, Globe, ShieldCheck, Star, X } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -13,6 +13,10 @@ import {
   reviewPromptOrder, slowestHour, tableFromSearch, validGoogleReviewUrl,
   waiterCallError, waiterCallPayload, winbackWhatsappUrl,
 } from '../../services/growthFeatures';
+import {
+  DOMAIN_STATUS_AR, decodeDomainRequest, dnsRecordsFor, domainErrorAr,
+  encodeDomainRequest, type DomainKind,
+} from '../../services/customDomain';
 
 const inputClass = 'w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-semibold dark:border-stone-700 dark:bg-stone-900';
 
@@ -159,6 +163,23 @@ export const GrowthOrgSection: React.FC<{ org: Organization; store: StoreProfile
   const settings = decodePosSettings(store.palette.posJson);
   const [reviewUrl, setReviewUrl] = useState(settings.googleReviewUrl);
   const [offer, setOffer] = useState('');
+  const domainReq = decodeDomainRequest(store.palette.domainJson);
+  const [domainKind, setDomainKind] = useState<DomainKind>(domainReq?.kind ?? 'subdomain');
+  const [domainHost, setDomainHost] = useState(domainReq?.hostname ?? store.slug);
+  const saveDomain = async () => {
+    const error = domainErrorAr(domainKind, domainHost);
+    if (error) { showToast(error, 'error'); return; }
+    setSaving(true);
+    try {
+      await updateStoreProfile(org.id, { palette: { ...store.palette, domainJson: encodeDomainRequest({
+        kind: domainKind, hostname: domainHost.trim().toLowerCase(),
+        status: domainKind === 'own' ? 'dns_pending' : 'requested',
+        requestedAt: new Date().toISOString(),
+      }) } });
+      showToast(t(language, 'وصل طلب الدومين؛ متجرك يعمل برابطه الحالي حتى تفعيل خادم الدومينات.', 'Domain request saved.'), 'success');
+    } catch (err) { showToast(err instanceof Error ? err.message : 'تعذر الحفظ.', 'error'); }
+    finally { setSaving(false); }
+  };
   const [saving, setSaving] = useState(false);
   const orgOrders = useMemo(() => db.orders.filter((o) => o.orgId === org.id), [db.orders, org.id]);
   const inactive = useMemo(() => inactiveCustomers(orgOrders, org.id, new Date()), [orgOrders, org.id]);
@@ -229,6 +250,44 @@ export const GrowthOrgSection: React.FC<{ org: Organization; store: StoreProfile
             {t(language, 'حفظ', 'Save')}
           </button>
         </div>
+      </section>
+
+      <section className={card}>
+        <h3 className="flex items-center gap-2 text-base font-black"><Globe className="h-5 w-5 text-[#8A6508]" />
+          {t(language, 'دومين مؤسستك', 'Your organization domain')}</h3>
+        <p className="mt-1 text-sm leading-7 text-stone-500">
+          {t(language, 'الدومين لكل مؤسسة: نطاق فرعي باسم متجرك أو دومينك الخاص. اطلبه هنا وستظهر لك سجلات DNS الجاهزة؛ التفعيل النهائي بعد تجهيز خادم الدومينات وشهادات HTTPS، وحتى ذلك الحين متجرك يعمل برابطه الحالي.',
+            'A domain for every organization: a subdomain or your own domain, with ready DNS records.')}
+        </p>
+        {domainReq && <p className="mt-2 text-sm font-black" dir="ltr">{domainReq.hostname}</p>}
+        {domainReq && <p className="text-xs font-bold text-[#8A6508]">{DOMAIN_STATUS_AR[domainReq.status]}</p>}
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={t(language, 'نوع الدومين', 'Domain kind')}>
+          <button type="button" aria-pressed={domainKind === 'subdomain'} onClick={() => setDomainKind('subdomain')}
+            className={`rounded-full px-4 py-2 text-xs font-black ${domainKind === 'subdomain' ? 'bg-[#171512] text-white' : 'border border-stone-300 dark:border-stone-700'}`}>
+            {t(language, 'نطاق فرعي باسم متجري', 'Subdomain')}</button>
+          <button type="button" aria-pressed={domainKind === 'own'} onClick={() => setDomainKind('own')}
+            className={`rounded-full px-4 py-2 text-xs font-black ${domainKind === 'own' ? 'bg-[#171512] text-white' : 'border border-stone-300 dark:border-stone-700'}`}>
+            {t(language, 'دوميني الخاص', 'My own domain')}</button>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input className={`${inputClass} min-w-64 flex-1`} dir="ltr" value={domainHost}
+            onChange={(e) => setDomainHost(e.target.value)}
+            placeholder={domainKind === 'subdomain' ? store.slug : 'www.my-restaurant.com'}
+            aria-label={t(language, 'الدومين', 'Domain')} />
+          <button type="button" disabled={saving} onClick={() => void saveDomain()}
+            className="rounded-xl bg-[#C9A227] px-4 py-2.5 text-sm font-black text-[#171512] disabled:opacity-50">
+            {t(language, 'اطلب الدومين', 'Request domain')}</button>
+        </div>
+        {domainReq && (
+          <ul className="mt-3 space-y-2 text-xs leading-6">
+            {dnsRecordsFor(domainReq, store.slug).map((r) => (
+              <li key={r.type + r.name} className="rounded-xl bg-stone-50 p-3 dark:bg-stone-800">
+                <b dir="ltr">{r.type} {r.name} → {r.value}</b>
+                <span className="block text-stone-500">{r.noteAr}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className={card}>

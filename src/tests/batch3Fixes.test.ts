@@ -252,7 +252,7 @@ test('major deletes require confirmation first', () => {
     assert.match(src, /setPendingDelete\(\{/, file);
   }
   const modal = read('components/common/ConfirmDeleteModal.tsx');
-  assert.match(modal, /نعم، احذف نهائياً/);
+  assert.match(modal, /اضغط مطولاً للحذف نهائياً/);
 });
 
 test('copied store link is the saved slug; slug cleanup is warned', () => {

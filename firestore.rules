@@ -379,7 +379,7 @@ service cloud.firestore {
         (!('templateConfig' in data) || data.templateConfig == null || (
           data.templateConfig is map &&
           data.templateConfig.keys().hasOnly(['layout', 'palette', 'font', 'sectionOrder', 'cardStyle']) &&
-          (!('layout' in data.templateConfig) || data.templateConfig.layout in ['classic', 'royal', 'pearl', 'oasis', 'modern']) &&
+          (!('layout' in data.templateConfig) || data.templateConfig.layout in ['classic', 'royal', 'pearl', 'oasis', 'modern', 'glass', 'bento', 'swiss', 'clay', 'orbit']) &&
           data.templateConfig.palette is map &&
           data.templateConfig.font in ['plex', 'serif', 'rounded'] &&
           data.templateConfig.sectionOrder in ['offers-first', 'featured-first', 'menu-first'] &&

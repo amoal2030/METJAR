@@ -25,7 +25,12 @@ export interface SeoMetadata {
   description: string;
   canonical: string;
   robots: string;
+  /** Absolute https share image; crawlers ignore data: URLs. */
+  image?: string;
+  imageAlt?: string;
 }
+
+export const PLATFORM_OG_IMAGE_URL = `${METJAR_SITE_URL}og-image.png`;
 
 const setMeta = (selector: string, attribute: 'name' | 'property', key: string, value: string) => {
   let element = document.head.querySelector<HTMLMetaElement>(selector);
@@ -49,6 +54,13 @@ export function applySeo(metadata: SeoMetadata): void {
   setMeta('meta[property="og:title"]', 'property', 'og:title', metadata.title);
   setMeta('meta[property="og:description"]', 'property', 'og:description', metadata.description);
   setMeta('meta[property="og:url"]', 'property', 'og:url', metadata.canonical);
+  const image = metadata.image && /^https:\/\//i.test(metadata.image) ? metadata.image : PLATFORM_OG_IMAGE_URL;
+  setMeta('meta[property="og:image"]', 'property', 'og:image', image);
+  setMeta('meta[property="og:image:width"]', 'property', 'og:image:width', '1200');
+  setMeta('meta[property="og:image:height"]', 'property', 'og:image:height', '630');
+  setMeta('meta[property="og:image:alt"]', 'property', 'og:image:alt', metadata.imageAlt ?? metadata.title);
+  setMeta('meta[name="twitter:card"]', 'name', 'twitter:card', 'summary_large_image');
+  setMeta('meta[name="twitter:image"]', 'name', 'twitter:image', image);
   setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', metadata.title);
   setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', metadata.description);
 
@@ -103,12 +115,38 @@ export function applyFavicon(logoUrl?: string | null): void {
   document.head.appendChild(link);
 }
 
-export function storefrontSeo(slug: string): SeoMetadata {
+export interface StoreShareInfo {
+  name?: string | null;
+  description?: string | null;
+  /** Organization logo; only an https URL can be a share image. */
+  logoUrl?: string | null;
+}
+
+/**
+ * Per-store share preview (محمد 2027-01-01, from the ملاحظات videos):
+ * the store's own name/description/logo in og:/twitter: tags instead
+ * of the platform's. Honest limit: WhatsApp/Google crawlers do not
+ * run JavaScript, so on GitHub Pages they still read the static
+ * platform tags in index.html; these tags serve browsers, in-app
+ * webviews and JS-rendering crawlers, and become the crawler truth
+ * the day a server/domain renders store pages. A data: logo can
+ * never be og:image, so it falls back to the platform 1200x630 card.
+ */
+export function storefrontSeo(slug: string, store?: StoreShareInfo | null): SeoMetadata {
   const canonical = `${METJAR_SITE_URL}store/${encodeURIComponent(slug)}`;
+  const name = store?.name?.trim();
+  const desc = store?.description?.trim();
+  const logo = store?.logoUrl?.trim();
   return {
-    title: 'متجر إلكتروني على موقعي الإلكتروني',
-    description: 'تصفح منتجات هذا المتجر واطلب عبر موقعي الإلكتروني.',
+    title: name ? `${name} | اطلب أونلاين` : 'متجر إلكتروني على موقعي الإلكتروني',
+    description: desc
+      ? desc.slice(0, 200)
+      : name
+        ? `تصفح منيو ${name} واطلب توصيلاً أو استلاماً أو من سيارتك عبر موقعي الإلكتروني.`
+        : 'تصفح منتجات هذا المتجر واطلب عبر موقعي الإلكتروني.',
     canonical,
     robots: 'index,follow,max-image-preview:large',
+    image: logo && /^https:\/\//i.test(logo) ? logo : PLATFORM_OG_IMAGE_URL,
+    imageAlt: name ? `شعار ${name}` : 'موقعي الإلكتروني',
   };
 }
