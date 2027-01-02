@@ -50,11 +50,14 @@ export default defineConfig(() => {
       // 404.html lets direct loads, reloads, and shared storefront links
       // boot the SPA, which then resolves the slug from the pathname.
       // Asset URLs are base-prefixed, so they resolve from deep paths too.
+      // Cloudflare Pages is the opposite: a top-level 404.html disables
+      // its built-in SPA fallback, so root-base (Cloudflare) builds must
+      // NOT emit one. Only subpath (GitHub Pages) builds do.
       {
         name: 'spa-fallback-404',
         apply: 'build',
         closeBundle(error?: Error): void {
-          if (error) {
+          if (error || (process.env.VITE_BASE_PATH || '/') === '/') {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');

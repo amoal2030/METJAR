@@ -1,0 +1,8 @@
+{
+  // Cloudflare Pages: parallel hosting so the GitHub repo can go private.
+  // Build command (dashboard): npm run build:cloudflare
+  // Production branch: development. Output directory: dist.
+  "name": "mawqii",
+  "pages_build_output_dir": "dist",
+  "compatibility_date": "2026-12-01"
+}
